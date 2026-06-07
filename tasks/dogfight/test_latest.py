@@ -1,4 +1,4 @@
-import os
+import argparse
 import time
 from pathlib import Path
 import supersuit as ss
@@ -22,11 +22,12 @@ def latest_checkpoint():
     return None
 
 
-def test_dogfight():
+def test_dogfight(dummy=False):
     print("Egitilmis Dogfight modeli test ediliyor...")
 
-    # 1. Ortami baslat (standart self-play modeli -> stack_size=4)
-    base_env = SelfPlayDogfightEnv(render_mode="debug")
+    # 1. Ortami baslat. Dummy modunda agent_1 tek RL ajani, agent_2 scripted (duz ucan)
+    # rakip; bu yuzden ortam egitimle ayni kurulumda calistirilmali.
+    base_env = SelfPlayDogfightEnv(render_mode="debug", dummy_opponent=dummy)
     env = ss.black_death_v3(base_env)
     env = ss.frame_stack_v1(env, stack_size=4)
     env = ss.pettingzoo_env_to_vec_env_v1(env)
@@ -76,7 +77,13 @@ def test_dogfight():
             origin_lat = None
             continue
 
-        info_0, info_1 = infos[0], infos[1]
+        # Dummy modunda RL ajani agent_0 -> infos[0]; scripted rakip agent_1 ->
+        # infos[0]["opponent_debug"]. Self-play modunda iki ajan da kendi info'sundan gelir.
+        if dummy:
+            info_0 = infos[0]
+            info_1 = infos[0]["opponent_debug"]
+        else:
+            info_0, info_1 = infos[0], infos[1]
 
         if origin_lat is None:
             origin_lat = info_0['lat']
@@ -96,7 +103,7 @@ def test_dogfight():
         if len(trajectories['agent_0']) > 2:
             rr.log("radar/agent_0/rota", rr.LineStrips3D([trajectories['agent_0']], colors=[100, 150, 255]))
 
-        # --- AJAN 1 (KIRMIZI TAKIM) ---
+        # --- AJAN 1 (KIRMIZI TAKIM / dummy modunda scripted rakip) ---
         x_1 = (info_1['lon'] - origin_lon) * lon_to_m
         y_1 = (info_1['lat'] - origin_lat) * lat_to_m
         z_1 = info_1['alt_m']
@@ -112,10 +119,13 @@ def test_dogfight():
             mesafe_m = np.sqrt((x_0 - x_1)**2 + (y_0 - y_1)**2 + (z_0 - z_1)**2)
             odul_0 = float(rewards[0])
             a0 = action[0]
-            a1 = action[1]
+            a0_str = f"[{a0[1]:+.2f}, {a0[0]:+.2f}, {a0[2]:+.2f}]"
+            # Dummy modunda agent_1 RL aksiyonu yok (scripted) -> aksiyon yerine "AP" yaz.
+            a1_str = "AP (scripted)" if dummy else (
+                f"[{action[1][1]:+.2f}, {action[1][0]:+.2f}, {action[1][2]:+.2f}]")
             log_metni = (f"Adim: {step:04d} | Mesafe: {mesafe_m:05.0f}m | "
-                         f"A0: {info_0['airspeed_kts']:03.0f}kts, {z_0:05.0f}m, Act: [{a0[1]:+.2f}, {a0[0]:+.2f}, {a0[2]:+.2f}] | "
-                         f"A1: {info_1['airspeed_kts']:03.0f}kts, {z_1:05.0f}m, Act: [{a1[1]:+.2f}, {a1[0]:+.2f}, {a1[2]:+.2f}] | Odul: {odul_0:+05.2f}")
+                         f"A0: {info_0['airspeed_kts']:03.0f}kts, {z_0:05.0f}m, Act: {a0_str} | "
+                         f"A1: {info_1['airspeed_kts']:03.0f}kts, {z_1:05.0f}m, Act: {a1_str} | Odul: {odul_0:+05.2f}")
             print(log_metni)
             rr.log("telemetri/metin", rr.TextLog(log_metni, level=rr.TextLogLevel.INFO))
             rr.log("telemetri/dogfight/aradaki_mesafe_m", rr.Scalars(mesafe_m))
@@ -127,4 +137,8 @@ def test_dogfight():
 
 
 if __name__ == "__main__":
-    test_dogfight()
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--dummy", action="store_true",
+                        help="Scripted straight-flying opponent (matches Exp 4 training setup).")
+    args = parser.parse_args()
+    test_dogfight(dummy=args.dummy)

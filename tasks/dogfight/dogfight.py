@@ -264,6 +264,11 @@ class SelfPlayDogfightEnv(BaseEnv):
         if not getattr(self, "is_resetting", False):
             info["reward_components"] = self.reward_components[agent_id]
 
+        # In dummy mode the scripted opponent is not an RL agent, so it has no info of
+        # its own. Attach its debug telemetry here so a viewer can still render it.
+        if self.dummy_opponent and self.render_mode == "debug":
+            info["opponent_debug"] = super()._get_info('agent_2')
+
         return info
 
     def _calculate_rewards_and_dones(self, actions):

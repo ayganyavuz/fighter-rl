@@ -176,3 +176,60 @@ Unchanged from Exp 2: lr 3e-4, ent_coef 0.01, n_epochs 5, delta_energy weight 0.
 **Hypothesis verdict: PARTIALLY CORRECT.** `/24000` does produce kills (confirmed). But kills do NOT consolidate — the crash regression is immediate, persistent, and the single kill event was not repeated. The parking fix (delta_energy=0.1) held. The underlying instability is not parking anymore — it is self-play non-stationarity: the shared-policy opponent co-adapts to defend, forcing the attacker into increasingly dangerous maneuvers to close, resulting in crashes.
 
 **Verdict:** Reward shaping is now adequate for the discovery phase. The consolidation failure is a structural self-play problem — a shared, constantly-updating opponent is a moving target that destabilizes co-adaptation. Exp 4 discussion pending.
+
+---
+
+## Exp 4 — scripted straight-flying dummy opponent, 50M
+
+- Run: (TBD)
+- Status: NOT STARTED
+- Date: 2026-06-07
+
+**Goal:** isolate whether the crash regression in Exp 1/Exp 3 is caused by self-play
+non-stationarity. Replace the co-adapting shared-policy opponent with a scripted,
+non-RL opponent that flies straight and level and never evades. Only agent_1 is an RL
+agent; agent_2 is a simulated body whose transitions never reach SB3 (no behavioral
+cloning). If kills consolidate against a fixed target, the instability was the moving
+target; if they still decay/crash, the cause is elsewhere (energy/geometry).
+
+**Hypothesis:** the crash regression is caused by the opponent co-adapting to defend
+(defensive breaks force the attacker into low-altitude pursuit geometry). Against a
+static straight-and-level target that never evades, the attacker will learn a stable,
+repeatable kill strategy — kills appear early AND consolidate past 8M instead of
+regressing into crashes.
+
+**Config = Exp 3 + one structural change:**
+
+| Knob | Exp 3 | Exp 4 |
+|---|---|---|
+| Opponent | shared-policy self-play (co-adapts) | **scripted dummy** (straight-and-level autopilot, never updates) |
+| RL agents | 2 (both update, shared policy) | **1** (agent_1 only; agent_2 not in rollout buffer) |
+| Behavioral cloning | n/a | eliminated (agent_2 dropped from `possible_agents`) |
+
+Implementation: `BaseEnv` gains a `sim_agents` list (bodies to simulate) separate from
+`possible_agents` (RL agents exposed to SB3). In dummy mode agent_2 stays in `sim_agents`
+(its FDM runs) but is removed from `possible_agents`. A small stability-augmentation
+autopilot (`_drive_scripted_opponent`: roll-hold + yaw-damp + altitude-hold + ~350 kt
+speed-hold) keeps it wings-level and level — needed because the open-loop F16 FDM is
+laterally unstable and a fixed control diverges into the ground. Validated crash-free,
+<4 deg roll, <7 deg heading drift over 30 random-IC 180 s episodes.
+
+Unchanged from Exp 3: offensive closeness `/24000`, delta_energy weight 0.1, lr 3e-4,
+ent_coef 0.01, n_epochs 5, rate-based action penalty, WEZ 15 deg / 15-step hold, g_limit
+weight 1.0, 60 Hz / 4 substeps, 64 parallel envs, budget 50M.
+
+**Launch:** `python -m tasks.dogfight.ppo_training`
+
+**Watch:**
+- PRIMARY: do kills appear AND consolidate past 8M without crashing? (Exp 3 crashed from 9.4M onward)
+- `victory_reward` trending up over time (now logged correctly via the record_mean fix)
+- `crash_penalty` staying ~0 past the survival phase
+- `avg_tracking_time` climbing steadily — not a single spike then zero
+- `avg_distance_ft` settling below 3000 ft when in the WEZ
+
+**Decision gate:**
+- Kills consolidate → non-stationarity was the root cause → Exp 5 = frozen-checkpoint opponent pool / league for a realistic adversary.
+- Kills appear but still crash → crash is not from co-adaptation; root cause elsewhere (energy management, approach geometry) → investigate via rollout debugger.
+- No kills by 15M → dummy too easy to exploit a degenerate strategy, or the target's altitude wander matters → step up to a frozen-checkpoint opponent.
+
+**Result:** (fill after run)

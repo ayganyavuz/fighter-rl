@@ -23,7 +23,7 @@ def train():
     run_id = datetime.now().strftime("%Y%m%d_%H%M%S")
     tb_log = f"./tasks/dogfight/tensorboard/{run_id}/"
 
-    env = SelfPlayDogfightEnv(render_mode="none")
+    env = SelfPlayDogfightEnv(render_mode="none", dummy_opponent=True)
 
     env = ss.black_death_v3(env)
     env = ss.frame_stack_v1(env, stack_size=4)
@@ -67,7 +67,7 @@ def train():
         tensorboard_log=tb_log,
     )
 
-    # Experiment 3 budget (restore /24000 offensive closeness); see EXPERIMENTS.md.
+    # Experiment 4 budget (scripted straight-flying opponent, no co-adaptation); see EXPERIMENTS.md.
     model.learn(total_timesteps=50_000_000, callback=[checkpoint_callback, WandbCallback(), metrics_callback])
 
     model.save("tasks/dogfight/ppo_dogfight_final")

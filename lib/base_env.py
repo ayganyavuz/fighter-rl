@@ -25,6 +25,10 @@ class BaseEnv(ParallelEnv):
 
         self.possible_agents = [f"agent_{idx + 1}" for idx in range(number_of_agents)]
         self.agents = self.possible_agents[:]
+        # Bodies to simulate (one FDM each). Defaults to the RL agents, but a subclass
+        # may widen it to simulate non-RL entities (e.g. a scripted opponent) that are
+        # never exposed to the policy.
+        self.sim_agents = self.possible_agents[:]
         self.is_resetting = False
         
         # (aileron, elevator, throttle), all three in range (-1.0, 1.0)
@@ -55,8 +59,9 @@ class BaseEnv(ParallelEnv):
         # Take the initial conditions from the Task subclass. That gives us a vector of conditions for each agent in the env.
         initial_conditions_list: Dict[str, Dict] = self._get_initial_conditions()
         
-        # that will fill the fdms dictionary for each agent.
-        for agent in self.agents:
+        # that will fill the fdms dictionary for each simulated body (RL agents plus any
+        # scripted non-RL entities). Observations/infos below are still only for self.agents.
+        for agent in self.sim_agents:
 
             fdm = jsbsim.FGFDMExec(None)
             initial_conditions = initial_conditions_list[agent]

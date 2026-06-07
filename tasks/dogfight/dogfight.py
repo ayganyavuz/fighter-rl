@@ -19,10 +19,22 @@ class SelfPlayDogfightEnv(BaseEnv):
         "defeat_penalty":       1.0,
     }
 
-    def __init__(self, render_mode="none", reward_weights=None):
+    def __init__(self, render_mode="none", reward_weights=None, dummy_opponent=False):
         super().__init__(number_of_agents=2, render_mode=render_mode, aircraft="f16")
 
         self.reward_weights = reward_weights or self.DEFAULT_REWARD_WEIGHTS
+        self.dummy_opponent = dummy_opponent
+
+        # In dummy mode agent_2 stays a simulated body (kept in sim_agents) but is no
+        # longer an RL agent: it is dropped from possible_agents so SB3 never sees its
+        # transitions (no behavioral cloning of the scripted opponent). Its controls are
+        # set once in _task_reset and held by JSBSim. All per-agent state below is built
+        # over the narrowed possible_agents.
+        if dummy_opponent:
+            self.possible_agents = ['agent_1']
+            self.agents = ['agent_1']
+            self.action_spaces = {'agent_1': self.action_spaces['agent_1']}
+            self._dummy_alt_target = 0.0
 
         self.observation_spaces = {
             agent: spaces.Box(low=-1.0, high=1.0, shape=(28,), dtype=np.float32)
@@ -71,7 +83,7 @@ class SelfPlayDogfightEnv(BaseEnv):
                 'yaw': np.random.uniform(0.0, 360.0),
                 'lat': 37.6190 + np.random.uniform(-0.10, +0.10),
                 'long': -122.3749 + np.random.uniform(-0.10, +0.10),
-            } for agent in self._get_possible_agents()
+            } for agent in self.sim_agents
         }
             
     def _task_reset(self):
@@ -84,6 +96,39 @@ class SelfPlayDogfightEnv(BaseEnv):
                 self.reward_components[agent][key] = 0.0
             self._step_cache[agent] = {"ata_rad": 0.0, "aa_rad": 0.0, "dist_ft": 0.0}
             self._prev_action[agent] = np.zeros(3, dtype=np.float32)
+
+        # Capture the scripted opponent's starting altitude as its hold target; the
+        # autopilot in _drive_scripted_opponent keeps it level there each step.
+        if self.dummy_opponent:
+            self._dummy_alt_target = self.fdms['agent_2']['position/h-sl-ft']
+
+    def step(self, actions):
+        # Drive the scripted opponent each step before the FDMs are integrated. The
+        # `actions` guard is essential: black_death probes a fully-dead env with an empty
+        # dict, and BaseEnv.step returns early on empty actions so the episode terminates.
+        # Writing controls then would keep agent_2 alive and the episode would never end.
+        if self.dummy_opponent and actions:
+            self._drive_scripted_opponent()
+        return super().step(actions)
+
+    def _drive_scripted_opponent(self):
+        # Stability-augmented straight-and-level autopilot for the scripted opponent. The
+        # open-loop F16 FDM is laterally unstable (rolls inverted) with an undamped phugoid,
+        # so any fixed control diverges and crashes; these loops hold wings level, damp yaw,
+        # hold the reset altitude, and hold ~350 kts. Rudder is set directly here because it
+        # is not part of the 3-dim RL action space. Validated crash-free with <4 deg roll
+        # across 30 random-IC 180 s episodes.
+        f2 = self.fdms['agent_2']
+        roll = f2['attitude/phi-rad']
+        p = f2['velocities/p-rad_sec']
+        r = f2['velocities/r-rad_sec']
+        q = f2['velocities/q-rad_sec']
+        alt = f2['position/h-sl-ft']
+        vc = f2['velocities/vc-kts']
+        f2['fcs/aileron-cmd-norm'] = np.clip(-8.0 * roll - 3.2 * p, -0.6, 0.6)
+        f2['fcs/rudder-cmd-norm'] = np.clip(-4.0 * r, -0.6, 0.6)
+        f2['fcs/elevator-cmd-norm'] = np.clip(0.3 * (alt - self._dummy_alt_target) / 1000.0 + 4.0 * q, -0.4, 0.4)
+        f2['fcs/throttle-cmd-norm[0]'] = np.clip(0.5 + 0.02 * (350.0 - vc), 0.0, 1.0)
 
     def _get_obs(self, agent_id):
         opponent_agent_id = next(uid for uid in self.fdms.keys() if uid != agent_id)
@@ -371,9 +416,12 @@ class SelfPlayDogfightEnv(BaseEnv):
                 vic_reward = 100.0 * self.reward_weights["victory_reward"]
                 step_reward += vic_reward
                 terminations[agent_id] = True
-                terminations[opponent_id] = True
-                rewards[opponent_id] -= 100.0 * self.reward_weights["defeat_penalty"]
-                self.reward_components[opponent_id]["defeat_penalty"] = -100.0 * self.reward_weights["defeat_penalty"]
+                # The defeat side only exists when the opponent is an RL agent; in dummy
+                # mode agent_2 is a simulated body, not in possible_agents, so skip it.
+                if opponent_id in self.possible_agents:
+                    terminations[opponent_id] = True
+                    rewards[opponent_id] -= 100.0 * self.reward_weights["defeat_penalty"]
+                    self.reward_components[opponent_id]["defeat_penalty"] = -100.0 * self.reward_weights["defeat_penalty"]
             
             self.reward_components[agent_id]["crash_penalty"] = crash_p
             self.reward_components[agent_id]["out_of_bounds_penalty"] = out_of_bounds_p

@@ -181,8 +181,8 @@ Unchanged from Exp 2: lr 3e-4, ent_coef 0.01, n_epochs 5, delta_energy weight 0.
 
 ## Exp 4 — scripted straight-flying dummy opponent, 50M
 
-- Run: (TBD)
-- Status: NOT STARTED
+- Run: `20260607_053751`
+- Status: IN PROGRESS @ **15.5M / 50M**
 - Date: 2026-06-07
 
 **Goal:** isolate whether the crash regression in Exp 1/Exp 3 is caused by self-play
@@ -232,4 +232,147 @@ weight 1.0, 60 Hz / 4 substeps, 64 parallel envs, budget 50M.
 - Kills appear but still crash → crash is not from co-adaptation; root cause elsewhere (energy management, approach geometry) → investigate via rollout debugger.
 - No kills by 15M → dummy too easy to exploit a degenerate strategy, or the target's altitude wander matters → step up to a frozen-checkpoint opponent.
 
-**Result:** (fill after run)
+**Result (interim @ 15.5M):**
+
+| Phase | Steps | ep_rew | crash_penalty | victory_reward | avg_dist_ft |
+|---|---|---|---|---|---|
+| Cold start | 0-3.4M | -331 → -673 | -97 → -1 | 0 | 49k-63k |
+| Survival solved | ~3.4M | -642 | ~-1 | 0 | 61k |
+| Short regression | 4.9-5.7M | -340 | -50 → -61 | 0 | 48k |
+| Closing starts | 6.5-8.9M | -138 → +220 | -18 → -1 | 0 | 42k → 36k |
+| Kills appear | 8.9M+ | 156 → 560 | -1 → -23 | 0 → 2.9 | 29k-37k |
+| Current | 15.5M | 490 | -6 to -15 | 0 → 2.0 (oscillating) | 28-32k |
+
+Key observations:
+
+- **Crash regression eliminated.** No catastrophic persistent crash regression as in Exp 3. Crash_penalty oscillates -6 to -23 (intermittent) but never returns to -100 sustained. Exp 3 was stuck at -100 from 9.4M onward; Exp 4 is not.
+- **Kills appear repeatedly from 8.9M.** victory_reward has fired in most evaluation windows since 8.9M (0 → 1.0 → 2.6 → 0.9 → 2.9 → 1.9 → 2.0). This is structurally different from Exp 3's single kill followed by immediate crash regression.
+- **ep_rew_mean climbing strongly:** -673 (bottom) → +580 (latest), with a strong trend since 13.6M. No collapse like Exp 1/3.
+- **Kills not consolidating yet.** `avg_tracking_time` peaked at 0.155 @ 9.7M but mostly oscillates near 0.001. `avg_distance_ft` plateauing at 28-32k ft — well above the 3000 ft WEZ threshold. The agent gets occasional WEZ touches but is not driving them into a repeatable strategy.
+- **Geometry-farming pattern likely.** `offensive_reward` = 393 is huge (agent is nose-on at medium range) but `avg_distance_ft` is stuck at ~30k ft. The agent earns near-maximum offensive_reward at 30k ft without needing to close further — no strong gradient from 30k ft into WEZ.
+- `defeat_penalty` = 0.0 throughout — confirms no behavioral cloning from the scripted opponent.
+- Optimizer healthy: approx_kl 0.003-0.004, explained_variance 0.98, std 1.088→1.102 (slowly creeping, not diverging).
+
+**Hypothesis status (interim): PARTIALLY SUPPORTED.** The crash regression is gone (primary goal confirmed). Kills appear and persist rather than collapsing immediately. But kills are not consolidating into a reliable strategy — `avg_tracking_time` is not climbing, and distance is plateauing at 30k ft rather than inside the WEZ. This suggests a second bottleneck: geometry-farming at medium range is more reward-efficient than committing to <3000 ft.
+
+**Next decision point @ ~25-30M:** watch whether `avg_tracking_time` begins a sustained climb. If geometry-farming persists, Exp 5 should reweight: strengthen WEZ-proximity / victory signal, or make offensive_reward pay only inside a closer gate (e.g. < 15k ft) to remove the medium-range farming attractor.
+
+---
+
+## Exp 5 — widen offensive gate outer boundary 30k -> 50k ft
+
+- Run: `20260623_153035`
+- Status: IN PROGRESS @ **38.0M / 50M**
+- Date: 2026-06-23
+
+**Goal:** fix the plateau seen in Exp 4, where the agent stalled at 28-32k ft instead
+of closing into the WEZ. The offensive reward's range gate started at 30,000 ft, so at
+the agent's operating distance `closeness` was only ~0.07-0.08 — almost no gradient to
+climb. Widen the gate so real slope exists at the distance the agent already occupies.
+
+**Hypothesis:** the Exp 4 plateau was caused by the gate boundary sitting too close to
+the agent's spawn/operating range, not by the reward shape itself. With the gate opened
+to 50,000 ft (roughly matching spawn separation), the agent will feel pull from spawn
+onward and continue closing past 20-30k ft instead of farming reward at medium range —
+`avg_distance_ft` should keep dropping past 20M steps and `avg_tracking_time` should
+start a sustained climb, instead of flattening like Exp 4.
+
+**Config = Exp 4 + one delta:**
+
+| Knob | Exp 4 | Exp 5 |
+|---|---|---|
+| Offensive gate outer boundary | 30,000 ft | **50,000 ft** |
+| Offensive gate inner boundary (saturation) | 6,000 ft | 6,000 ft (unchanged) |
+| Formula | `clip((30000-dist)/24000, 0, 1)` | `clip((50000-dist)/44000, 0, 1)` |
+
+Unchanged from Exp 4: scripted straight-flying dummy opponent (`agent_2` not in
+`possible_agents`), delta_energy weight 0.1, lr 3e-4, ent_coef 0.01, n_epochs 5,
+rate-based action penalty, WEZ 15 deg / 15-step hold, g_limit weight 1.0, 60 Hz / 4
+substeps, 64 parallel envs, budget 50M.
+
+Why not Exp 2's `/27000` fix (saturate closer instead): the bug is not where the gate
+saturates, it's where it starts — `/24000` and `/27000` give nearly identical closeness
+(~0.07-0.08) at the Exp 4 plateau distance. Moving the outer boundary out is what adds
+real gradient there.
+
+**Launch:** `python -m tasks.dogfight.ppo_training`
+
+**Watch:**
+- PRIMARY: does `avg_distance_ft` keep dropping past 20-30M instead of plateauing at 28-32k ft like Exp 4?
+- `avg_tracking_time` trending up sustained, not a single spike then zero
+- `crash_penalty` staying low — confirm the steeper close-range gradient doesn't reintroduce aggressive/fatal approach geometry
+- `victory_reward` / `wez_reward` climbing in frequency, not just appearing once
+
+**Decision gate:**
+- Distance keeps dropping and tracking_time climbs → gate-boundary fix confirmed → scale up or tighten WEZ gate next.
+- Still plateaus, just at a different distance → offensive reward shape isn't enough pull near the WEZ → needs a dedicated WEZ-proximity stepping-stone bonus.
+- New crash regression appears → steeper close-range gradient is forcing overly aggressive terminal approach geometry → investigate via rollout debugger.
+
+**Result (interim @ 38.0M):**
+
+| Phase | Steps | ep_rew | crash_penalty | victory_reward | avg_dist_ft | tracking_time |
+|---|---|---|---|---|---|---|
+| Cold start | 0-9.7M | -302 → -619 → +48 | -99 → -8 | 0 | 41k-68k | 0 |
+| Survival solved, closing | 12-16.8M | -1.6 → 347 | ~0 | 0 → 0.92 | 52k → 44k | 0 → 0.0005 |
+| Kills begin, sustained | 19-28.6M | 491 → 363 | ~0 | 0 → 0.95 → 1.74 | 39k-43k | 0 → 0.0015 |
+| Breakout | 31-38M | **799 → 865** | ~0 (-2.7 worst) | **1.79 → 5.36** | 32k-38k | 0.002 → **0.0063** |
+
+Key observations:
+
+- **Hypothesis confirmed.** `avg_distance_ft` did not plateau like Exp 4 — it kept dropping past 20-30M (41k → 32-38k ft) and `ep_rew_mean` broke sharply upward at 31M (363 → 799), the inflection the gate-boundary fix was meant to produce.
+- **victory_reward and wez_reward are climbing steadily, not spiking once and dying.** victory_reward: 0 → 0.92 → 0.95 → 1.74 → 1.79 → 2.52 → 4.63 → **5.36** (latest). This is the first run where the win signal trends monotonically upward instead of oscillating (Exp 4) or never appearing (Exp 2).
+- **avg_tracking_time is also a sustained climb** (0 → 0.0063), still small in absolute terms but consistently increasing every checkpoint since 28.6M — unlike Exp 4's single 0.155 spike surrounded by near-zero noise.
+- **No crash regression.** `crash_penalty` stays at/near 0 throughout; worst dip is -8 (transient), nothing like Exp 1/3's sustained -100.
+- **distance_reward flips positive at 31M** (-56 → +73 → +105 → +19 → +155) — confirms the agent is now net-closing distance rather than oscillating in and out of range.
+- `offensive_reward` roughly doubled at the same inflection point (351 → 630), consistent with the agent now operating much closer to the WEZ where `closeness` is high.
+- `defeat_penalty` = 0 throughout — no behavioral cloning, as expected (dummy opponent).
+- Optimizer: explained_variance stays high (0.98-0.99), approx_kl stable (0.003-0.005) — healthy. `std` is creeping up faster than prior experiments (1.01 → 1.35), worth watching but not yet destabilizing given explained_variance hasn't dropped.
+
+**Verdict (interim): hypothesis strongly supported.** Widening the offensive gate's outer boundary from 30k to 50k ft gave the agent real gradient at its operating distance, and it broke through the Exp 4 plateau — both the win signal and the closing distance are now trending in the right direction at the same time, which no prior experiment achieved simultaneously. Let it finish to 50M to confirm the breakout holds rather than regressing like Exp 1/3 did late in training.
+
+---
+
+## Exp 6 — ReLU activation function, 250M budget
+
+- Run: `20260626_232409`
+- Status: IN PROGRESS @ **121.5M / 250M**
+- Date: 2026-06-26
+
+**Goal:** test whether replacing Tanh activation with ReLU in the policy/value MLP leads to faster kill consolidation. ReLU avoids vanishing gradients and may allow the network to represent more complex maneuver geometry, especially with deeper layers (pi=[256,128,64]).
+
+**Hypothesis:** ReLU's unbounded activations allow stronger gradient flow through deeper layers, letting the policy converge on a kill strategy faster and at higher quality than Tanh. Win rate should climb earlier and plateau higher than Exp 5.
+
+**Config = Exp 5 + two deltas:**
+
+| Knob | Exp 5 | Exp 6 |
+|---|---|---|
+| Activation function | `torch.nn.Tanh` | **`torch.nn.ReLU`** |
+| Budget | 50M | **250M** |
+
+Unchanged from Exp 5: offensive gate `clip((50000-dist)/44000, 0, 1)`, delta_energy weight 0.1, scripted dummy opponent, lr 3e-4, ent_coef 0.01, n_epochs 5, batch_size 16384, rate-based action penalty, WEZ 15 deg / 15-step hold, g_limit weight 1.0, 60 Hz / 4 substeps, 64 parallel envs.
+
+(Short aborted run `20260626_231132` from same date, killed at 1.77M steps — not a separate experiment.)
+
+**Result (interim @ 121.5M):**
+
+| Phase | Steps | ep_rew | crash_penalty | victory_reward | ep_len_mean | avg_dist_ft |
+|---|---|---|---|---|---|---|
+| Cold start | 0-10M | -318 → +57 | -98 → -38 | 0 | 745 → 2157 | 44k → 38k |
+| Kills appear | ~20M | 793 | -25 | 2.3 | 2306 | 32k |
+| Rapid kill consolidation | 20-40M | 793 → 1504 | -25 → -3 | 2.3 → **50.8** | 2306 → 2270 | 32k → 18k |
+| Win rate plateau | 40-121.5M | 1504 → 1295 | ~0 (from ~70M) | **50 → 97 → 89** | 2270 → **1620** (falling) | 18-22k |
+
+Key observations:
+
+- **Highest win rate ever recorded.** `victory_reward` climbed from 0 → 51 (40M) → 97 (80M) → ~90 (100-121M). This is the first run where wins are near-certain per episode, not a sparse occasional event.
+- **avg_tracking_time sustained at 0.10-0.11 from 80M** — also the highest and most stable seen. Exp 5 peaked at 0.006; this run maintains 10× that for 40M+ steps.
+- **ep_len_mean falling from 30M onward (2357 → 1620)** — shorter episodes reflect the agent winning faster, not dying. Confirms kills, not crashes, drive episode termination.
+- **avg_distance dropped to 18-22k ft from 80M** — agent operates significantly closer than Exp 5 (32-38k ft), suggesting it learned a more direct approach.
+- **crash_penalty slow to resolve** — still -38 at 10M, -15 at 30M, not fully cleared until ~70M (vs Exp 4/5's ~5M). ReLU may slow survival learning initially by making early gradients noisier.
+- **`defeat_penalty` = 0 throughout** — no behavioral cloning, dummy opponent confirmed.
+- **MAJOR CONCERN — `train/std` explosion:** 1.01 (0M) → 1.39 (40M) → 1.93 (60M) → 2.88 (80M) → 4.55 (100M) → 7.63 (120M) and **still climbing steeply with no sign of leveling**. ReLU's unbounded activations amplify the entropy gradient from `ent_coef=0.01`, driving log_std without limit. At std=7.77, the action distribution is effectively covering the entire action space — the agent wins because the dummy target is static and exploitable, not because it has refined control. This strategy will almost certainly not generalize to an adaptive opponent.
+- Optimizer otherwise healthy: approx_kl stable (0.003-0.007), explained_variance 0.98-0.99 throughout — critic still fits returns accurately despite the action noise explosion.
+
+**Hypothesis verdict (interim): PARTIALLY CONFIRMED with a critical caveat.** ReLU does produce faster and higher kill consolidation than Tanh (Exp 5) — `victory_reward` reached 50 by 40M vs Exp 5's 5.4 at 38M. But the std explosion is a structural problem with ReLU + ent_coef: the win rate may be inflated by increasingly random extreme actions that exploit a static target, not learned skill. The policy is likely not solving the task — it may be exploiting it. This will become visible once the opponent adapts.
+
+**Next decision point @ ~150-200M:** if std continues growing past 10+ with no plateau while victory_reward holds, the policy has converged on a degenerate random-but-aggressive strategy. Primary consideration for Exp 7: either keep ReLU and reduce `ent_coef` to control the std explosion, or revert to Tanh and carry forward the gate-boundary fix from Exp 5 as the confirmed effective change.

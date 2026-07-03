@@ -12,7 +12,7 @@ import wandb
 from wandb.integration.sb3 import WandbCallback
 
 custom_policy_kwargs = dict(
-    activation_fn=torch.nn.Tanh,
+    activation_fn=torch.nn.ReLU,
     net_arch=dict(
         pi=[256, 128, 64],
         vf=[256, 256, 128]
@@ -29,7 +29,7 @@ def train():
     env = ss.frame_stack_v1(env, stack_size=4)
     env = ss.pettingzoo_env_to_vec_env_v1(env)
 
-    env = ss.concat_vec_envs_v1(env, num_vec_envs=64, num_cpus=10, base_class='stable_baselines3')
+    env = ss.concat_vec_envs_v1(env, num_vec_envs=72, num_cpus=6, base_class='stable_baselines3')
     env = VecMonitor(env)
     env = VecNormalize(env, norm_obs=False, norm_reward=True, clip_reward=10.0)
 
@@ -68,7 +68,7 @@ def train():
     )
 
     # Experiment 4 budget (scripted straight-flying opponent, no co-adaptation); see EXPERIMENTS.md.
-    model.learn(total_timesteps=50_000_000, callback=[checkpoint_callback, WandbCallback(), metrics_callback])
+    model.learn(total_timesteps=250_000_000, callback=[checkpoint_callback, WandbCallback(), metrics_callback])
 
     model.save("tasks/dogfight/ppo_dogfight_final")
     run.finish()

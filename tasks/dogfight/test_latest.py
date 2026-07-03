@@ -22,7 +22,7 @@ def latest_checkpoint():
     return None
 
 
-def test_dogfight(dummy=False):
+def test_dogfight(dummy=True):
     print("Egitilmis Dogfight modeli test ediliyor...")
 
     # 1. Ortami baslat. Dummy modunda agent_1 tek RL ajani, agent_2 scripted (duz ucan)

@@ -371,11 +371,11 @@ class SelfPlayDogfightEnv(BaseEnv):
             self.reward_components[agent_id]["action_penalty"] = action_p
             self._prev_action[agent_id] = np.array(agent_actions, dtype=np.float32)
 
-            # Positioning & Geometry — gated by range: nose-on pays only inside ~5 nm and
-            # keeps climbing all the way to WEZ range (full weight at ~3000 ft), so there is
+            # Positioning & Geometry — gated by range: nose-on pays only inside ~8 nm and
+            # keeps climbing all the way to WEZ range (full weight at ~6000 ft), so there is
             # a gradient for the final approach and parking just outside guns is not optimal.
             offensive_score = (1.0 - norm_ata) + (1.0 - norm_aa)
-            closeness = np.clip((30000.0 - current_dist) / 24000.0, 0.0, 1.0)
+            closeness = np.clip((50000.0 - current_dist) / 44000.0, 0.0, 1.0)
             off_reward = (offensive_score - 1.0) * closeness * self.reward_weights["offensive_reward"]
             step_reward += off_reward
             self.reward_components[agent_id]["offensive_reward"] = off_reward

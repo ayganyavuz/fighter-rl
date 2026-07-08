@@ -1,10 +1,9 @@
 import os
 from datetime import datetime
 import supersuit as ss
-from stable_baselines3.common.callbacks import CheckpointCallback
 from stable_baselines3.common.vec_env import VecMonitor, VecNormalize
 from tasks.dogfight.dogfight import SelfPlayDogfightEnv
-from tasks.callbacks import DogfightMetricsCallback, TimedPPO
+from tasks.callbacks import DogfightMetricsCallback, FullStateCheckpointCallback, TimedPPO
 import torch
 import numpy as np
 import wandb
@@ -43,8 +42,11 @@ def train():
     checkpoint_dir = f"./tasks/dogfight/models_checkpoints/{run_id}"
     os.makedirs(checkpoint_dir, exist_ok=True)
 
-    checkpoint_callback = CheckpointCallback(
-        save_freq=real_save_freq, save_path=checkpoint_dir, name_prefix="ppo_dogfight"
+    checkpoint_callback = FullStateCheckpointCallback(
+        save_freq=real_save_freq,
+        save_path=checkpoint_dir,
+        name_prefix="ppo_dogfight",
+        save_vecnormalize=True,
     )
 
     metrics_callback = DogfightMetricsCallback()

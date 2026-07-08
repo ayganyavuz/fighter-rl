@@ -1,7 +1,9 @@
+import random
 import time
 import numpy as np
+import torch
 from stable_baselines3 import PPO
-from stable_baselines3.common.callbacks import BaseCallback
+from stable_baselines3.common.callbacks import BaseCallback, CheckpointCallback
 
 
 class TimedPPO(PPO):
@@ -19,6 +21,44 @@ class TimedPPO(PPO):
         t0 = time.perf_counter()
         super().train()
         self.logger.record("time/train_seconds", time.perf_counter() - t0)
+
+
+def save_rng_state(path: str) -> None:
+    """Save python/numpy/torch RNG state so a resumed run draws the same sample
+    sequence instead of just restoring model weights."""
+    torch.save(
+        {
+            "python": random.getstate(),
+            "numpy": np.random.get_state(),
+            "torch": torch.get_rng_state(),
+            "torch_cuda": torch.cuda.get_rng_state_all() if torch.cuda.is_available() else None,
+        },
+        path,
+    )
+
+
+def load_rng_state(path: str) -> None:
+    rng_state = torch.load(path, weights_only=False)
+    random.setstate(rng_state["python"])
+    np.random.set_state(rng_state["numpy"])
+    torch.set_rng_state(rng_state["torch"])
+    if rng_state["torch_cuda"] is not None and torch.cuda.is_available():
+        torch.cuda.set_rng_state_all(rng_state["torch_cuda"])
+
+
+class FullStateCheckpointCallback(CheckpointCallback):
+    """CheckpointCallback that also persists RNG state (python/numpy/torch)
+    alongside the model and VecNormalize stats, so a mid-training checkpoint
+    captures everything needed to resume, not just the policy weights."""
+
+    def _on_step(self) -> bool:
+        result = super()._on_step()
+        if self.n_calls % self.save_freq == 0:
+            rng_path = self._checkpoint_path("rng_", extension="pt")
+            save_rng_state(rng_path)
+            if self.verbose >= 2:
+                print(f"Saving RNG state checkpoint to {rng_path}")
+        return result
 
 
 class DogfightMetricsCallback(BaseCallback):

@@ -2,10 +2,14 @@ import os
 from datetime import datetime
 import supersuit as ss
 from stable_baselines3 import PPO
-from stable_baselines3.common.callbacks import CheckpointCallback
 from stable_baselines3.common.vec_env import VecMonitor, VecNormalize
 from tasks.dogfight.dogfight import SelfPlayDogfightEnv
-from tasks.callbacks import DogfightMetricsCallback
+from tasks.callbacks import (
+    DogfightMetricsCallback,
+    FullStateCheckpointCallback,
+    load_rng_state,
+    save_rng_state,
+)
 import torch
 import numpy as np
 import wandb
@@ -120,6 +124,10 @@ def train():
             env = VecNormalize.load(previous_model_path + "_vecnormalize.pkl", env)
             env.training = True
 
+        if previous_model_path and os.path.exists(previous_model_path + "_rng.pt"):
+            print(f"Loading RNG state from {previous_model_path}_rng.pt")
+            load_rng_state(previous_model_path + "_rng.pt")
+
         if model is None:
             if previous_model_path and os.path.exists(previous_model_path + ".zip"):
                 print(f"Loading existing model from {previous_model_path}.zip")
@@ -146,10 +154,11 @@ def train():
         global_save_freq = 5_000_000
         real_save_freq = max(1, global_save_freq // env.num_envs)
 
-        checkpoint_callback = CheckpointCallback(
+        checkpoint_callback = FullStateCheckpointCallback(
             save_freq=real_save_freq,
             save_path=f'./tasks/curriculum_dogfight/models_checkpoints/{phase["name"]}',
-            name_prefix='ppo_dogfight'
+            name_prefix='ppo_dogfight',
+            save_vecnormalize=True,
         )
         metrics_callback = DogfightMetricsCallback()
 
@@ -162,6 +171,7 @@ def train():
         previous_model_path = f"tasks/curriculum_dogfight/{phase['name']}_final"
         model.save(previous_model_path)
         env.save(previous_model_path + "_vecnormalize.pkl")
+        save_rng_state(previous_model_path + "_rng.pt")
 
         env.close()
 

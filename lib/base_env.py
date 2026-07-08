@@ -1,6 +1,7 @@
 from pettingzoo import ParallelEnv
 from gymnasium import spaces
 import jsbsim
+import time
 from functools import lru_cache
 from pathlib import Path
 from typing import List, Dict
@@ -30,7 +31,12 @@ class BaseEnv(ParallelEnv):
         # never exposed to the policy.
         self.sim_agents = self.possible_agents[:]
         self.is_resetting = False
-        
+
+        # Per-step wall-clock breakdown (seconds), populated by step(); surfaced via
+        # _get_info so training can see whether JSBSim integration, reward/geometry
+        # math, or obs building dominates simulation time.
+        self._step_timing = {"jsbsim_s": 0.0, "reward_s": 0.0, "obs_s": 0.0}
+
         # (aileron, elevator, throttle), all three in range (-1.0, 1.0)
         self.action_spaces = {
             agent: spaces.Box(low=-1.0, high=1.0, shape=(3,), dtype=float)
@@ -130,15 +136,21 @@ class BaseEnv(ParallelEnv):
                 fdm['fcs/throttle-cmd-norm[1]'] = throttle
 
         # Advance the flight dynamics by self.substeps integration steps per RL step.
+        t0 = time.perf_counter()
         for _ in range(self.substeps):
             for agent_id, fdm in self.fdms.items():
                 fdm.run()
+        t1 = time.perf_counter()
 
         # Take rewards, terminations, truncations from the subclass.
         rewards, terminations, truncations = self._calculate_rewards_and_dones(actions)
+        t2 = time.perf_counter()
 
         # Get observations from the subclass.
         observations = {agent: self._get_obs(agent) for agent in self.agents}
+        t3 = time.perf_counter()
+
+        self._step_timing = {"jsbsim_s": t1 - t0, "reward_s": t2 - t1, "obs_s": t3 - t2}
 
         # Get extra informations from the subclass.
         infos = {agent: self._get_info(agent) for agent in self.agents}
@@ -155,7 +167,7 @@ class BaseEnv(ParallelEnv):
         """Debug modundaysa saf telemetri verilerini infos sözlüğüne doldurur."""
         if self.render_mode == "debug":
             fdm = self.fdms[agent_id]
-            return {
+            info = {
                 "lat": fdm['position/lat-geod-deg'],
                 "lon": fdm['position/long-gc-deg'],
                 "alt_ft": fdm['position/h-sl-ft'],
@@ -166,9 +178,13 @@ class BaseEnv(ParallelEnv):
                 "airspeed_kts": fdm['velocities/vc-kts'],
                 "airspeed_ms": fdm['velocities/vc-kts'] * 0.514444
             }
-        
-        # Debug modunda değilsek FPS'i korumak için boş sözlük dön
-        return {}
+        else:
+            # Debug modunda değilsek FPS'i korumak için boş sözlük dön
+            info = {}
+
+        # Cheap (already-computed floats), so always attached regardless of render mode.
+        info["sim_timing"] = self._step_timing
+        return info
     
     def _get_possible_agents(self):
         return self.possible_agents

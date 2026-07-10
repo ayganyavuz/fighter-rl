@@ -3,7 +3,11 @@ from datetime import datetime
 import supersuit as ss
 from stable_baselines3.common.vec_env import VecMonitor, VecNormalize
 from tasks.dogfight.dogfight import SelfPlayDogfightEnv
-from tasks.callbacks import DogfightMetricsCallback, FullStateCheckpointCallback, TimedPPO
+from tasks.callbacks import (
+    DogfightMetricsCallback,
+    FullStateCheckpointCallback,
+    TimedPPO,
+)
 import torch
 import numpy as np
 import wandb
@@ -25,7 +29,7 @@ def train():
     env = ss.pettingzoo_env_to_vec_env_v1(env)
 
     env = ss.concat_vec_envs_v1(
-        env, num_vec_envs=72, num_cpus=6, base_class="stable_baselines3"
+        env, num_vec_envs=120, num_cpus=6, base_class="stable_baselines3"
     )
     env = VecMonitor(env)
     env = VecNormalize(env, norm_obs=False, norm_reward=True, clip_reward=10.0)
@@ -36,7 +40,7 @@ def train():
         monitor_gym=True,
     )
 
-    global_save_freq = 500_000
+    global_save_freq = 5_000_000
     real_save_freq = max(1, global_save_freq // env.num_envs)
 
     checkpoint_dir = f"./tasks/dogfight/models_checkpoints/{run_id}"

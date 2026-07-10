@@ -31,7 +31,9 @@ def test_dogfight(dummy=True):
     env = ss.black_death_v3(base_env)
     env = ss.frame_stack_v1(env, stack_size=4)
     env = ss.pettingzoo_env_to_vec_env_v1(env)
-    env = ss.concat_vec_envs_v1(env, num_vec_envs=1, num_cpus=1, base_class='stable_baselines3')
+    env = ss.concat_vec_envs_v1(
+        env, num_vec_envs=1, num_cpus=1, base_class="stable_baselines3"
+    )
 
     model_path = latest_checkpoint()
     try:
@@ -46,8 +48,8 @@ def test_dogfight(dummy=True):
 
     def get_aircraft_quat(roll, pitch, yaw):
         """JSBSim (NED) Euler acilarindan Rerun (ENU) Quaternion'a temiz donusum."""
-        base_rot = R.from_euler('x', 90, degrees=True)
-        flight_rot = R.from_euler('xyz', [roll, -pitch, 90 - yaw], degrees=True)
+        base_rot = R.from_euler("x", 90, degrees=True)
+        flight_rot = R.from_euler("xyz", [roll, -pitch, 90 - yaw], degrees=True)
         return (flight_rot * base_rot).as_quat()
 
     rr.log("radar/agent_0/model", rr.Asset3D(path=str(REPO_ROOT / "static/f16.glb")))
@@ -55,7 +57,7 @@ def test_dogfight(dummy=True):
 
     obs = env.reset()
 
-    trajectories = {'agent_0': [], 'agent_1': []}
+    trajectories = {"agent_0": [], "agent_1": []}
     origin_lat = None
     origin_lon = None
 
@@ -71,8 +73,8 @@ def test_dogfight(dummy=True):
 
         if any(dones):
             print(f"bitti! Adim: {step} | Ortam sifirlaniyor...")
-            trajectories['agent_0'].clear()
-            trajectories['agent_1'].clear()
+            trajectories["agent_0"].clear()
+            trajectories["agent_1"].clear()
             obs = env.reset()
             origin_lat = None
             continue
@@ -86,46 +88,75 @@ def test_dogfight(dummy=True):
             info_0, info_1 = infos[0], infos[1]
 
         if origin_lat is None:
-            origin_lat = info_0['lat']
-            origin_lon = info_0['lon']
+            origin_lat = info_0["lat"]
+            origin_lon = info_0["lon"]
 
         lat_to_m = 111320.0
         lon_to_m = 111320.0 * np.cos(np.radians(origin_lat))
 
         # --- AJAN 0 (MAVI TAKIM) ---
-        x_0 = (info_0['lon'] - origin_lon) * lon_to_m
-        y_0 = (info_0['lat'] - origin_lat) * lat_to_m
-        z_0 = info_0['alt_m']
-        rot_0 = get_aircraft_quat(info_0['roll_deg'], info_0['pitch_deg'], info_0['yaw_deg'])
-        rr.log("radar/agent_0/model", rr.Transform3D(translation=[x_0, y_0, z_0],
-                                                      rotation=rr.Quaternion(xyzw=rot_0), scale=1.0))
-        trajectories['agent_0'].append([x_0, y_0, z_0])
-        if len(trajectories['agent_0']) > 2:
-            rr.log("radar/agent_0/rota", rr.LineStrips3D([trajectories['agent_0']], colors=[100, 150, 255]))
+        x_0 = (info_0["lon"] - origin_lon) * lon_to_m
+        y_0 = (info_0["lat"] - origin_lat) * lat_to_m
+        z_0 = info_0["alt_m"]
+        rot_0 = get_aircraft_quat(
+            info_0["roll_deg"], info_0["pitch_deg"], info_0["yaw_deg"]
+        )
+        rr.log(
+            "radar/agent_0/model",
+            rr.Transform3D(
+                translation=[x_0, y_0, z_0],
+                rotation=rr.Quaternion(xyzw=rot_0),
+                scale=1.0,
+            ),
+        )
+        trajectories["agent_0"].append([x_0, y_0, z_0])
+        if len(trajectories["agent_0"]) > 2:
+            rr.log(
+                "radar/agent_0/rota",
+                rr.LineStrips3D([trajectories["agent_0"]], colors=[100, 150, 255]),
+            )
 
         # --- AJAN 1 (KIRMIZI TAKIM / dummy modunda scripted rakip) ---
-        x_1 = (info_1['lon'] - origin_lon) * lon_to_m
-        y_1 = (info_1['lat'] - origin_lat) * lat_to_m
-        z_1 = info_1['alt_m']
-        rot_1 = get_aircraft_quat(info_1['roll_deg'], info_1['pitch_deg'], info_1['yaw_deg'])
-        rr.log("radar/agent_1/model", rr.Transform3D(translation=[x_1, y_1, z_1],
-                                                      rotation=rr.Quaternion(xyzw=rot_1), scale=1.0))
-        trajectories['agent_1'].append([x_1, y_1, z_1])
-        if len(trajectories['agent_1']) > 2:
-            rr.log("radar/agent_1/rota", rr.LineStrips3D([trajectories['agent_1']], colors=[255, 100, 100]))
+        x_1 = (info_1["lon"] - origin_lon) * lon_to_m
+        y_1 = (info_1["lat"] - origin_lat) * lat_to_m
+        z_1 = info_1["alt_m"]
+        rot_1 = get_aircraft_quat(
+            info_1["roll_deg"], info_1["pitch_deg"], info_1["yaw_deg"]
+        )
+        rr.log(
+            "radar/agent_1/model",
+            rr.Transform3D(
+                translation=[x_1, y_1, z_1],
+                rotation=rr.Quaternion(xyzw=rot_1),
+                scale=1.0,
+            ),
+        )
+        trajectories["agent_1"].append([x_1, y_1, z_1])
+        if len(trajectories["agent_1"]) > 2:
+            rr.log(
+                "radar/agent_1/rota",
+                rr.LineStrips3D([trajectories["agent_1"]], colors=[255, 100, 100]),
+            )
 
         # 4. Telemetri (her 5 adimda bir)
         if step % 5 == 0:
-            mesafe_m = np.sqrt((x_0 - x_1)**2 + (y_0 - y_1)**2 + (z_0 - z_1)**2)
+            mesafe_m = np.sqrt((x_0 - x_1) ** 2 + (y_0 - y_1) ** 2 + (z_0 - z_1) ** 2)
             odul_0 = float(rewards[0])
             a0 = action[0]
             a0_str = f"[{a0[1]:+.2f}, {a0[0]:+.2f}, {a0[2]:+.2f}]"
             # Dummy modunda agent_1 RL aksiyonu yok (scripted) -> aksiyon yerine "AP" yaz.
-            a1_str = "AP (scripted)" if dummy else (
-                f"[{action[1][1]:+.2f}, {action[1][0]:+.2f}, {action[1][2]:+.2f}]")
-            log_metni = (f"Adim: {step:04d} | Mesafe: {mesafe_m:05.0f}m | "
-                         f"A0: {info_0['airspeed_kts']:03.0f}kts, {z_0:05.0f}m, Act: {a0_str} | "
-                         f"A1: {info_1['airspeed_kts']:03.0f}kts, {z_1:05.0f}m, Act: {a1_str} | Odul: {odul_0:+05.2f}")
+            a1_str = (
+                "AP (scripted)"
+                if dummy
+                else (
+                    f"[{action[1][1]:+.2f}, {action[1][0]:+.2f}, {action[1][2]:+.2f}]"
+                )
+            )
+            log_metni = (
+                f"Adim: {step:04d} | Mesafe: {mesafe_m:05.0f}m | "
+                f"A0: {info_0['airspeed_kts']:03.0f}kts, {z_0:05.0f}m, Act: {a0_str} | "
+                f"A1: {info_1['airspeed_kts']:03.0f}kts, {z_1:05.0f}m, Act: {a1_str} | Odul: {odul_0:+05.2f}"
+            )
             print(log_metni)
             rr.log("telemetri/metin", rr.TextLog(log_metni, level=rr.TextLogLevel.INFO))
             rr.log("telemetri/dogfight/aradaki_mesafe_m", rr.Scalars(mesafe_m))
@@ -138,7 +169,10 @@ def test_dogfight(dummy=True):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
-    parser.add_argument("--dummy", action="store_true",
-                        help="Scripted straight-flying opponent (matches Exp 4 training setup).")
+    parser.add_argument(
+        "--dummy",
+        action="store_true",
+        help="Scripted straight-flying opponent (matches Exp 4 training setup).",
+    )
     args = parser.parse_args()
     test_dogfight(dummy=args.dummy)

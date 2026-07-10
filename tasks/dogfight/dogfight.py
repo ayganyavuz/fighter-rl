@@ -10,13 +10,13 @@ class SelfPlayDogfightEnv(BaseEnv):
         "survival_reward": 1.0,
         "g_limit_penalty": 1.0,
         "action_penalty": 0.0,
-        "offensive_reward": 2.0,
+        "offensive_reward": 1.0,
         "delta_energy_reward": 0.1,
         "distance_reward": 1.0,
-        "wez_reward": 5.0,
-        "crash_penalty": 1.0,
+        "wez_reward": 50.0,
+        "crash_penalty": 3.0,
         "out_of_bounds_penalty": 1.0,
-        "victory_reward": 50.0,
+        "victory_reward": 300.0,
         "defeat_penalty": 1.0,
     }
 

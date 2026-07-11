@@ -7,10 +7,10 @@ class SelfPlayDogfightEnv(BaseEnv):
     metadata = {"render_modes": ["debug", "human", "none"], "name": "dogfight_v0"}
 
     DEFAULT_REWARD_WEIGHTS = {
-        "survival_reward": 1.0,
+        "survival_reward": 0.5,
         "g_limit_penalty": 1.0,
-        "action_penalty": 0.0,
-        "offensive_reward": 1.0,
+        "action_penalty": 0.75,
+        "offensive_reward": 2.0,
         "delta_energy_reward": 0.1,
         "distance_reward": 1.0,
         "wez_reward": 50.0,

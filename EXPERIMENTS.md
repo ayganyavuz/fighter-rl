@@ -376,3 +376,93 @@ Key observations:
 **Hypothesis verdict (interim): PARTIALLY CONFIRMED with a critical caveat.** ReLU does produce faster and higher kill consolidation than Tanh (Exp 5) — `victory_reward` reached 50 by 40M vs Exp 5's 5.4 at 38M. But the std explosion is a structural problem with ReLU + ent_coef: the win rate may be inflated by increasingly random extreme actions that exploit a static target, not learned skill. The policy is likely not solving the task — it may be exploiting it. This will become visible once the opponent adapts.
 
 **Next decision point @ ~150-200M:** if std continues growing past 10+ with no plateau while victory_reward holds, the policy has converged on a degenerate random-but-aggressive strategy. Primary consideration for Exp 7: either keep ReLU and reduce `ent_coef` to control the std explosion, or revert to Tanh and carry forward the gate-boundary fix from Exp 5 as the confirmed effective change.
+
+**Update (2026-07-12) — this run was never committed to git.** Exp 6 was launched with uncommitted local edits (activation Tanh→ReLU, `total_timesteps` 50M→250M) on top of commit `4a1d205`, then abandoned without a dedicated commit. A later commit (`3650582`, "chore: smaller model + tanh activation") separately and silently changed `action_penalty` (1.0→0.0), `victory_reward` weight (1.0→50.0, later →300.0), `wez_reward` (1.0→5.0, later →50.0), and `ent_coef` (0.01→0.005) — none of this was Exp 6's doing or intent, but the two got conflated when comparing the in-flight `current` lineage against this entry.
+
+To disentangle this, `tasks/dogfight/experiment_config.py` + `tasks/dogfight/configs/*.yaml` were built (config isolation from training infra — see `refactor: isolate dogfight experiment config from training infra into yaml files`), and `configs/exp6_repro.yaml` reproduces this run's exact original values (reward weights all 1.0 except `delta_energy_reward=0.1`, offensive gate `/24000`, ReLU, `net_arch` pi=[256,128,64]/vf=[256,256,128], `ent_coef=0.01`, `num_vec_envs=64`, sourced from `4a1d205`).
+
+**Reproduction result (run `20260712_163250`, stopped @ 80.5M/250M to free resources for Exp 7.1):**
+
+| Step | train/std | victory_reward | ep_rew_mean | avg_tracking_time |
+|---|---|---|---|---|
+| 9.7M | 1.005 | 0.93 | — | 0.008 |
+| 23.6M | 1.079 | 6.80 | — | 0.006 |
+| 33.0M | 1.165 | 66.40 | — | 0.064 |
+| 46.9M | 1.399 | 81.88 | ~1150 | 0.090 |
+| 54.5M | 1.617 | 87.95 | ~1071 (peak, starting to decline) | 0.094-0.115 |
+| 76.5M | 2.568 | 91.85 | ~1026-1076 (declining) | 0.106-0.115 (stalled) |
+| 80.5M (final) | **2.805** | 92.18 | **987 (clearly declining)** | 0.108 (still stalled) |
+
+- **Confirms the std explosion is real and reproducible even with `action_penalty` active** (weight 1.0, unlike the drifted `current` lineage's 0.0) — it climbs slower than the unbounded `current` lineage (which hit std=40 by 220M) but the trajectory through 80M tracks the original Exp 6 numbers closely (e.g. std=2.57-2.81 here at 76.5-80.5M vs original Exp 6's 2.88 at 80M) — so `action_penalty` alone slows but does not stop the runaway.
+- **First kills appeared at std≈1.04-1.08** (9.7-19M), essentially at the initial default — the entropy-driven growth from ~1.1 onward contributed nothing to the actual discovery, it happened afterward as a side effect.
+- **`ep_rew_mean` peaked ~46-54M then started declining** while `victory_reward` kept inching up toward a ceiling (~91-92%) and `avg_tracking_time`'s growth rate visibly stalled at the same point std's growth rate accelerated — consistent with noise eroding the precision-sensitive WEZ hold rather than aiding discovery, once the coarse (offensive/distance) reward components had already saturated.
+- Reward-component breakdown at 50M: `action_penalty` is only **~4.5%** of `ep_rew_mean` (offensive_reward + distance_reward together are **~87%**) — the dummy opponent never evades, so coarse geometry reward doesn't punish imprecision, leaving `action_penalty` as a weak, quadratic-but-small counterweight to the entropy bonus's constant pull.
+
+**Verdict:** the root cause of the `current` lineage's catastrophic std=40 explosion was `action_penalty=0`, not ReLU (confirmed — this reproduction never approaches that scale). But `action_penalty=1.0` alone is insufficient to fully prevent the runaway over a long horizon; it only slows it. → Exp 7.1.
+
+---
+
+## Exp 7.1 — remove entropy bonus entirely (`ent_coef=0`), 250M budget
+
+- Run: `TBD` (config validated via a stub launch, `20260712_231352`, stopped immediately at user's request — relaunching manually)
+- Status: NOT YET LAUNCHED
+- Date: 2026-07-12
+
+**Goal:** test whether removing the entropy bonus entirely (rather than raising
+`action_penalty`, which was deliberately left unmodified in the Exp 6 reproduction
+above to keep it faithful) is sufficient to stop the `train/std` runaway seen in the
+Exp 6 reproduction, without sacrificing the early discovery that already happened near
+baseline std.
+
+**Hypothesis:** the entropy bonus (`ent_coef=0.01`) applies a constant,
+state-independent upward gradient on `log_std`, opposed only by the quadratic
+`action_penalty` cost — which the Exp 6 reproduction showed is just ~4.5% of total
+episode reward and therefore too weak to fully counteract it over a long horizon.
+Since PPO's Gaussian policy is stochastic by construction (`log_std_init=0` →
+`std=1.0` by default) and the reproduction's own data shows first kills appeared at
+`std≈1.04-1.08` — essentially the starting value, before any entropy-driven growth —
+the entropy bonus itself does not appear necessary for discovery here; the dense
+offensive/distance reward already provides enough gradient. Setting `ent_coef=0`
+should stop the *unbounded growth* of `std` (high confidence — removes the only
+constant upward pressure). It is less certain whether this alone drives `std` back
+down toward a tight/precise regime, since `action_penalty` provides only weak
+downward pressure — `std` may simply plateau rather than shrink. This run tests the
+first, higher-confidence claim; a follow-up (raising `action_penalty`, tested
+separately to preserve one-variable-at-a-time attribution) would address the second
+if needed.
+
+**Config = Exp 6 reproduction (`configs/exp6_repro.yaml`) + one delta:**
+
+| Knob | Exp 6 repro | Exp 7.1 |
+|---|---|---|
+| `ent_coef` | 0.01 | **0.0** |
+
+Unchanged: reward weights (all 1.0 except `delta_energy_reward=0.1`), offensive gate
+`/24000` (outer=30000, span=24000), ReLU, `net_arch` pi=[256,128,64]/vf=[256,256,128],
+`lr=3e-4`, `num_vec_envs=64`, `dummy_opponent=True`, `stack_size=4`,
+`total_timesteps=250_000_000`. This is a **fresh cold-start run**, not a resume of the
+Exp 6 reproduction's checkpoint — it tests "what if entropy bonus were never added"
+rather than "can an already-noisy policy recover once entropy is removed."
+
+**Launch:** `python -m tasks.dogfight.ppo_training exp7_1_no_entropy --num-cpus 10`
+
+**Watch:**
+- PRIMARY: does `train/std` stop climbing / plateau, instead of the steady
+  accelerating growth seen in the Exp 6 reproduction (1.0→2.8 by 80M)?
+- Do kills still appear on a similar timeline (~9-20M, per the reproduction) despite
+  no entropy bonus — confirms discovery doesn't depend on entropy-driven exploration?
+- `avg_tracking_time` — does its growth continue past where it stalled in the
+  reproduction (~0.10 from 50M onward), now that std isn't climbing?
+- `rollout/ep_rew_mean` — does it avoid the decline seen in the reproduction from ~50M
+  onward?
+
+**Decision gate:**
+- `std` plateaus low and `ep_rew_mean`/`avg_tracking_time` keep climbing past where the
+  reproduction stalled → `ent_coef=0` alone is sufficient, no need to touch
+  `action_penalty`.
+- `std` plateaus but at a still-elevated, jittery level and `avg_tracking_time` still
+  stalls → entropy wasn't the only issue; a follow-up raising `action_penalty` weight
+  (tested alone, on top of `ent_coef=0`) is needed next.
+- Kills are meaningfully delayed past ~20M → entropy bonus was more load-bearing for
+  discovery than the reproduction's data suggested; reconsider a small nonzero
+  `ent_coef` with a decay schedule instead of a hard 0.

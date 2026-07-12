@@ -60,8 +60,15 @@ Output lands in `tasks/debug_runs/<timestamp>/`: JSON telemetry + PNG plots per 
 All scripts must be run from the repository root (not from within subdirectories), since imports are relative to the project root:
 
 ```bash
-# Standard dogfight training (self-play)
+# Standard dogfight training (self-play) — uses tasks/dogfight/configs/current.yaml
 python -m tasks.dogfight.ppo_training
+
+# Named experiment config (tasks/dogfight/configs/<name>.yaml)
+python -m tasks.dogfight.ppo_training <name> [--num-cpus N]
+
+# Resume training from the latest (or a specific) checkpoint, reading the
+# original run's config.json rather than re-specifying hyperparameters
+python -m tasks.dogfight.cont_train [--checkpoint PREFIX] [--total-timesteps N]
 
 # Curriculum dogfight training (3-phase curriculum)
 python -m tasks.curriculum_dogfight.curriculum_training
@@ -97,18 +104,23 @@ Concrete 2-agent self-play environment. Observation space: 28-dimensional normal
 
 Victory condition: maintain WEZ (Weapon Engagement Zone — within 3000 ft and ATA < 10°) for 20 consecutive steps. Termination conditions: altitude < 1000 ft (crash), distance > 150,000 ft (out of bounds), sim time > 180 s (truncation).
 
+`DEFAULT_REWARD_WEIGHTS` and the constructor's default `offensive_gate_outer_ft`/`offensive_gate_span_ft` are only a fallback for ad hoc callers (`rollout_debug.py --random`); training scripts always pass these explicitly from an experiment config (see below).
+
+### `tasks/dogfight/experiment_config.py` + `tasks/dogfight/configs/*.yaml`
+Every value that varies between standard self-play experiments — reward weights, the offensive-reward range gate (`offensive_gate_outer_ft`/`offensive_gate_span_ft`), policy `activation_fn`/`net_arch`, PPO hyperparameters, `total_timesteps`, `dummy_opponent`, `stack_size`, `num_vec_envs`, `clip_reward` — lives in a named YAML file under `tasks/dogfight/configs/` (e.g. `current.yaml`, `exp6_repro.yaml`), loaded via `load_experiment_config()`. A new experiment is a new YAML file, not a code edit; the file's git diff is the experiment's delta. `num_cpus` is deliberately a CLI flag (`--num-cpus`), not a config field — it's a machine-resource knob, not a science knob. `tasks/run_metadata.py` persists the resolved config plus git state to `models_checkpoints/<run_id>/config.json` at launch, so a run's exact config is recoverable even if the code itself was never committed.
+
 ### `tasks/curriculum_dogfight/dogfight.py` — `SelfPlayDogfightEnv` (curriculum variant)
 Same environment with an additional `reward_weights` dict parameter. Each reward component is multiplied by its weight, enabling curriculum-phase-specific reward shaping without changing reward logic.
 
 ### Training Pipeline (both tasks)
 The environment is wrapped with SuperSuit then SB3:
 1. `ss.black_death_v3` — removes terminated agents' observations gracefully
-2. `ss.frame_stack_v1` — stacks N frames (4 for standard, 8 for curriculum)
+2. `ss.frame_stack_v1` — stacks N frames (`stack_size`: 4 for standard by default, 8 for curriculum)
 3. `ss.pettingzoo_env_to_vec_env_v1` — converts to SB3-compatible VecEnv
-4. `ss.concat_vec_envs_v1` — runs N parallel environments (64 for standard, 32 for curriculum)
+4. `ss.concat_vec_envs_v1` — runs N parallel environments (`num_vec_envs`, config-driven for standard; 32 for curriculum)
 5. `VecMonitor` + `VecNormalize` — reward normalization (obs normalization disabled)
 
-PPO policy: MLP with `pi=[256,128,64]`, `vf=[256,256,128]`, Tanh activation, `lr=1e-5`, `gamma=0.99`.
+For the standard task, PPO policy architecture and hyperparameters (`net_arch`, `activation_fn`, `lr`, `gamma`, etc.) are set per experiment config — see `tasks/dogfight/configs/current.yaml` for the values currently training. Curriculum uses a fixed MLP with `pi=[256,128,64]`, `vf=[256,256,128]`, Tanh activation, `lr=1e-5`, `gamma=0.99` (`curriculum_training.py`).
 
 ### Curriculum Phases (`curriculum_training.py`)
 Three sequential phases defined in the `PHASES` list. Each phase specifies timesteps and per-component reward weights:
@@ -122,7 +134,8 @@ Between phases, VecNormalize stats (`.pkl`) and model weights (`.zip`) are saved
 Tests use [Rerun](https://rerun.io/) for 3D visualization. The F-16 model (`static/f16.glb`) is rendered with trajectory trails. Coordinate conversion: JSBSim NED Euler angles → Rerun ENU quaternions.
 
 ## Key Paths
-- Saved models: `tasks/dogfight/models_checkpoints/`, `tasks/curriculum_dogfight/models_checkpoints/`
+- Experiment configs (standard task): `tasks/dogfight/configs/*.yaml`
+- Saved models: `tasks/dogfight/models_checkpoints/`, `tasks/curriculum_dogfight/models_checkpoints/` — each standard-task run directory also has a `config.json` (resolved config + git state at launch time)
 - Final models: `tasks/dogfight/ppo_dogfight_final.zip`, `tasks/curriculum_dogfight/<Phase>_final.zip`
 - VecNormalize stats: `tasks/curriculum_dogfight/<Phase>_final_vecnormalize.pkl`
 - JSBSim config for FlightGear output: `config/agent_1_protocol.xml`

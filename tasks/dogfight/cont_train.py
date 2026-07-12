@@ -5,6 +5,7 @@ import supersuit as ss
 from stable_baselines3.common.vec_env import VecMonitor, VecNormalize
 from tasks.dogfight.dogfight import SelfPlayDogfightEnv
 from tasks.callbacks import DogfightMetricsCallback, FullStateCheckpointCallback, TimedPPO, load_rng_state
+from tasks.run_metadata import read_run_metadata
 import wandb
 from wandb.integration.sb3 import WandbCallback
 
@@ -23,7 +24,7 @@ def latest_checkpoint():
     return None, None
 
 
-def train(checkpoint_prefix=None):
+def train(checkpoint_prefix=None, total_timesteps=None, num_cpus=6):
     if checkpoint_prefix is None:
         run_id, checkpoint_prefix = latest_checkpoint()
         if checkpoint_prefix is None:
@@ -43,16 +44,31 @@ def train(checkpoint_prefix=None):
                 "alinmamis olabilir (eski run'lardan kalma checkpoint'ler icin VecNormalize/RNG dosyalari yok)."
             )
 
-    print(f"Devam ediliyor: run={run_id}, checkpoint={checkpoint_prefix}.zip")
+    original = read_run_metadata(checkpoint_dir)
+    resumed_timesteps = total_timesteps if total_timesteps is not None else original["total_timesteps"]
+
+    print(
+        f"Devam ediliyor: run={run_id}, checkpoint={checkpoint_prefix}.zip\n"
+        f"  loaded from config.json: dummy_opponent={original['dummy_opponent']}, "
+        f"stack_size={original['stack_size']}, num_vec_envs={original['num_vec_envs']}, "
+        f"offensive_gate=({original['offensive_gate_outer_ft']}, {original['offensive_gate_span_ft']})\n"
+        f"  total_timesteps: {resumed_timesteps} (original budget: {original['total_timesteps']})"
+    )
 
     tb_log = f"./tasks/dogfight/tensorboard/{run_id}/"
 
-    env = SelfPlayDogfightEnv(render_mode="none", dummy_opponent=True)
+    env = SelfPlayDogfightEnv(
+        render_mode="none",
+        reward_weights=original["reward_weights"],
+        dummy_opponent=original["dummy_opponent"],
+        offensive_gate_outer_ft=original["offensive_gate_outer_ft"],
+        offensive_gate_span_ft=original["offensive_gate_span_ft"],
+    )
     env = ss.black_death_v3(env)
-    env = ss.frame_stack_v1(env, stack_size=4)
+    env = ss.frame_stack_v1(env, stack_size=original["stack_size"])
     env = ss.pettingzoo_env_to_vec_env_v1(env)
     env = ss.concat_vec_envs_v1(
-        env, num_vec_envs=72, num_cpus=6, base_class="stable_baselines3"
+        env, num_vec_envs=original["num_vec_envs"], num_cpus=num_cpus, base_class="stable_baselines3"
     )
     env = VecMonitor(env)
     env = VecNormalize.load(vecnormalize_path, env)
@@ -80,10 +96,10 @@ def train(checkpoint_prefix=None):
     )
     metrics_callback = DogfightMetricsCallback()
 
-    # Same total budget as ppo_training.py (Experiment 4); reset_num_timesteps=False
-    # means training resumes toward this total instead of restarting the count.
+    # config.json in checkpoint_dir is left untouched — it's the original launch
+    # snapshot, not a running log of resume events.
     model.learn(
-        total_timesteps=250_000_000,
+        total_timesteps=resumed_timesteps,
         reset_num_timesteps=False,
         callback=[checkpoint_callback, WandbCallback(), metrics_callback],
     )
@@ -103,5 +119,12 @@ if __name__ == "__main__":
             "Defaults to the latest checkpoint of the most recent run."
         ),
     )
+    parser.add_argument(
+        "--total-timesteps",
+        type=int,
+        default=None,
+        help="Extend the training budget. Defaults to the original run's config.json total_timesteps.",
+    )
+    parser.add_argument("--num-cpus", type=int, default=6)
     args = parser.parse_args()
-    train(checkpoint_prefix=args.checkpoint)
+    train(checkpoint_prefix=args.checkpoint, total_timesteps=args.total_timesteps, num_cpus=args.num_cpus)

@@ -1,0 +1,72 @@
+from dataclasses import dataclass, field
+from pathlib import Path
+
+import torch
+import yaml
+
+from tasks.dogfight.dogfight import SelfPlayDogfightEnv
+
+CONFIG_DIR = Path(__file__).parent / "configs"
+
+ACTIVATIONS = {
+    "tanh": torch.nn.Tanh,
+    "relu": torch.nn.ReLU,
+}
+
+
+@dataclass
+class DogfightExperimentConfig:
+    """Everything that varies between dogfight training experiments. One YAML
+    file under tasks/dogfight/configs/ per experiment; the file IS the
+    experiment log entry's config."""
+
+    name: str
+    reward_weights: dict = field(default_factory=dict)
+    offensive_gate_outer_ft: float = 50000.0
+    offensive_gate_span_ft: float = 44000.0
+    activation_fn: type = torch.nn.Tanh
+    net_arch: dict = field(default_factory=dict)
+    lr: float = 3e-4
+    n_steps: int = 4096
+    n_epochs: int = 5
+    ent_coef: float = 0.01
+    batch_size: int = 16384
+    gamma: float = 0.99
+    total_timesteps: int = 50_000_000
+    dummy_opponent: bool = True
+    stack_size: int = 4
+    num_vec_envs: int = 64
+    clip_reward: float = 10.0
+    notes: str = ""
+
+    def __post_init__(self):
+        expected = set(SelfPlayDogfightEnv.DEFAULT_REWARD_WEIGHTS)
+        actual = set(self.reward_weights)
+        if actual != expected:
+            raise ValueError(
+                f"reward_weights keys don't match DEFAULT_REWARD_WEIGHTS: "
+                f"missing={expected - actual}, extra={actual - expected}"
+            )
+
+
+def load_experiment_config(name_or_path: str) -> DogfightExperimentConfig:
+    """Resolve an experiment name (looked up in tasks/dogfight/configs/<name>.yaml)
+    or an explicit path to a YAML file, and return the parsed config."""
+    path = Path(name_or_path)
+    if not path.exists():
+        path = CONFIG_DIR / f"{name_or_path}.yaml"
+    if not path.exists():
+        raise FileNotFoundError(f"No experiment config found for '{name_or_path}' ({path})")
+
+    raw = yaml.safe_load(path.read_text())
+    raw["activation_fn"] = ACTIVATIONS[raw["activation_fn"]]
+    return DogfightExperimentConfig(**raw)
+
+
+def config_to_dict(cfg: DogfightExperimentConfig) -> dict:
+    """JSON-safe representation for persistence (activation_fn as its yaml string,
+    not the resolved class)."""
+    inv_activations = {v: k for k, v in ACTIVATIONS.items()}
+    d = dict(cfg.__dict__)
+    d["activation_fn"] = inv_activations[cfg.activation_fn]
+    return d

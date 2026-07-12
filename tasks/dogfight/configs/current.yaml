@@ -1,0 +1,44 @@
+name: current
+
+reward_weights:
+  survival_reward: 1.0
+  g_limit_penalty: 1.0
+  action_penalty: 0.0
+  offensive_reward: 1.0
+  delta_energy_reward: 0.1
+  distance_reward: 1.0
+  wez_reward: 50.0
+  crash_penalty: 3.0
+  out_of_bounds_penalty: 1.0
+  victory_reward: 300.0
+  defeat_penalty: 1.0
+
+offensive_gate_outer_ft: 50000.0
+offensive_gate_span_ft: 44000.0
+
+activation_fn: tanh
+net_arch:
+  pi: [256, 128]
+  vf: [256, 256]
+
+lr: 0.0003
+n_steps: 4096
+n_epochs: 5
+ent_coef: 0.005
+batch_size: 16384
+gamma: 0.99
+
+total_timesteps: 250000000
+
+dummy_opponent: true
+stack_size: 4
+num_vec_envs: 120
+clip_reward: 10.0
+
+notes: >
+  Migrated from HEAD (post-8e4d184) hardcoded values in ppo_training.py/dogfight.py.
+  Caveat: the actually-running 20260709_030802 process started right after 91fb991
+  (num_vec_envs=72) and before 8e4d184 bumped it to 120, so this config is
+  HEAD-accurate but may not be byte-accurate for that specific already-running
+  process. Does not block resuming it; cont_train.py falls back cleanly since that
+  run predates config.json persistence entirely.

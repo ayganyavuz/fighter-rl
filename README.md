@@ -25,8 +25,9 @@ tasks/
 ## Training
 
 ```bash
-# Self-play
+# Self-play (uses tasks/dogfight/configs/current.yaml by default)
 python -m tasks.dogfight.ppo_training
+python -m tasks.dogfight.ppo_training <experiment_name>   # tasks/dogfight/configs/<experiment_name>.yaml
 
 # Curriculum (3 phases: Basics → Approach & Offensive → WEZ & Victory)
 python -m tasks.curriculum_dogfight.curriculum_training

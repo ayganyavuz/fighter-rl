@@ -6,25 +6,37 @@ from lib.base_env import BaseEnv
 class SelfPlayDogfightEnv(BaseEnv):
     metadata = {"render_modes": ["debug", "human", "none"], "name": "dogfight_v0"}
 
+    # Fallback only — no training script relies on this anymore (see
+    # tasks/dogfight/experiment_config.py); ad hoc callers like
+    # `rollout_debug.py --random` get this neutral baseline.
     DEFAULT_REWARD_WEIGHTS = {
         "survival_reward": 1.0,
         "g_limit_penalty": 1.0,
-        "action_penalty": 0.0,
+        "action_penalty": 1.0,
         "offensive_reward": 1.0,
         "delta_energy_reward": 0.1,
         "distance_reward": 1.0,
-        "wez_reward": 50.0,
-        "crash_penalty": 3.0,
+        "wez_reward": 1.0,
+        "crash_penalty": 1.0,
         "out_of_bounds_penalty": 1.0,
-        "victory_reward": 300.0,
+        "victory_reward": 1.0,
         "defeat_penalty": 1.0,
     }
 
-    def __init__(self, render_mode="none", reward_weights=None, dummy_opponent=False):
+    def __init__(
+        self,
+        render_mode="none",
+        reward_weights=None,
+        dummy_opponent=False,
+        offensive_gate_outer_ft=50000.0,
+        offensive_gate_span_ft=44000.0,
+    ):
         super().__init__(number_of_agents=2, render_mode=render_mode, aircraft="f16")
 
         self.reward_weights = reward_weights or self.DEFAULT_REWARD_WEIGHTS
         self.dummy_opponent = dummy_opponent
+        self.offensive_gate_outer_ft = offensive_gate_outer_ft
+        self.offensive_gate_span_ft = offensive_gate_span_ft
 
         # In dummy mode agent_2 stays a simulated body (kept in sim_agents) but is no
         # longer an RL agent: it is dropped from possible_agents so SB3 never sees its
@@ -407,7 +419,12 @@ class SelfPlayDogfightEnv(BaseEnv):
             # keeps climbing all the way to WEZ range (full weight at ~6000 ft), so there is
             # a gradient for the final approach and parking just outside guns is not optimal.
             offensive_score = (1.0 - norm_ata) + (1.0 - norm_aa)
-            closeness = np.clip((50000.0 - current_dist) / 44000.0, 0.0, 1.0)
+            closeness = np.clip(
+                (self.offensive_gate_outer_ft - current_dist)
+                / self.offensive_gate_span_ft,
+                0.0,
+                1.0,
+            )
             off_reward = (
                 (offensive_score - 1.0)
                 * closeness

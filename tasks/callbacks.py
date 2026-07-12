@@ -2,7 +2,7 @@ import random
 import time
 import numpy as np
 import torch
-from stable_baselines3 import PPO
+from stable_baselines3 import PPO, SAC
 from stable_baselines3.common.callbacks import BaseCallback, CheckpointCallback
 
 
@@ -60,6 +60,22 @@ class FullStateCheckpointCallback(CheckpointCallback):
                 print(f"Saving RNG state checkpoint to {rng_path}")
         return result
 
+
+class TimedSAC(SAC):
+    """SAC subclass that logs wall-clock time spent per iteration in rollout
+    collection (simulation) vs the gradient update (training), so it's visible
+    whether a given run is simulation-bound or training-bound."""
+
+    def collect_rollouts(self, *args, **kwargs):
+        t0 = time.perf_counter()
+        result = super().collect_rollouts(*args, **kwargs)
+        self.logger.record("time/rollout_seconds", time.perf_counter() - t0)
+        return result
+
+    def train(self, *args, **kwargs):
+        t0 = time.perf_counter()
+        super().train(*args, **kwargs)
+        self.logger.record("time/train_seconds", time.perf_counter() - t0)
 
 class DogfightMetricsCallback(BaseCallback):
     def __init__(self, verbose=0):

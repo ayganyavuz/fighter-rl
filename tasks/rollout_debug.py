@@ -38,14 +38,21 @@ from stable_baselines3.common.vec_env import VecNormalize
 # Environment factory
 # ---------------------------------------------------------------------------
 
-def make_env(task: str, reward_weights=None):
+def make_env(task: str, reward_weights=None, dummy_opponent=False,
+             offensive_gate_outer_ft=50000.0, offensive_gate_span_ft=44000.0):
     if task == "curriculum":
         from tasks.dogfight.dogfight import SelfPlayDogfightEnv
         base = SelfPlayDogfightEnv(render_mode="debug", reward_weights=reward_weights)
         stack = 8
     else:
         from tasks.dogfight.dogfight import SelfPlayDogfightEnv
-        base = SelfPlayDogfightEnv(render_mode="debug")
+        base = SelfPlayDogfightEnv(
+            render_mode="debug",
+            reward_weights=reward_weights,
+            dummy_opponent=dummy_opponent,
+            offensive_gate_outer_ft=offensive_gate_outer_ft,
+            offensive_gate_span_ft=offensive_gate_span_ft,
+        )
         stack = 4
 
     env = ss.black_death_v3(base)
@@ -63,6 +70,12 @@ def run_episode(model, env, max_steps: int = 10800):
     obs = env.reset()
     log = {"agent_1": [], "agent_2": []}
     outcome = "truncation"
+    # The vec env's `done` flag lags one step behind the actual terminal transition
+    # (the underlying env auto-resets internally before `done` is surfaced, so the
+    # info dict *at* the done step has no reward_components -- see is_resetting in
+    # SelfPlayDogfightEnv._get_info). Buffer the last real reward_components per
+    # agent and classify from that instead of the done-step's (empty) info.
+    last_rc = {"agent_1": {}, "agent_2": {}}
 
     for step in range(max_steps):
         if model is not None:
@@ -72,9 +85,30 @@ def run_episode(model, env, max_steps: int = 10800):
 
         obs, rewards, dones, infos = env.step(action)
 
-        for idx, agent in enumerate(["agent_1", "agent_2"]):
-            info = infos[idx]
+        # In dummy-opponent mode agent_2 isn't an RL agent, so `infos` only has one
+        # entry (agent_1's); its telemetry for the scripted opponent is nested under
+        # `opponent_debug` (see SelfPlayDogfightEnv._get_info).
+        dummy_mode = len(infos) == 1
+        if dummy_mode:
+            per_agent = {
+                "agent_1": (infos[0], float(rewards[0])),
+                "agent_2": (infos[0].get("opponent_debug", {}), 0.0),
+            }
+        else:
+            per_agent = {
+                "agent_1": (infos[0], float(rewards[0])),
+                "agent_2": (infos[1], float(rewards[1])),
+            }
+
+        done_now = bool(dones[0]) if len(dones) else False
+        for agent, (info, reward) in per_agent.items():
             rc = info.get("reward_components", {})
+            # Never trust reward_components on the done step itself -- it can be
+            # present but zeroed (post-auto-reset), not just absent. Copy, don't
+            # alias: `rc` may be a live reference to the env's internal dict, which
+            # _task_reset() later zeroes in place.
+            if not done_now and rc:
+                last_rc[agent] = dict(rc)
             log[agent].append({
                 "step": step,
                 "lat":          info.get("lat", 0.0),
@@ -89,14 +123,14 @@ def run_episode(model, env, max_steps: int = 10800):
                 "dist_ft":      info.get("dist_ft", 0.0),
                 "energy":       info.get("energy", 0.0),
                 "tracking_time": info.get("tracking_time", 0),
-                "reward":       float(rewards[idx]),
+                "reward":       reward,
                 "reward_components": {k: float(v) for k, v in rc.items()},
             })
 
         if any(dones):
-            # Determine outcome from last reward components
-            rc1 = log["agent_1"][-1]["reward_components"]
-            rc2 = log["agent_2"][-1]["reward_components"]
+            # Determine outcome from the last real (non-empty) reward components
+            rc1 = last_rc["agent_1"]
+            rc2 = last_rc["agent_2"]
             if rc1.get("crash_penalty", 0) < 0 or rc2.get("crash_penalty", 0) < 0:
                 outcome = "crash"
             elif rc1.get("out_of_bounds_penalty", 0) < 0 or rc2.get("out_of_bounds_penalty", 0) < 0:
@@ -290,13 +324,22 @@ def main():
     parser.add_argument("--episodes", type=int, default=1)
     parser.add_argument("--out",      type=str, default=None)
     parser.add_argument("--random",   action="store_true", help="Force random policy")
+    parser.add_argument("--dummy",    action="store_true",
+                         help="Scripted straight-flying opponent (matches Exp 4+ training setup).")
+    parser.add_argument("--gate-outer", type=float, default=50000.0)
+    parser.add_argument("--gate-span",  type=float, default=44000.0)
     args = parser.parse_args()
 
     out_dir = args.out or f"tasks/debug_runs/{datetime.now().strftime('%Y%m%d_%H%M%S')}"
     os.makedirs(out_dir, exist_ok=True)
     print(f"Output directory: {out_dir}")
 
-    env = make_env(args.task)
+    env = make_env(
+        args.task,
+        dummy_opponent=args.dummy,
+        offensive_gate_outer_ft=args.gate_outer,
+        offensive_gate_span_ft=args.gate_span,
+    )
 
     model = None
     if args.model and not args.random:

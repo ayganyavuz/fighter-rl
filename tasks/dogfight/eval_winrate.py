@@ -3,7 +3,7 @@ Deterministic win-rate evaluator: runs N episodes with deterministic=True and
 reports the outcome breakdown (victory / crash / out_of_bounds / truncation).
 
 Usage (from repo root):
-    python -m tasks.dogfight.eval_winrate --checkpoint PREFIX --episodes 500 [--num-envs 32] [--num-cpus 8]
+    python -m tasks.dogfight.eval_winrate --checkpoint PREFIX --episodes 500 [--num-envs 32] [--num-cpus 8] [--opponent straight|weaving]
 
     --checkpoint  Checkpoint prefix without extension, e.g.
                   tasks/dogfight/models_checkpoints/<run_id>/ppo_dogfight_500000_steps.
@@ -11,6 +11,9 @@ Usage (from repo root):
     --episodes    Number of episodes to evaluate (default: 500)
     --num-envs    Parallel environments used to collect episodes (default: 32)
     --num-cpus    Worker processes for the vec env (default: 8)
+    --opponent    Scripted opponent behavior: 'straight' (what every checkpoint was
+                  trained against) or 'weaving' (a generalization probe -- the same
+                  autopilot plus a slow +-20deg bank oscillation). Default: straight.
 
 Reads the run's config.json (dummy_opponent, reward_weights, offensive gate,
 stack_size) so the eval env matches the exact setup the checkpoint was trained
@@ -52,7 +55,8 @@ def classify(reward_components: dict) -> str:
     return "truncation"
 
 
-def evaluate(checkpoint_prefix=None, episodes=500, num_envs=32, num_cpus=8, max_steps=2_000_000):
+def evaluate(checkpoint_prefix=None, episodes=500, num_envs=32, num_cpus=8, max_steps=2_000_000,
+             opponent_behavior="straight"):
     if checkpoint_prefix is None:
         run_id, checkpoint_prefix = latest_checkpoint()
         if checkpoint_prefix is None:
@@ -65,6 +69,7 @@ def evaluate(checkpoint_prefix=None, episodes=500, num_envs=32, num_cpus=8, max_
         f"Eval: {checkpoint_prefix}.zip\n"
         f"  config.json: dummy_opponent={cfg['dummy_opponent']}, stack_size={cfg['stack_size']}, "
         f"offensive_gate=({cfg['offensive_gate_outer_ft']}, {cfg['offensive_gate_span_ft']})\n"
+        f"  opponent_behavior={opponent_behavior} (eval-time override, not from config.json)\n"
         f"  episodes={episodes}, num_envs={num_envs}, num_cpus={num_cpus}, deterministic=True"
     )
 
@@ -74,6 +79,7 @@ def evaluate(checkpoint_prefix=None, episodes=500, num_envs=32, num_cpus=8, max_
         dummy_opponent=cfg["dummy_opponent"],
         offensive_gate_outer_ft=cfg["offensive_gate_outer_ft"],
         offensive_gate_span_ft=cfg["offensive_gate_span_ft"],
+        opponent_behavior=opponent_behavior,
     )
     env = ss.black_death_v3(env)
     env = ss.frame_stack_v1(env, stack_size=cfg["stack_size"])
@@ -133,5 +139,8 @@ if __name__ == "__main__":
     parser.add_argument("--episodes", type=int, default=500)
     parser.add_argument("--num-envs", type=int, default=32)
     parser.add_argument("--num-cpus", type=int, default=8)
+    parser.add_argument("--opponent", choices=["straight", "weaving", "defensive"], default="straight",
+                         help="Scripted opponent behavior (eval-time override; the checkpoint was trained against 'straight').")
     args = parser.parse_args()
-    evaluate(checkpoint_prefix=args.checkpoint, episodes=args.episodes, num_envs=args.num_envs, num_cpus=args.num_cpus)
+    evaluate(checkpoint_prefix=args.checkpoint, episodes=args.episodes, num_envs=args.num_envs,
+             num_cpus=args.num_cpus, opponent_behavior=args.opponent)

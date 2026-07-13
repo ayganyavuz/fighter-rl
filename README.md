@@ -42,11 +42,24 @@ tensorboard --logdir tasks/curriculum_dogfight/tensorboard
 ## Visualization & Debugging
 
 ```bash
-# Interactive 3D viewer (Rerun)
+# Interactive 3D viewer (Rerun) — self-play dogfight
+python -m tasks.dogfight.test                                        # latest checkpoint vs scripted "straight" dummy
+python -m tasks.dogfight.test --dummy --opponent weaving              # vs a passive S-turn (generalization probe)
+python -m tasks.dogfight.test --dummy --opponent defensive            # vs a reactive break-away opponent
+python -m tasks.dogfight.test --checkpoint-a PREFIX_A --checkpoint-b PREFIX_B  # two different checkpoints, self-play
+
+# Interactive 3D viewer (Rerun) — curriculum dogfight
 python -m tasks.curriculum_dogfight.test
 
 # Rollout debugger — saves JSON + plots to tasks/debug_runs/
 python -m tasks.rollout_debug --model tasks/curriculum_dogfight/Phase_2_Approaching_and_Offensive_final.zip --task curriculum
+python -m tasks.rollout_debug --model PREFIX.zip --dummy --gate-outer 30000 --gate-span 24000
+
+# Deterministic win-rate over N episodes (reads the checkpoint's config.json)
+python -m tasks.dogfight.eval_winrate --checkpoint PREFIX --episodes 500 --opponent weaving
+
+# Frozen-checkpoint self-play — two models (or one, mirrored) play out N episodes
+python -m tasks.dogfight.eval_selfplay --checkpoint-a PREFIX_A --episodes 100
 ```
 
 ## Requirements

@@ -30,6 +30,7 @@ class SelfPlayDogfightEnv(BaseEnv):
         dummy_opponent=False,
         offensive_gate_outer_ft=50000.0,
         offensive_gate_span_ft=44000.0,
+        opponent_behavior="straight",
     ):
         super().__init__(number_of_agents=2, render_mode=render_mode, aircraft="f16")
 
@@ -37,6 +38,10 @@ class SelfPlayDogfightEnv(BaseEnv):
         self.dummy_opponent = dummy_opponent
         self.offensive_gate_outer_ft = offensive_gate_outer_ft
         self.offensive_gate_span_ft = offensive_gate_span_ft
+        # "straight" (training default), "weaving" (slow S-turn), or "defensive"
+        # (reactive break when threatened) -- see _drive_scripted_opponent. The
+        # latter two are eval-only generalization probes, not training configs.
+        self.opponent_behavior = opponent_behavior
 
         # In dummy mode agent_2 stays a simulated body (kept in sim_agents) but is no
         # longer an RL agent: it is dropped from possible_agents so SB3 never sees its
@@ -122,12 +127,21 @@ class SelfPlayDogfightEnv(BaseEnv):
         return super().step(actions)
 
     def _drive_scripted_opponent(self):
-        # Stability-augmented straight-and-level autopilot for the scripted opponent. The
-        # open-loop F16 FDM is laterally unstable (rolls inverted) with an undamped phugoid,
-        # so any fixed control diverges and crashes; these loops hold wings level, damp yaw,
-        # hold the reset altitude, and hold ~350 kts. Rudder is set directly here because it
-        # is not part of the 3-dim RL action space. Validated crash-free with <4 deg roll
+        # Stability-augmented autopilot for the scripted opponent. The open-loop F16
+        # FDM is laterally unstable (rolls inverted) with an undamped phugoid, so any
+        # fixed control diverges and crashes; these loops damp yaw, hold the reset
+        # altitude, and hold ~350 kts. Rudder is set directly here because it is not
+        # part of the 3-dim RL action space.
+        #
+        # "straight": bank target is 0 (wings level, holds heading) -- the setup every
+        # checkpoint so far was trained against. Validated crash-free with <4 deg roll
         # across 30 random-IC 180 s episodes.
+        # "weaving": bank target oscillates +-20 deg on a 16 s period (same stability
+        # gains, just a nonzero bounded reference) -- a slow S-turn that gives genuine
+        # heading change over an episode, for eval-time generalization checks only.
+        # "defensive": stays wings-level until agent_1 closes inside 8000 ft, then
+        # breaks hard (60 deg bank) away from whichever side agent_1 is on -- a
+        # genuinely reactive (if simple, rule-based) evasion, not just a fixed pattern.
         f2 = self.fdms["agent_2"]
         roll = f2["attitude/phi-rad"]
         p = f2["velocities/p-rad_sec"]
@@ -135,7 +149,27 @@ class SelfPlayDogfightEnv(BaseEnv):
         q = f2["velocities/q-rad_sec"]
         alt = f2["position/h-sl-ft"]
         vc = f2["velocities/vc-kts"]
-        f2["fcs/aileron-cmd-norm"] = np.clip(-8.0 * roll - 3.2 * p, -0.6, 0.6)
+
+        roll_target = 0.0
+        if self.opponent_behavior == "weaving":
+            roll_target = np.radians(20.0) * np.sin(2.0 * np.pi * f2.get_sim_time() / 16.0)
+        elif self.opponent_behavior == "defensive":
+            # _step_cache is populated by _calculate_rewards_and_dones (runs after
+            # this, in super().step()), so this reads last step's distance -- a
+            # 1-step-stale but adequate threat signal. Falls back to "far" (0.0 is
+            # falsy) right after reset, before the cache has a real value.
+            dist = self._step_cache.get("agent_1", {}).get("dist_ft", 0.0) or 1e9
+            if dist < 8000.0:
+                f1 = self.fdms["agent_1"]
+                dN = (f1["position/lat-geod-rad"] - f2["position/lat-geod-rad"]) * 20925000.0
+                dE = ((f1["position/long-gc-rad"] - f2["position/long-gc-rad"])
+                      * 20925000.0 * np.cos(f2["position/lat-geod-rad"]))
+                bearing = np.arctan2(dE, dN) - f2["attitude/psi-rad"]
+                bearing = (bearing + np.pi) % (2.0 * np.pi) - np.pi
+                break_dir = -1.0 if bearing > 0 else 1.0
+                roll_target = break_dir * np.radians(60.0)
+
+        f2["fcs/aileron-cmd-norm"] = np.clip(-8.0 * (roll - roll_target) - 3.2 * p, -0.6, 0.6)
         f2["fcs/rudder-cmd-norm"] = np.clip(-4.0 * r, -0.6, 0.6)
         f2["fcs/elevator-cmd-norm"] = np.clip(
             0.3 * (alt - self._dummy_alt_target) / 1000.0 + 4.0 * q, -0.4, 0.4

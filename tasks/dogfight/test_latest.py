@@ -154,8 +154,8 @@ def test_dogfight(dummy=True):
             )
             log_metni = (
                 f"Adim: {step:04d} | Mesafe: {mesafe_m:05.0f}m | "
-                f"A0: {info_0['airspeed_kts']:03.0f}kts, {z_0:05.0f}m, Act: {a0_str} | "
-                f"A1: {info_1['airspeed_kts']:03.0f}kts, {z_1:05.0f}m, Act: {a1_str} | Odul: {odul_0:+05.2f}"
+                f"A0 (A-E-T): {info_0['airspeed_kts']:03.0f}kts, {z_0:05.0f}m, Act: {a0_str} | "
+                f"A1 (A-E-T): {info_1['airspeed_kts']:03.0f}kts, {z_1:05.0f}m, Act: {a1_str} | Odul: {odul_0:+05.2f}"
             )
             print(log_metni)
             rr.log("telemetri/metin", rr.TextLog(log_metni, level=rr.TextLogLevel.INFO))

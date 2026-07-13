@@ -404,8 +404,8 @@ To disentangle this, `tasks/dogfight/experiment_config.py` + `tasks/dogfight/con
 
 ## Exp 7.1 — remove entropy bonus entirely (`ent_coef=0`), 250M budget
 
-- Run: `TBD` (config validated via a stub launch, `20260712_231352`, stopped immediately at user's request — relaunching manually)
-- Status: NOT YET LAUNCHED
+- Run: `20260712_232645`
+- Status: IN PROGRESS @ **110.9M / 250M**
 - Date: 2026-07-12
 
 **Goal:** test whether removing the entropy bonus entirely (rather than raising
@@ -466,3 +466,129 @@ rather than "can an already-noisy policy recover once entropy is removed."
 - Kills are meaningfully delayed past ~20M → entropy bonus was more load-bearing for
   discovery than the reproduction's data suggested; reconsider a small nonzero
   `ent_coef` with a decay schedule instead of a hard 0.
+
+**Result (interim @ 124.3M, still running):**
+
+| Metric | Exp 7.1 @ 124.3M | Exp 6 repro plateau (~80M) |
+|---|---|---|
+| `train/std` | **0.140** (plateaued, ~stable since ~100M) | 2.80 (still climbing) |
+| `rewards/victory_reward` | **~96** | ~92 (approaching ceiling) |
+| `metrics/avg_tracking_time` | **0.116** | ~0.10-0.11 (stalled) |
+| `rollout/ep_rew_mean` | **~1044** | ~987, declining |
+| `rewards/crash_penalty` | -0.5 | ~-1 |
+| `rewards/action_penalty` | -6 (small) | -50 |
+
+**Hypothesis status: CONFIRMED for the runaway (`std` collapsed to 0.14 and stayed
+there), but a second, separate problem surfaced that `ent_coef=0` does *not* fix —
+mean-action jitter.**
+
+**Jitter check (`/rollout-debug`, `--dummy --gate-outer 30000 --gate-span 24000`,
+deterministic):** compared checkpoints at 50M (`std=0.295`) and 115M (`std=0.148`) on
+the raw per-step action-delta magnitude (back-computed from `action_penalty`) and the
+resulting roll-angle wobble:
+
+| Metric | 50M (std=0.295) | 115M (std=0.148) |
+|---|---|---|
+| action delta magnitude, mean | 0.259 | **0.350** (up) |
+| `action_penalty`/step | -0.0031 | **-0.0060** (~2x worse) |
+| roll_deg step-to-step \|Δ\|, mean | 3.68° | **4.84°** (up) |
+| roll_deg \|Δ\|, p90 | 7.15° | **8.69°** (up) |
+
+Despite `std` halving between these checkpoints, jitter (both the raw commanded-action
+delta and the resulting physical roll wobble) got **worse, not better** —
+`std` (sampling noise) and mean-policy smoothness are governed by separate mechanisms:
+only `action_penalty` (weight 1.0, ~4.5% of total reward — see Exp 6 repro update
+above) opposes jitter, and that clearly isn't enough on its own. This matches the
+theoretical concern raised before launch (see "Hypothesis" above) but is stronger than
+expected: jitter didn't even plateau, it trended the wrong way over 65M steps.
+
+**Deterministic win rate (`tasks/dogfight/eval_winrate.py`, new utility — see below):**
+500 episodes @ 115M checkpoint, `deterministic=True`:
+
+| Outcome | Count | % |
+|---|---|---|
+| victory | 492 | **98.4%** |
+| crash | 4 | 0.8% |
+| out_of_bounds | 0 | 0.0% |
+| truncation | 4 | 0.8% |
+
+Near-perfect against the static dummy despite the jitter — consistent with the Exp 6
+repro read that coarse offensive/distance reward (not fine control) is what wins
+against a non-evading target; jitter doesn't cost enough win-rate here to be
+self-correcting through training.
+
+**Tooling note:** building the win-rate evaluator surfaced a real bug in both it and
+the pre-existing `rollout_debug.py` — outcome classification (win/crash/out_of_bounds)
+read `reward_components` off the same step the vec-env reports `done=True`, but that
+step's `reward_components` is unreliable (sometimes absent, sometimes a *live reference*
+to the env's internal dict that `_task_reset()` zeroes in place right after — a classic
+mutable-aliasing bug, only visible with `num_cpus=1`, no IPC copy). Both scripts were
+silently reporting every win as `truncation`. Fixed by buffering the last real (copied,
+not aliased) `reward_components` from the step *before* `done`.
+
+**Verdict:** `ent_coef=0` is confirmed as the fix for the entropy-driven runaway and
+should replace `ent_coef=0.01` going forward — no decay schedule needed. But it does
+**not** address jitter/mean-policy smoothness; that's `action_penalty`'s job alone, and
+weight 1.0 is insufficient (jitter trending up, not down, over training). → Exp 7.2:
+raise `action_penalty` on top of `ent_coef=0`, tested as a single isolated variable per
+the project's one-variable-at-a-time convention.
+
+---
+
+## Exp 7.2 — raise `action_penalty` weight to 3.0, 250M budget
+
+- Run: `TBD`
+- Status: NOT YET LAUNCHED
+- Date: 2026-07-13
+
+**Goal:** test whether tripling `action_penalty`'s weight gives it enough leverage to
+actually suppress mean-policy jitter, now that `ent_coef=0` (Exp 7.1) has removed the
+competing entropy-driven pressure that was previously growing `std` unboundedly.
+
+**Hypothesis:** Exp 7.1 showed `action_penalty` at weight 1.0 was only ~4.5% of total
+episode reward and, measured directly via `/rollout-debug` on 50M vs 115M checkpoints,
+jitter got *worse* over training (action delta magnitude 0.259→0.350, roll_deg
+step-to-step |delta| mean 3.68°→4.84°) despite `std` collapsing — confirming
+`action_penalty` alone at that weight is too weak to shape mean-policy smoothness, a
+mechanism entirely separate from `ent_coef`/`std`. Tripling the weight to 3.0 should
+raise its share of total reward roughly proportionally (toward ~13-15%, still not
+dominant but a meaningful multiple), giving the policy gradient real incentive to
+smooth its control outputs. Expected: action-delta magnitude and roll-angle wobble
+should trend down (not up) between early and late checkpoints, unlike Exp 7.1. Risk:
+too strong a penalty could suppress the sharp corrections needed for tight WEZ tracking
+— `metrics/avg_tracking_time` and the deterministic win rate (currently 98.4% in
+Exp 7.1) should be watched for regression, not just jitter metrics in isolation.
+
+**Config = Exp 7.1 (`configs/exp7_1_no_entropy.yaml`) + one delta:**
+
+| Knob | Exp 7.1 | Exp 7.2 |
+|---|---|---|
+| `action_penalty` weight | 1.0 | **3.0** |
+
+Unchanged: `ent_coef=0.0`, offensive gate `/24000`, ReLU, `net_arch`
+pi=[256,128,64]/vf=[256,256,128], `lr=3e-4`, `num_vec_envs=64`, `dummy_opponent=True`,
+`stack_size=4`, `total_timesteps=250_000_000`. Fresh cold-start run (not a resume of
+Exp 7.1's checkpoint), to isolate `action_penalty` as the only variable relative to
+Exp 7.1's own from-scratch trajectory.
+
+**Launch:** `python -m tasks.dogfight.ppo_training exp7_2_action_penalty3 --num-cpus 10`
+
+**Watch:**
+- PRIMARY: `/rollout-debug` jitter comparison (early vs late checkpoint) — does action
+  delta magnitude / roll wobble trend down instead of up?
+- `train/std` — should behave similarly to Exp 7.1 (collapse and plateau low), since
+  `ent_coef=0` is unchanged; a meaningful difference here would suggest interaction
+  effects between `action_penalty` and `std` beyond what's expected.
+- `metrics/avg_tracking_time` and deterministic win rate (`eval_winrate.py`) — must not
+  regress materially below Exp 7.1's 98.4%, or the penalty is too aggressive.
+- Kill timeline — should stay similar to Exp 7.1's (~9-20M for first kills); a
+  meaningful delay would suggest the penalty is now suppressing useful maneuvering.
+
+**Decision gate:**
+- Jitter trends down, win rate holds ~98% → `action_penalty=3.0` becomes the new
+  recommended default; consider this the closing experiment in this chain.
+- Jitter improves but win rate drops noticeably → find a middle weight (e.g. 2.0)
+  in a follow-up.
+- Jitter unchanged even at 3.0 → the penalty's *shape* (quadratic on raw delta), not
+  just its weight, may be the limiting factor; would need a structural reward-logic
+  change, out of scope for a config-only experiment.

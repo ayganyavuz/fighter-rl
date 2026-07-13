@@ -1,0 +1,61 @@
+name: exp7_3p_scaled_envs
+
+reward_weights:
+  survival_reward: 1.0
+  g_limit_penalty: 1.0
+  action_penalty: 3.0
+  offensive_reward: 1.0
+  delta_energy_reward: 0.1
+  distance_reward: 1.0
+  wez_reward: 1.0
+  crash_penalty: 1.0
+  out_of_bounds_penalty: 1.0
+  victory_reward: 1.0
+  defeat_penalty: 1.0
+
+offensive_gate_outer_ft: 30000.0
+offensive_gate_span_ft: 24000.0
+
+activation_fn: relu
+net_arch:
+  pi: [256, 128, 64]
+  vf: [256, 256, 128]
+
+lr: 0.0003
+n_steps: 1024
+n_epochs: 5
+ent_coef: 0.0
+batch_size: 16384
+gamma: 0.99
+
+total_timesteps: 20000000
+
+dummy_opponent: true
+stack_size: 4
+num_vec_envs: 256
+clip_reward: 10.0
+
+notes: >
+  PERFORMANCE experiment, not a reward-shaping one -- same science config as Exp 7.2
+  (action_penalty=3.0, ent_coef=0.0) with two deltas: num_vec_envs 64->256, and
+  n_steps 4096->1024 (scaled down 4x in lockstep so n_steps*num_vec_envs stays at
+  262144, identical to Exp 7.2 -- batch_size=16384 still divides it into the same 16
+  minibatches/epoch, so PPO's optimization dynamics are unchanged; only the
+  parallelism/rollout-collection shape differs). Motivated by a raw env-stepping
+  benchmark (random actions, no PPO/GPU overhead, same num_cpus=10): num_vec_envs=64
+  gave 6648 env-steps/sec, 128 gave 7280 (+9.5%), 256 gave 8780 (+32%) -- sub-linear
+  but real, likely because more envs per worker process amortizes fixed Python/IPC
+  overhead better. This run checks whether that raw-sim gain survives real PPO
+  training (GPU inference batching, callback logging, larger rollout buffer) or gets
+  eaten by other overhead. total_timesteps is deliberately short (20M, not the full
+  250M) -- this is a fps/memory sanity check, not meant to produce a checkpoint worth
+  keeping; if fps holds up and memory is fine, Exp 7.2 (or a future experiment) can
+  adopt num_vec_envs=256 for real.
+
+  Watch: time/fps across several logged points (should stabilize noticeably above
+  Exp 7.2's ~3450-3700 if the raw-sim gain carries over); system RAM/swap (already
+  tight at 15GB total -- see EXPERIMENTS.md discussion) shouldn't blow up under the
+  larger rollout buffer + 256 dummy-mode envs' worth of FDM instances (512 total,
+  2 per env). Decision gate: fps up + memory stable -> adopt num_vec_envs=256 (with
+  the same n_steps-scaling recipe) going forward; fps flat/worse or memory pressure
+  -> stay at 64 and don't revisit without more RAM.

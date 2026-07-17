@@ -110,6 +110,11 @@ class DogfightMetricsCallback(BaseCallback):
                 }
 
         for i, (info, done) in enumerate(zip(self.locals['infos'], self.locals['dones'])):
+            # At a done step the vec env has already auto-reset, so `info` belongs to
+            # the NEXT episode. Opponent attribution must therefore come from the
+            # behavior remembered from the finished episode's earlier steps.
+            if not done:
+                self.env_data[i]["behavior"] = info.get("opponent_behavior")
             self.env_data[i]["dists"].append(np.nan_to_num(info.get('dist_ft', 0)))
             self.env_data[i]["energies"].append(np.nan_to_num(info.get('energy', 0)))
             self.env_data[i]["tracking"].append(np.nan_to_num(info.get('tracking_time', 0)))
@@ -133,6 +138,34 @@ class DogfightMetricsCallback(BaseCallback):
                 for key, values in self.env_data[i]["rewards"].items():
                     if values:
                         self.logger.record_mean(f"rewards/{key}", np.sum(values))
+
+                # Episode outcome, classified from the summed reward components the
+                # same way eval_winrate.py does. These are STOCHASTIC training-policy
+                # rates averaged over the logging interval -- they trend with, but
+                # read lower than, the deterministic eval_winrate numbers that decide
+                # experiment gates. Per-opponent splits only exist in dummy mode
+                # (info["opponent_behavior"]).
+                rw = self.env_data[i]["rewards"]
+                victory = np.sum(rw["victory_reward"]) > 0
+                if victory:
+                    outcome = "victory"
+                elif np.sum(rw["crash_penalty"]) < 0:
+                    outcome = "crash"
+                elif np.sum(rw["out_of_bounds_penalty"]) < 0:
+                    outcome = "out_of_bounds"
+                else:
+                    outcome = "truncation"
+                self.logger.record_mean("winrate/overall", float(victory))
+                for oc in ("crash", "out_of_bounds", "truncation"):
+                    self.logger.record_mean(f"outcome/{oc}", float(outcome == oc))
+                behavior = self.env_data[i].get("behavior")
+                if behavior:
+                    self.logger.record_mean(f"winrate/{behavior}", float(victory))
+                    for oc in ("crash", "out_of_bounds", "truncation"):
+                        self.logger.record_mean(
+                            f"outcome/{behavior}_{oc}", float(outcome == oc)
+                        )
+
                 self.env_data[i] = {
                     "dists": [],
                     "energies": [],

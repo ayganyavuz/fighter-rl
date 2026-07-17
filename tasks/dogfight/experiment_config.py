@@ -38,6 +38,14 @@ class DogfightExperimentConfig:
     num_vec_envs: int = 64
     clip_reward: float = 10.0
     device: str = "auto"  # SB3 PPO device: "auto" (CUDA if available), "cpu", "cuda"
+    # One of SelfPlayDogfightEnv.SCRIPTED_BEHAVIORS, or "mixed" to sample a
+    # behavior uniformly at each episode reset.
+    opponent_behavior: str = "straight"
+    # Checkpoint prefix (no .zip) to warm-start from: model weights + optimizer
+    # state are loaded, and the matching VecNormalize .pkl (derived from the
+    # prefix) if it exists. Empty = cold start. PPO hyperparameters always come
+    # from this config, never from the checkpoint.
+    init_from_checkpoint: str = ""
     notes: str = ""
 
     def __post_init__(self):
@@ -47,6 +55,15 @@ class DogfightExperimentConfig:
             raise ValueError(
                 f"reward_weights keys don't match DEFAULT_REWARD_WEIGHTS: "
                 f"missing={expected - actual}, extra={actual - expected}"
+            )
+        valid_behaviors = SelfPlayDogfightEnv.SCRIPTED_BEHAVIORS + ("mixed",)
+        if self.opponent_behavior not in valid_behaviors:
+            raise ValueError(
+                f"opponent_behavior '{self.opponent_behavior}' not in {valid_behaviors}"
+            )
+        if self.init_from_checkpoint and not Path(f"{self.init_from_checkpoint}.zip").exists():
+            raise FileNotFoundError(
+                f"init_from_checkpoint '{self.init_from_checkpoint}.zip' does not exist"
             )
 
 

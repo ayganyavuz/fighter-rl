@@ -15,6 +15,21 @@ import wandb
 from wandb.integration.sb3 import WandbCallback
 
 
+def _vecnormalize_path(checkpoint_prefix):
+    # FullStateCheckpointCallback naming: ppo_dogfight_<N>_steps.zip sits next to
+    # ppo_dogfight_vecnormalize_<N>_steps.pkl (same convention cont_train.py uses).
+    prefix = os.path.basename(checkpoint_prefix)
+    steps = prefix.removeprefix("ppo_dogfight_").removesuffix("_steps")
+    path = os.path.join(
+        os.path.dirname(checkpoint_prefix), f"ppo_dogfight_vecnormalize_{steps}_steps.pkl"
+    )
+    if not os.path.exists(path):
+        raise FileNotFoundError(
+            f"No VecNormalize stats next to init_from_checkpoint: {path}"
+        )
+    return path
+
+
 def train(experiment_name="current", num_cpus=6):
     cfg = load_experiment_config(experiment_name)
 
@@ -27,6 +42,7 @@ def train(experiment_name="current", num_cpus=6):
         dummy_opponent=cfg.dummy_opponent,
         offensive_gate_outer_ft=cfg.offensive_gate_outer_ft,
         offensive_gate_span_ft=cfg.offensive_gate_span_ft,
+        opponent_behavior=cfg.opponent_behavior,
     )
 
     env = ss.black_death_v3(env)
@@ -37,7 +53,16 @@ def train(experiment_name="current", num_cpus=6):
         env, num_vec_envs=cfg.num_vec_envs, num_cpus=num_cpus, base_class="stable_baselines3"
     )
     env = VecMonitor(env)
-    env = VecNormalize(env, norm_obs=False, norm_reward=True, clip_reward=cfg.clip_reward)
+    if cfg.init_from_checkpoint:
+        # Warm start: carry the source run's reward-normalization statistics so the
+        # loaded value function sees rewards on the scale it was trained against.
+        # VecNormalize.load re-binds to the new venv (num_vec_envs may differ).
+        vecnorm_path = _vecnormalize_path(cfg.init_from_checkpoint)
+        env = VecNormalize.load(vecnorm_path, env)
+        env.training = True
+        env.clip_reward = cfg.clip_reward
+    else:
+        env = VecNormalize(env, norm_obs=False, norm_reward=True, clip_reward=cfg.clip_reward)
 
     checkpoint_dir = f"./tasks/dogfight/models_checkpoints/{run_id}"
     os.makedirs(checkpoint_dir, exist_ok=True)
@@ -67,20 +92,39 @@ def train(experiment_name="current", num_cpus=6):
 
     metrics_callback = DogfightMetricsCallback()
 
-    model = TimedPPO(
-        "MlpPolicy",
-        env,
-        policy_kwargs=dict(activation_fn=cfg.activation_fn, net_arch=cfg.net_arch),
-        verbose=1,
-        learning_rate=cfg.lr,
-        n_steps=cfg.n_steps,
-        n_epochs=cfg.n_epochs,
-        ent_coef=cfg.ent_coef,
-        batch_size=cfg.batch_size,
-        gamma=cfg.gamma,
-        device=cfg.device,
-        tensorboard_log=tb_log,
-    )
+    if cfg.init_from_checkpoint:
+        # Warm start: weights + optimizer state come from the checkpoint; every PPO
+        # hyperparameter is overridden from this experiment's config so the yaml
+        # stays the single source of truth (e.g. the source run's n_steps must not
+        # leak in from the zip).
+        model = TimedPPO.load(
+            cfg.init_from_checkpoint,
+            env=env,
+            verbose=1,
+            learning_rate=cfg.lr,
+            n_steps=cfg.n_steps,
+            n_epochs=cfg.n_epochs,
+            ent_coef=cfg.ent_coef,
+            batch_size=cfg.batch_size,
+            gamma=cfg.gamma,
+            device=cfg.device,
+            tensorboard_log=tb_log,
+        )
+    else:
+        model = TimedPPO(
+            "MlpPolicy",
+            env,
+            policy_kwargs=dict(activation_fn=cfg.activation_fn, net_arch=cfg.net_arch),
+            verbose=1,
+            learning_rate=cfg.lr,
+            n_steps=cfg.n_steps,
+            n_epochs=cfg.n_epochs,
+            ent_coef=cfg.ent_coef,
+            batch_size=cfg.batch_size,
+            gamma=cfg.gamma,
+            device=cfg.device,
+            tensorboard_log=tb_log,
+        )
 
     model.learn(
         total_timesteps=cfg.total_timesteps,

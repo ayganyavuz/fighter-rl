@@ -55,12 +55,20 @@ def classify(reward_components: dict) -> str:
     return "truncation"
 
 
-def evaluate(checkpoint_prefix=None, episodes=500, num_envs=32, num_cpus=8, max_steps=2_000_000,
-             opponent_behavior="straight"):
+def evaluate(
+    checkpoint_prefix=None,
+    episodes=500,
+    num_envs=32,
+    num_cpus=8,
+    max_steps=2_000_000,
+    opponent_behavior="straight",
+):
     if checkpoint_prefix is None:
         run_id, checkpoint_prefix = latest_checkpoint()
         if checkpoint_prefix is None:
-            raise FileNotFoundError("tasks/dogfight/models_checkpoints/ altinda checkpoint bulunamadi.")
+            raise FileNotFoundError(
+                "tasks/dogfight/models_checkpoints/ altinda checkpoint bulunamadi."
+            )
 
     checkpoint_dir = str(Path(checkpoint_prefix).parent)
     cfg = read_run_metadata(checkpoint_dir)
@@ -84,7 +92,9 @@ def evaluate(checkpoint_prefix=None, episodes=500, num_envs=32, num_cpus=8, max_
     env = ss.black_death_v3(env)
     env = ss.frame_stack_v1(env, stack_size=cfg["stack_size"])
     env = ss.pettingzoo_env_to_vec_env_v1(env)
-    env = ss.concat_vec_envs_v1(env, num_vec_envs=num_envs, num_cpus=num_cpus, base_class="stable_baselines3")
+    env = ss.concat_vec_envs_v1(
+        env, num_vec_envs=num_envs, num_cpus=num_cpus, base_class="stable_baselines3"
+    )
 
     model = PPO.load(checkpoint_prefix, env=env)
 
@@ -123,7 +133,9 @@ def evaluate(checkpoint_prefix=None, episodes=500, num_envs=32, num_cpus=8, max_
             print(f"  {completed}/{episodes} episodes...")
 
     if completed < episodes:
-        print(f"WARNING: only {completed}/{episodes} episodes completed within {max_steps} steps.")
+        print(
+            f"WARNING: only {completed}/{episodes} episodes completed within {max_steps} steps."
+        )
 
     print(f"\n--- Deterministic win rate over {completed} episodes ---")
     for outcome, count in outcomes.items():
@@ -135,12 +147,23 @@ def evaluate(checkpoint_prefix=None, episodes=500, num_envs=32, num_cpus=8, max_
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
-    parser.add_argument("--checkpoint", default=None, help="Checkpoint prefix without extension.")
+    parser.add_argument(
+        "--checkpoint", default=None, help="Checkpoint prefix without extension."
+    )
     parser.add_argument("--episodes", type=int, default=500)
     parser.add_argument("--num-envs", type=int, default=32)
     parser.add_argument("--num-cpus", type=int, default=8)
-    parser.add_argument("--opponent", choices=["straight", "weaving", "defensive"], default="straight",
-                         help="Scripted opponent behavior (eval-time override; the checkpoint was trained against 'straight').")
+    parser.add_argument(
+        "--opponent",
+        choices=list(SelfPlayDogfightEnv.SCRIPTED_BEHAVIORS) + ["mixed"],
+        default="straight",
+        help="Scripted opponent behavior (eval-time override of the training config).",
+    )
     args = parser.parse_args()
-    evaluate(checkpoint_prefix=args.checkpoint, episodes=args.episodes, num_envs=args.num_envs,
-             num_cpus=args.num_cpus, opponent_behavior=args.opponent)
+    evaluate(
+        checkpoint_prefix=args.checkpoint,
+        episodes=args.episodes,
+        num_envs=args.num_envs,
+        num_cpus=args.num_cpus,
+        opponent_behavior=args.opponent,
+    )

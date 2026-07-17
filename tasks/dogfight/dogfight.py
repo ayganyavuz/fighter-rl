@@ -23,6 +23,18 @@ class SelfPlayDogfightEnv(BaseEnv):
         "defeat_penalty": 1.0,
     }
 
+    # Every scripted-opponent behavior _drive_scripted_opponent implements.
+    # "mixed" (accepted by __init__/configs) is not itself a behavior: it samples
+    # uniformly from this tuple at each episode reset.
+    SCRIPTED_BEHAVIORS = (
+        "straight",
+        "weaving",
+        "defensive",
+        "aggressive",
+        "jinking",
+        "break_extend",
+    )
+
     def __init__(
         self,
         render_mode="none",
@@ -38,10 +50,20 @@ class SelfPlayDogfightEnv(BaseEnv):
         self.dummy_opponent = dummy_opponent
         self.offensive_gate_outer_ft = offensive_gate_outer_ft
         self.offensive_gate_span_ft = offensive_gate_span_ft
-        # "straight" (training default), "weaving" (slow S-turn), or "defensive"
-        # (reactive break when threatened) -- see _drive_scripted_opponent. The
-        # latter two are eval-only generalization probes, not training configs.
+        # One of SCRIPTED_BEHAVIORS, or "mixed" to sample uniformly from all of
+        # them at each episode reset (Exp 8+ training regime) -- see
+        # _drive_scripted_opponent for what each behavior does.
+        if opponent_behavior != "mixed" and opponent_behavior not in self.SCRIPTED_BEHAVIORS:
+            raise ValueError(
+                f"opponent_behavior must be 'mixed' or one of {self.SCRIPTED_BEHAVIORS}, "
+                f"got '{opponent_behavior}'"
+            )
         self.opponent_behavior = opponent_behavior
+        # The behavior actually flown this episode (== opponent_behavior unless
+        # "mixed", which resolves per episode in _task_reset).
+        self._active_opponent_behavior = (
+            opponent_behavior if opponent_behavior != "mixed" else "straight"
+        )
 
         # In dummy mode agent_2 stays a simulated body (kept in sim_agents) but is no
         # longer an RL agent: it is dropped from possible_agents so SB3 never sees its
@@ -116,6 +138,18 @@ class SelfPlayDogfightEnv(BaseEnv):
         # autopilot in _drive_scripted_opponent keeps it level there each step.
         if self.dummy_opponent:
             self._dummy_alt_target = self.fdms["agent_2"]["position/h-sl-ft"]
+            if self.opponent_behavior == "mixed":
+                self._active_opponent_behavior = np.random.choice(self.SCRIPTED_BEHAVIORS)
+            else:
+                self._active_opponent_behavior = self.opponent_behavior
+            # Per-episode state for the stateful behaviors. jinking: piecewise-
+            # constant random bank target, resampled every few seconds (_jink_next_t
+            # = 0 forces a sample on the first driven step). break_extend: 3-mode
+            # state machine (cruise -> break -> extend), see _drive_scripted_opponent.
+            self._jink_target = 0.0
+            self._jink_next_t = 0.0
+            self._be_mode = "cruise"
+            self._be_break_until = 0.0
 
     def step(self, actions):
         # Drive the scripted opponent each step before the FDMs are integrated. The
@@ -138,10 +172,20 @@ class SelfPlayDogfightEnv(BaseEnv):
         # across 30 random-IC 180 s episodes.
         # "weaving": bank target oscillates +-20 deg on a 16 s period (same stability
         # gains, just a nonzero bounded reference) -- a slow S-turn that gives genuine
-        # heading change over an episode, for eval-time generalization checks only.
+        # heading change over an episode.
         # "defensive": stays wings-level until agent_1 closes inside 8000 ft, then
         # breaks hard (60 deg bank) away from whichever side agent_1 is on -- a
         # genuinely reactive (if simple, rule-based) evasion, not just a fixed pattern.
+        # "aggressive": banks proportionally to the bearing toward agent_1 (capped
+        # +-55 deg), continuously turning its nose onto the agent -- the only behavior
+        # that attacks the agent's own geometry rather than fleeing or ignoring it.
+        # "jinking": piecewise-constant random bank target (+-35 deg) resampled every
+        # 3-7 s -- weaving's unpredictable cousin: no fixed period or amplitude to
+        # memorize.
+        # "break_extend": defensive's escalation as a 3-mode state machine: cruise
+        # wings-level until agent_1 closes inside 8000 ft, break hard away for 6 s,
+        # then extend -- turn to put agent_1 on the tail and run at full throttle
+        # until separation exceeds 15000 ft, then back to cruise.
         f2 = self.fdms["agent_2"]
         roll = f2["attitude/phi-rad"]
         p = f2["velocities/p-rad_sec"]
@@ -149,32 +193,69 @@ class SelfPlayDogfightEnv(BaseEnv):
         q = f2["velocities/q-rad_sec"]
         alt = f2["position/h-sl-ft"]
         vc = f2["velocities/vc-kts"]
+        behavior = self._active_opponent_behavior
+        t = f2.get_sim_time()
+
+        def bearing_to_agent():
+            # Flat-earth bearing from the opponent to agent_1, relative to the
+            # opponent's heading, wrapped to [-pi, pi] (positive = agent to the right).
+            f1 = self.fdms["agent_1"]
+            dN = (f1["position/lat-geod-rad"] - f2["position/lat-geod-rad"]) * 20925000.0
+            dE = ((f1["position/long-gc-rad"] - f2["position/long-gc-rad"])
+                  * 20925000.0 * np.cos(f2["position/lat-geod-rad"]))
+            bearing = np.arctan2(dE, dN) - f2["attitude/psi-rad"]
+            return (bearing + np.pi) % (2.0 * np.pi) - np.pi
+
+        # _step_cache is populated by _calculate_rewards_and_dones (runs after
+        # this, in super().step()), so this reads last step's distance -- a
+        # 1-step-stale but adequate threat signal. Falls back to "far" (0.0 is
+        # falsy) right after reset, before the cache has a real value.
+        dist = self._step_cache.get("agent_1", {}).get("dist_ft", 0.0) or 1e9
 
         roll_target = 0.0
-        if self.opponent_behavior == "weaving":
-            roll_target = np.radians(20.0) * np.sin(2.0 * np.pi * f2.get_sim_time() / 16.0)
-        elif self.opponent_behavior == "defensive":
-            # _step_cache is populated by _calculate_rewards_and_dones (runs after
-            # this, in super().step()), so this reads last step's distance -- a
-            # 1-step-stale but adequate threat signal. Falls back to "far" (0.0 is
-            # falsy) right after reset, before the cache has a real value.
-            dist = self._step_cache.get("agent_1", {}).get("dist_ft", 0.0) or 1e9
+        throttle_gain = 0.5 + 0.02 * (350.0 - vc)
+        if behavior == "weaving":
+            roll_target = np.radians(20.0) * np.sin(2.0 * np.pi * t / 16.0)
+        elif behavior == "defensive":
             if dist < 8000.0:
-                f1 = self.fdms["agent_1"]
-                dN = (f1["position/lat-geod-rad"] - f2["position/lat-geod-rad"]) * 20925000.0
-                dE = ((f1["position/long-gc-rad"] - f2["position/long-gc-rad"])
-                      * 20925000.0 * np.cos(f2["position/lat-geod-rad"]))
-                bearing = np.arctan2(dE, dN) - f2["attitude/psi-rad"]
-                bearing = (bearing + np.pi) % (2.0 * np.pi) - np.pi
-                break_dir = -1.0 if bearing > 0 else 1.0
+                break_dir = -1.0 if bearing_to_agent() > 0 else 1.0
                 roll_target = break_dir * np.radians(60.0)
+        elif behavior == "aggressive":
+            roll_target = np.clip(1.5 * bearing_to_agent(), -np.radians(55.0), np.radians(55.0))
+        elif behavior == "jinking":
+            if t >= self._jink_next_t:
+                self._jink_target = np.random.uniform(-np.radians(35.0), np.radians(35.0))
+                self._jink_next_t = t + np.random.uniform(3.0, 7.0)
+            roll_target = self._jink_target
+        elif behavior == "break_extend":
+            if self._be_mode == "cruise":
+                if dist < 8000.0:
+                    self._be_mode = "break"
+                    self._be_break_until = t + 6.0
+            elif self._be_mode == "break":
+                if t >= self._be_break_until:
+                    self._be_mode = "extend"
+            elif self._be_mode == "extend":
+                if dist > 15000.0:
+                    self._be_mode = "cruise"
+                elif dist < 8000.0:
+                    self._be_mode = "break"
+                    self._be_break_until = t + 6.0
+            if self._be_mode == "break":
+                break_dir = -1.0 if bearing_to_agent() > 0 else 1.0
+                roll_target = break_dir * np.radians(60.0)
+            elif self._be_mode == "extend":
+                # Turn until agent_1 sits at the tail (bearing +-pi), then run.
+                away_err = (bearing_to_agent() + 2.0 * np.pi) % (2.0 * np.pi) - np.pi
+                roll_target = np.clip(1.2 * away_err, -np.radians(45.0), np.radians(45.0))
+                throttle_gain = 1.0
 
         f2["fcs/aileron-cmd-norm"] = np.clip(-8.0 * (roll - roll_target) - 3.2 * p, -0.6, 0.6)
         f2["fcs/rudder-cmd-norm"] = np.clip(-4.0 * r, -0.6, 0.6)
         f2["fcs/elevator-cmd-norm"] = np.clip(
             0.3 * (alt - self._dummy_alt_target) / 1000.0 + 4.0 * q, -0.4, 0.4
         )
-        f2["fcs/throttle-cmd-norm[0]"] = np.clip(0.5 + 0.02 * (350.0 - vc), 0.0, 1.0)
+        f2["fcs/throttle-cmd-norm[0]"] = np.clip(throttle_gain, 0.0, 1.0)
 
     def _get_obs(self, agent_id):
         opponent_agent_id = next(uid for uid in self.fdms.keys() if uid != agent_id)
@@ -308,6 +389,12 @@ class SelfPlayDogfightEnv(BaseEnv):
 
         if not getattr(self, "is_resetting", False):
             info["reward_components"] = self.reward_components[agent_id]
+
+        # Which scripted behavior this episode is flying against (resolved per
+        # episode when opponent_behavior="mixed") -- consumed by
+        # DogfightMetricsCallback for per-opponent win-rate logging.
+        if self.dummy_opponent:
+            info["opponent_behavior"] = str(self._active_opponent_behavior)
 
         # In dummy mode the scripted opponent is not an RL agent, so it has no info of
         # its own. Attach its debug telemetry here so a viewer can still render it.

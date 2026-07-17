@@ -5,10 +5,7 @@ Reinforcement learning project for training F-16 agents to perform air-to-air do
 ## Overview
 
 Two agents fly against each other in a self-play loop. A win is achieved by staying within the Weapon Engagement Zone (WEZ) — within 3000 ft and antenna train angle < 10° — for 20 consecutive steps. Training uses a 3-phase curriculum that progressively introduces offensive and lethality rewards on top of basic flight survival.
-
-**Observation space (28-dim):** own kinematics, aerodynamics, control surface state, relative geometry (ATA/AA angles, distance), opponent state, specific energy (Energy Maneuverability Theory).
-
-**Action space (3-dim, continuous [-1, 1]):** aileron, elevator, throttle.
+**Observation space (28-dim):** own kinematics, aerodynamics, control surface state, relative geometry (ATA/AA angles, distance), opponent state, specific energy (Energy Maneuverability Theory). **Action space (3-dim, continuous [-1, 1]):** aileron, elevator, throttle.
 
 ## Structure
 

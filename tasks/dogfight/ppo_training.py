@@ -78,6 +78,7 @@ def train(experiment_name="current", num_cpus=6):
         ent_coef=cfg.ent_coef,
         batch_size=cfg.batch_size,
         gamma=cfg.gamma,
+        device=cfg.device,
         tensorboard_log=tb_log,
     )
 

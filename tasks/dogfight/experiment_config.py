@@ -37,6 +37,7 @@ class DogfightExperimentConfig:
     stack_size: int = 4
     num_vec_envs: int = 64
     clip_reward: float = 10.0
+    device: str = "auto"  # SB3 PPO device: "auto" (CUDA if available), "cpu", "cuda"
     notes: str = ""
 
     def __post_init__(self):

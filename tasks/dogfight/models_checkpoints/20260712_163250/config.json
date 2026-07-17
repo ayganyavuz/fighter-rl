@@ -1,0 +1,51 @@
+{
+  "name": "exp6_repro",
+  "reward_weights": {
+    "survival_reward": 1.0,
+    "g_limit_penalty": 1.0,
+    "action_penalty": 1.0,
+    "offensive_reward": 1.0,
+    "delta_energy_reward": 0.1,
+    "distance_reward": 1.0,
+    "wez_reward": 1.0,
+    "crash_penalty": 1.0,
+    "out_of_bounds_penalty": 1.0,
+    "victory_reward": 1.0,
+    "defeat_penalty": 1.0
+  },
+  "offensive_gate_outer_ft": 30000.0,
+  "offensive_gate_span_ft": 24000.0,
+  "activation_fn": "relu",
+  "net_arch": {
+    "pi": [
+      256,
+      128,
+      64
+    ],
+    "vf": [
+      256,
+      256,
+      128
+    ]
+  },
+  "lr": 0.0003,
+  "n_steps": 4096,
+  "n_epochs": 5,
+  "ent_coef": 0.01,
+  "batch_size": 16384,
+  "gamma": 0.99,
+  "total_timesteps": 250000000,
+  "dummy_opponent": true,
+  "stack_size": 4,
+  "num_vec_envs": 64,
+  "clip_reward": 10.0,
+  "notes": "Reproduction of Exp 6 (EXPERIMENTS.md), which was never committed to git \u2014 it ran with uncommitted local edits (activation Tanh->ReLU, total_timesteps 50M->250M) on top of commit 4a1d205. Reward weights, offensive gate (/24000, Exp 1/3/4/6-era), net_arch, ent_coef, and num_vec_envs are all sourced from 4a1d205 to match the actual code Exp 6 ran against, not today's drifted \"current\" values. Launch with --num-cpus 10 to match 4a1d205's worker count.\n",
+  "experiment_name": "exp6_repro",
+  "num_cpus": 10,
+  "run_id": "20260712_163250",
+  "git": {
+    "commit": "a6c87f1d4ab9160f97b51a3c9940bb3d051007d7",
+    "dirty": false,
+    "diff": null
+  }
+}

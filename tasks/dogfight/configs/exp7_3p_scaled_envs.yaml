@@ -3,7 +3,7 @@ name: exp7_3p_scaled_envs
 reward_weights:
   survival_reward: 1.0
   g_limit_penalty: 1.0
-  action_penalty: 3.0
+  action_penalty: 1.0
   offensive_reward: 1.0
   delta_energy_reward: 0.1
   distance_reward: 1.0
@@ -36,11 +36,14 @@ num_vec_envs: 256
 clip_reward: 10.0
 
 notes: >
-  PERFORMANCE experiment, not a reward-shaping one -- same science config as Exp 7.2
-  (action_penalty=3.0, ent_coef=0.0) with two deltas: num_vec_envs 64->256, and
-  n_steps 4096->1024 (scaled down 4x in lockstep so n_steps*num_vec_envs stays at
-  262144, identical to Exp 7.2 -- batch_size=16384 still divides it into the same 16
-  minibatches/epoch, so PPO's optimization dynamics are unchanged; only the
+  PERFORMANCE experiment, not a reward-shaping one -- built on Exp 7.1's validated
+  science config (action_penalty=1.0, ent_coef=0.0), NOT Exp 7.2's -- Exp 7.2's
+  action_penalty=3.0 was found to regress deterministic win rate ~11 points
+  (98.4%->87.6%), a known-bad reward-shaping change unrelated to what this experiment
+  tests, so baselining on it would entangle two independent questions. Two deltas vs
+  Exp 7.1: num_vec_envs 64->256, and n_steps 4096->1024 (scaled down 4x in lockstep so
+  n_steps*num_vec_envs stays at 262144 -- batch_size=16384 still divides it into the
+  same 16 minibatches/epoch, so PPO's optimization dynamics are unchanged; only the
   parallelism/rollout-collection shape differs). Motivated by a raw env-stepping
   benchmark (random actions, no PPO/GPU overhead, same num_cpus=10): num_vec_envs=64
   gave 6648 env-steps/sec, 128 gave 7280 (+9.5%), 256 gave 8780 (+32%) -- sub-linear
@@ -49,8 +52,9 @@ notes: >
   training (GPU inference batching, callback logging, larger rollout buffer) or gets
   eaten by other overhead. total_timesteps is deliberately short (20M, not the full
   250M) -- this is a fps/memory sanity check, not meant to produce a checkpoint worth
-  keeping; if fps holds up and memory is fine, Exp 7.2 (or a future experiment) can
-  adopt num_vec_envs=256 for real.
+  keeping; if fps holds up and memory is fine, num_vec_envs=256 becomes the default for
+  future experiments, including the still-open action_penalty middle-weight follow-up
+  to Exp 7.2.
 
   Watch: time/fps across several logged points (should stabilize noticeably above
   Exp 7.2's ~3450-3700 if the raw-sim gain carries over); system RAM/swap (already

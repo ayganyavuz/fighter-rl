@@ -1,0 +1,51 @@
+name: exp7_31p_cpu
+
+reward_weights:
+  survival_reward: 1.0
+  g_limit_penalty: 1.0
+  action_penalty: 1.0
+  offensive_reward: 1.0
+  delta_energy_reward: 0.1
+  distance_reward: 1.0
+  wez_reward: 1.0
+  crash_penalty: 1.0
+  out_of_bounds_penalty: 1.0
+  victory_reward: 1.0
+  defeat_penalty: 1.0
+
+offensive_gate_outer_ft: 30000.0
+offensive_gate_span_ft: 24000.0
+
+activation_fn: relu
+net_arch:
+  pi: [256, 128, 64]
+  vf: [256, 256, 128]
+
+lr: 0.0003
+n_steps: 1024
+n_epochs: 5
+ent_coef: 0.0
+batch_size: 16384
+gamma: 0.99
+
+total_timesteps: 20000000
+
+dummy_opponent: true
+stack_size: 4
+num_vec_envs: 256
+clip_reward: 10.0
+
+device: cpu
+
+notes: >
+  PERFORMANCE experiment -- exact copy of exp7_3p_scaled_envs with ONE delta:
+  device=cpu (PPO gradient updates + policy inference on CPU instead of CUDA).
+  Motivated by SB3's own runtime warning that MlpPolicy PPO is usually faster on
+  CPU (GPU utilization is poor for small MLPs; the CPU<->GPU transfer of rollout
+  batches each update can cost more than the GPU saves on matmuls). Exp 7.3p
+  (run 20260714_062559, device=auto->cuda) finished its 20M steps at ~4190 fps
+  stabilized (~4326 mean post-2M-warmup). This run answers whether the same
+  config on CPU beats that. Same --num-cpus 10 at launch for comparability;
+  note torch's SGD threads share cores with the 10 env-worker processes, which
+  is part of what "CPU training" costs on this machine and deliberately not
+  controlled away. Short 20M budget -- fps A/B, not a keepable checkpoint.

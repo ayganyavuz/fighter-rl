@@ -538,7 +538,7 @@ the project's one-variable-at-a-time convention.
 ## Exp 7.2 — raise `action_penalty` weight to 3.0, 250M budget
 
 - Run: `20260713_090942`
-- Status: STOPPED @ 24.6M / 250M (paused to run Exp 7.3p; will be resumed after)
+- Status: RUNNING @ ~76.5M / 250M (resumed via `cont_train.py` after Exp 7.3p)
 - Date: 2026-07-13
 
 **Goal:** test whether tripling `action_penalty`'s weight gives it enough leverage to
@@ -613,13 +613,88 @@ kills appeared ~16.8M, in line with Exp 7.1's ~9-20M timeline — no meaningful 
 delay so far. Too early to call the jitter-trend or win-rate decision gates; paused
 here (not stopped for cause) to run Exp 7.3p, will resume from this checkpoint.
 
+**Update (2026-07-14, resumed run @ ~76.5M):**
+
+| Step | train/std | action_penalty | victory_reward | wez_reward | crash_penalty | ep_rew_mean | offensive_reward | avg_distance_ft |
+|---|---|---|---|---|---|---|---|---|
+| 5.0M | 0.803 | -192.6 | 0.00 | 0.00 | 0.00 | -501.9 | 43.1 | 57035 |
+| 10.0M | 0.660 | -90.8 | 0.00 | 0.00 | -15.5 | 8.3 | 157.8 | 38229 |
+| 25.0M | 0.433 | -48.2 | 14.9 | 5.8 | -15.8 | 824.4 | 535.4 | 23953 |
+| 39.9M | 0.315 | -21.0 | 70.1 | 27.1 | -0.7 | **1215.7** | **671.3** | 19900 |
+| 55.1M | 0.252 | -12.1 | 87.2 | 31.0 | -1.3 | 1143.3 | 592.4 | 21203 |
+| 65.1M | 0.222 | -8.9 | 91.3 | 30.8 | -0.6 | 1116.4 | 596.2 | 19810 |
+| 76.1M | 0.197 | -7.7 | 92.0 | 31.7 | 0.0 | 1137.0 | 596.9 | 19419 |
+
+`train/std` keeps declining monotonically (never plateaued like Exp 7.1's ~0.14-0.15) —
+still shrinking at 76M (0.252→0.222→0.197 over the last 21M steps), consistent with the
+tripled `action_penalty` continuing to out-compete the now-tiny residual noise. Learning
+signals (`victory_reward`, `wez_reward`) climb steadily and plateau from ~55M onward;
+`crash_penalty` reaches ~0 by 76M (crashes effectively eliminated, vs still -15 around
+10-25M). Curiously, `ep_rew_mean` and `offensive_reward` **peak at ~40M and then dip
+~6-8% into a lower plateau** for the rest of the run (1215.7→~1100-1145;
+671.3→~590-600) — coincides with the same window `crash_penalty` bottoms out, consistent
+with the policy trading a sliver of offensive aggression for near-zero crash rate; net
+effect looks neutral-to-positive (victory/WEZ reward unaffected) but the raw reward
+curve alone is not monotonic here.
+
+`/rollout-debug` jitter comparison, 40M (peak) vs 76.5M (current), dummy/straight
+opponent, deterministic, single episode each:
+
+| Metric | 40M | 76.5M |
+|---|---|---|
+| Episode length | 2376 steps | 991 steps (much faster win) |
+| Outcome | agent_1_wins | agent_1_wins |
+| roll_deg step-to-step \|Δ\| mean | 3.05° | 4.67° |
+| **frac of steps with \|Δroll\| < 1° (micro-jitter)** | **32.3%** | **11.6%** |
+| frac of steps with \|Δroll\| ≥ 5° (deliberate maneuvering) | 22.3% | 39.1% |
+| direction-reversal rate (oscillation signature) | 0.056 | 0.068 |
+
+The naive step-to-step \|Δroll\| mean is a misleading single number here — it rose
+because *deliberate, large* maneuvers became more frequent (faster, more decisive kills:
+991 vs 2376 steps to win), not because of noisier control. Splitting by magnitude shows
+the opposite of what the raw mean suggests: the fraction of steps sitting in true
+micro-jitter territory (<1° roll change — idle high-frequency noise) **dropped from
+32% to 12%**, while the reversal rate (the actual oscillation/back-and-forth signature)
+stayed flat (0.056→0.068) rather than climbing — i.e. the policy is making fewer, bigger,
+more committed control moves, not chattering. This matches the qualitative Rerun
+observation (micro-jitter visibly gone at the later checkpoint) and **reverses the
+concern raised in the Exp 7.1 write-up** — `action_penalty=3.0` does appear to suppress
+the original micro-jitter failure mode; it just doesn't (and isn't meant to) suppress
+large intentional maneuvering, which the raw mean-delta metric couldn't distinguish.
+
+**Deterministic win rate (`eval_winrate.py`, 500 episodes @ ~80M checkpoint,
+`ppo_dogfight_79996160_steps`, vs `straight`):**
+
+| Outcome | Count | % |
+|---|---|---|
+| victory | 438 | **87.6%** |
+| crash | 29 | 5.8% |
+| out_of_bounds | 0 | 0.0% |
+| truncation | 33 | 6.6% |
+
+vs Exp 7.1 baseline (115M, `action_penalty=1.0`): 98.4% victory, 0.8% crash,
+0.8% truncation.
+
+**Final verdict:** mixed result, falls into the second decision-gate branch. Micro-jitter
+did improve as hypothesized (fraction of idle <1° roll steps 32%→12%, reversal rate flat)
+— the original jitter-suppression goal was met. But win rate dropped **~11 points**
+(98.4%→87.6%) with crash rate up 7x (0.8%→5.8%) and truncation up 8x (0.8%→6.6%) —
+`action_penalty=3.0` is too aggressive and measurably costs combat effectiveness, likely
+by taxing some of the sharp corrections needed for tight WEZ tracking/crash recovery,
+not just idle noise. **`action_penalty=3.0` is not adopted as the new default.** Per the
+pre-registered decision gate, this motivates a middle-weight follow-up (e.g. `2.0`) to
+find a point that keeps the jitter win without this win-rate cost — not yet scheduled,
+recorded here so it isn't lost. Exp 7.3p (below) is built on **Exp 7.1's** validated
+config (`action_penalty=1.0`), not this run's, since 7.2's higher weight is now known to
+regress win rate and shouldn't be baked into an unrelated performance experiment.
+
 ---
 
 ## Exp 7.3p — scale `num_vec_envs` 64 → 256 (performance experiment, not reward-shaping)
 
-- Run: `TBD`
-- Status: NOT YET LAUNCHED
-- Date: 2026-07-13
+- Run: `20260714_062559`
+- Status: COMPLETE (20M / 20M)
+- Date: 2026-07-13 (designed), 2026-07-14 (run)
 
 **Goal:** the user recalled ~10k fps from early in the project (the `climb`/`navigation`
 single-agent tasks, 128-256 `num_vec_envs` on 8 CPUs) vs `dogfight`'s consistent
@@ -637,36 +712,56 @@ worker process amortizes fixed Python/IPC overhead better across the same CPU ca
 This experiment checks whether that raw-sim gain survives *real* PPO training (GPU
 inference batching, `DogfightMetricsCallback` logging, a larger rollout buffer) or gets
 eaten by other overhead the benchmark didn't include. `n_steps` is scaled down in
-lockstep (4096→1024) so `n_steps × num_vec_envs` stays at 262144 — identical to Exp
-7.2 — meaning `batch_size=16384` still yields the same 16 minibatches/epoch; PPO's
-optimization dynamics should be unaffected, isolating parallelism as the only variable.
-Risk: system RAM is already tight (15GB total, was down to 953MB free / 7.5GB swap
-used during Exp 7.2 with `num_vec_envs=64`) — 256 dummy-mode envs means 512 FDM
-instances (2 per env) instead of 128, which could push memory into swap-thrashing
-territory even though the raw-stepping benchmark alone didn't show pressure (that
-benchmark had no rollout buffer, no policy/value network, no VecNormalize).
+lockstep (4096→1024) so `n_steps × num_vec_envs` stays at 262144, meaning
+`batch_size=16384` still yields the same 16 minibatches/epoch; PPO's optimization
+dynamics should be unaffected, isolating parallelism as the only variable. Risk: system
+RAM is already tight (15GB total, was down to 953MB free / 7.5GB swap used during Exp
+7.2 with `num_vec_envs=64`) — 256 dummy-mode envs means 512 FDM instances (2 per env)
+instead of 128, which could push memory into swap-thrashing territory even though the
+raw-stepping benchmark alone didn't show pressure (that benchmark had no rollout buffer,
+no policy/value network, no VecNormalize).
 
-**Config = Exp 7.2 (`configs/exp7_2_action_penalty3.yaml`) + deltas:**
+**Config = Exp 7.1 (`configs/exp7_1_no_entropy.yaml`) + deltas — built on Exp 7.1, not
+Exp 7.2:** Exp 7.2's `action_penalty=3.0` was found to regress deterministic win rate
+~11 points (98.4%→87.6%, see above) — a known-bad reward-shaping change unrelated to
+what this experiment tests. Baselining this performance experiment on Exp 7.1's
+validated config instead keeps it a clean isolation of parallelism, not entangled with
+7.2's still-open jitter/win-rate tradeoff.
 
-| Knob | Exp 7.2 | Exp 7.3p |
+| Knob | Exp 7.1 | Exp 7.3p |
 |---|---|---|
 | `num_vec_envs` | 64 | **256** |
 | `n_steps` | 4096 | **1024** (scaled so `n_steps × num_vec_envs` = 262144, unchanged) |
 | `total_timesteps` | 250,000,000 | **20,000,000** (short — this is a fps/memory sanity check, not meant to produce a keepable checkpoint) |
 
-Unchanged: `action_penalty=3.0`, `ent_coef=0.0`, offensive gate `/24000`, ReLU,
+Unchanged: `action_penalty=1.0`, `ent_coef=0.0`, offensive gate `/24000`, ReLU,
 `net_arch` pi=[256,128,64]/vf=[256,256,128], `lr=3e-4`, `batch_size=16384`,
-`dummy_opponent=True`, `stack_size=4`, `num_cpus` (CLI flag, use `--num-cpus 10` to
-match Exp 7.2 for a fair comparison).
+`dummy_opponent=True`, `stack_size=4`, `num_cpus` (CLI flag, use `--num-cpus 10` for
+comparability with the earlier raw-sim benchmark).
 
-**Launch (not yet run):** `python -m tasks.dogfight.ppo_training exp7_3p_scaled_envs --num-cpus 10`
+**Launch:** `python -m tasks.dogfight.ppo_training exp7_3p_scaled_envs --num-cpus 10`
+
+**Result (2026-07-14, run complete):** all 20M steps finished without crash or OOM.
+`time/fps` started at ~5085 (warmup, buffers not yet full-cost) and stabilized at
+**~4190-4200** by the end; mean post-2M-warmup **4326**. Against the ~3450-3700 fps
+band seen across Exp 7.1/7.2 (`num_vec_envs=64`), that's roughly **+15-20%** — inside
+the +9.5%..+32% band the raw env-stepping benchmark predicted, i.e. most of the
+raw-sim gain survived real PPO training. Memory: no live `free -h` samples were taken
+during the run, but the run completed cleanly with no OOM/swap-thrash symptoms.
+
+**Verdict:** decision gate's first branch is met — fps meaningfully higher, memory
+stable enough to finish. `num_vec_envs=256` + the `n_steps`-scaling recipe (keep
+`n_steps × num_vec_envs = 262144`) is adopted as the default for future dogfight
+experiments. One caveat before locking it in fully: Exp 7.31p (below) checks whether
+the device (GPU vs CPU) is a bigger lever than parallelism on this machine.
 
 **Watch:**
 - PRIMARY: `time/fps` across several logged points — should stabilize noticeably above
-  Exp 7.2's ~3450-3700 if the raw-sim benchmark's gain carries over to real training.
+  the ~3450-3700 seen across Exp 7.1/7.2 if the raw-sim benchmark's gain carries over
+  to real training.
 - System RAM/swap (`free -h`) during the run — must not thrash into heavy swap usage
   under the larger rollout buffer + 512 FDM instances.
-- Sanity only, not primary: `train/std`/`victory_reward` behaving roughly like Exp 7.2
+- Sanity only, not primary: `train/std`/`victory_reward` behaving roughly like Exp 7.1
   at a comparable step count (confirms the `n_steps` rescaling didn't accidentally
   change training dynamics) — this run isn't meant to be judged on reward-shaping
   outcomes, just used as a cross-check that nothing broke.
@@ -674,50 +769,196 @@ match Exp 7.2 for a fair comparison).
 **Decision gate:**
 - fps meaningfully higher (tracking the ~9-32% band from the raw benchmark) and memory
   stable → adopt `num_vec_envs=256` (with the same `n_steps`-scaling recipe) as the
-  new default for future dogfight experiments, including resuming Exp 7.2 under it.
+  new default for future dogfight experiments, including the still-open
+  `action_penalty` middle-weight follow-up to Exp 7.2.
 - fps flat or worse, or memory pressure (swap growing, OOM risk) → stay at
   `num_vec_envs=64`; the raw-sim gain doesn't survive real training overhead on this
   machine, and isn't worth the RAM risk.
 
 ---
 
-## Exp 8 — train against the new scripted opponents (planning note, not yet designed)
+## Exp 7.31p — Exp 7.3p on CPU instead of GPU (performance experiment, not reward-shaping)
+
+- Run: `20260715_152702`
+- Status: COMPLETE (20M / 20M)
+- Date: 2026-07-15
+
+**Goal:** 20M-step Exp 7.3p (GPU) vs 20M-step Exp 7.31p (CPU), identical configs
+otherwise — a direct fps A/B on the device knob. SB3 prints a warning at every launch
+that PPO with `MlpPolicy` (`ActorCriticPolicy`) is "primarily intended to run on the
+CPU" and that GPU utilization will be poor for small MLPs; for this project's networks
+(pi=[256,128,64], vf=[256,256,128]) the per-update cost of shipping a 262144-transition
+rollout buffer to the GPU and back may exceed what the GPU saves on matmuls.
+
+**Hypothesis:** CPU training matches or beats Exp 7.3p's stabilized ~4190 fps
+(~4326 mean post-2M-warmup). If SB3's warning applies to this workload, the win comes
+from eliminating host↔device transfer of the rollout buffer each update; the risk in
+the other direction is that torch's CPU SGD threads contend with the 10 env-worker
+processes for the same cores (on GPU those were free to step envs during updates),
+which could make CPU *slower* despite the transfer savings. Either outcome is
+informative: this decides the default `device` for all future dogfight experiments.
+
+**Infrastructure delta (code change, not config-only):** `DogfightExperimentConfig`
+gained a `device` field (default `"auto"` = SB3's existing behavior, CUDA if
+available — all prior configs unaffected), wired into `TimedPPO(device=cfg.device)`
+in `ppo_training.py` and into `TimedPPO.load(device=original.get("device", "auto"))`
+in `cont_train.py` so resumed runs keep their original device.
+
+**Config = Exp 7.3p (`configs/exp7_3p_scaled_envs.yaml`) + one delta:**
+
+| Knob | Exp 7.3p | Exp 7.31p |
+|---|---|---|
+| `device` | `auto` (→ CUDA) | **`cpu`** |
+
+Unchanged: everything else — `num_vec_envs=256`, `n_steps=1024`, `action_penalty=1.0`,
+`ent_coef=0.0`, offensive gate `/24000`, ReLU, `net_arch` pi=[256,128,64]/vf=[256,256,128],
+`lr=3e-4`, `batch_size=16384`, `total_timesteps=20M`, `--num-cpus 10`. Torch's SGD
+threads share cores with the env workers by design — that contention is part of what
+CPU training costs on this machine, deliberately not controlled away.
+
+**Launch:** `python -m tasks.dogfight.ppo_training exp7_31p_cpu --num-cpus 10`
+(run while the machine is otherwise idle — Exp 7.3p already finished, so no
+contention with another training process.)
+
+**Result (2026-07-15/16, run complete):** all 20M steps finished (a mid-run SIGINT
+intended to stop it early was absorbed; training ran to its full budget, giving a
+clean like-for-like 20M-vs-20M comparison — both runs logged exactly 77 points to the
+same final step 20,185,088). CPU was consistently and clearly slower from the first
+iteration onward, with a stable ~16% gap the whole way:
+
+| Metric (`time/fps`, SB3 cumulative) | Exp 7.3p (GPU) | Exp 7.31p (CPU) | Delta |
+|---|---|---|---|
+| iteration 1 (262K steps) | 5085 | 4384 | −13.8% |
+| @ ~3.7M steps | 4459 | 3729 | −16.4% |
+| post-2M-warmup mean | **4326** | **3608** | **−16.6%** |
+| final (20M) | 4195 | 3542 | −15.6% |
+
+Memory was fine on CPU too (no OOM, swap stable ~2.2GB) — the loss is throughput, not
+stability. Process CPU sat around ~200% for the main process, consistent with the
+predicted failure mode: at `num_vec_envs=256` rollout collection is already CPU-bound
+across the 10 env workers, and moving PPO's SGD to the same cores makes update phases
+compete with env stepping — on GPU those updates were effectively free from the
+workers' perspective, which outweighs the saved host↔device transfer of the 262144-
+transition rollout buffer.
+
+**Verdict:** hypothesis disproven — SB3's "PPO on MlpPolicy is usually faster on CPU"
+warning does not apply to this workload at this parallelism. Decision gate's second
+branch: **`device: auto` (GPU) stays the default** for all dogfight experiments; the
+`device` config field remains available but `cpu` is only for machines without CUDA.
+The run's checkpoints are not kept for science (perf run, and 7.3p already covers this
+config's training curves).
+
+**Watch:**
+- PRIMARY: `time/fps` stabilized value vs Exp 7.3p's ~4190 (compare post-2M-warmup
+  means, same run length, same machine).
+- CPU load shape (`htop`): whether SGD phases visibly starve the env workers.
+- Sanity only: `train/std` / reward curves roughly tracking Exp 7.3p at comparable
+  steps (same config + same seed regime ⇒ similar-shaped curves; big divergence would
+  suggest a device-dependent numerical issue, not expected).
+
+**Decision gate:**
+- CPU fps ≥ GPU fps (within noise or better) → `device: cpu` becomes the default in
+  future dogfight configs; frees the GPU entirely.
+- CPU fps clearly lower → keep `device: auto`; SB3's warning doesn't apply to this
+  workload at `num_vec_envs=256` scale, and the GPU stays the default.
+
+---
+
+## Exp 8 — mixed scripted-opponent training (6 behaviors, warm-start from Exp 7.1)
 
 - Run: `TBD`
-- Status: PLANNING NOTE (no config/hypothesis finalized yet — recorded so this isn't
-  forgotten)
-- Date: 2026-07-13
+- Status: DESIGNED, NOT YET LAUNCHED (infra + baselines done, gates frozen below)
+- Date: 2026-07-13 (planning note), 2026-07-17 (full design)
 
-**Goal (draft):** every checkpoint so far (Exp 4 through 7.2/7.3p) was trained *only*
-against the `straight` scripted opponent. A generalization probe (`eval_winrate.py`
-`--opponent weaving/defensive`, `eval_selfplay.py`) on the Exp 7.1 125M checkpoint
-showed a steep drop-off as the opponent gets less predictable:
+**Goal:** every checkpoint so far (Exp 4 through 7.3p) was trained *only* against the
+`straight` scripted opponent. A generalization probe (`eval_winrate.py`,
+`eval_selfplay.py`) on the Exp 7.1 125M checkpoint showed a steep drop-off as the
+opponent gets less predictable — and, with the three behaviors added for this
+experiment, the full baseline picture (all 500-episode deterministic evals of that
+same checkpoint) is:
 
-| Opponent | Win rate |
+| Opponent | Win rate | Crash | Truncation | Note |
+|---|---|---|---|---|
+| `straight` (trained-against) | 98.7% | — | — | predictable, level |
+| `weaving` (fixed S-turn) | 95.3% | — | — | predictable pattern |
+| `jinking` (random S-turn) — NEW | 92.8% | 1.2% | 6.0% | unpredictable pattern |
+| `defensive` (reactive break) | 59.7% | — | — | reactive |
+| `break_extend` (break + run) — NEW | 54.4% | 5.0% | 40.6% | reactive, mostly escapes |
+| `aggressive` (turns into agent) — NEW | 15.2% | **49.4%** | 35.4% | attacks the agent |
+| self-play (frozen mirror match) | 0% | 100% | — | out of Exp 8 scope |
+
+The `aggressive` baseline is the headline: when the opponent turns *into* the agent,
+the agent crashes itself half the time (the same dive-for-energy failure mode
+`eval_selfplay` exposed). Exp 8 trains against a uniform per-episode mix of all six
+behaviors so the policy generalizes past a single predictable target — a step toward
+the "opponent league" direction flagged as far back as Exp 4's decision gate.
+
+**Hypothesis:** warm-started from the 125M checkpoint, mixed-opponent training pushes
+the weak matchups (aggressive/break_extend/defensive) up substantially while the mix's
+1/6 share of straight/weaving/jinking episodes prevents catastrophic forgetting of the
+already-solved matchups. Specifically: the agent learns (a) not to dive into the
+ground when threatened (aggressive's 49.4% crash rate should collapse), and (b) to
+close on runners (break_extend's 40.6% truncation should fall). Risk, pre-registered:
+each opponent is only 1/6 of episodes, so learning on the hard matchups may be slow at
+100M — if win rates are still climbing at the end, the follow-up is a weighted mix
+(yaml-only change), not a verdict against mixed training itself.
+
+**Setup — config `exp8_mixed_opponents.yaml`** = Exp 7.1 science config + Exp 7.3p's
+adopted perf recipe (`num_vec_envs=256`, `n_steps=1024`) + two new mechanisms:
+
+| Knob | Value |
 |---|---|
-| `straight` (trained-against) | 98.7% |
-| `weaving` (passive S-turn) | 95.3% |
-| `defensive` (reactive break) | 59.7% |
-| self-play (frozen mirror match) | 0% (100% crash) |
+| `opponent_behavior` | `mixed` — uniform sample from all 6 `SCRIPTED_BEHAVIORS` at each episode reset |
+| `init_from_checkpoint` | Exp 7.1 `20260712_232645/ppo_dogfight_125000000_steps` — full state: weights + optimizer + VecNormalize reward stats; PPO hyperparameters always come from the yaml, never the zip |
+| `total_timesteps` | 100,000,000 (on top of the 125M inside the warm-start weights; run counts 0→100M) |
+| everything else | = Exp 7.1 (`action_penalty=1.0`, `ent_coef=0.0`, `/24000` gate, ReLU, `lr=3e-4`) |
 
-Exp 8's draft goal is to train against `weaving`/`defensive` (or a mix/curriculum over
-them) instead of only `straight`, so the resulting policy generalizes past a single
-predictable target — closer to the "opponent league" direction flagged as far back as
-Exp 4's own decision gate.
+**Infra added for this experiment** (all defaulted so prior configs are unaffected):
+- `dogfight.py`: three new scripted behaviors (`aggressive` — banks onto the agent's
+  bearing, ±55°; `jinking` — piecewise-constant random bank target ±35° resampled
+  every 3-7 s; `break_extend` — cruise→break(6 s)→extend-at-full-throttle state
+  machine, re-breaks if re-threatened), `opponent_behavior="mixed"` per-episode
+  sampling, `info["opponent_behavior"]`.
+- `experiment_config.py`: `opponent_behavior` + `init_from_checkpoint` fields (with
+  validation); `ppo_training.py`: warm-start load path; `rollout_debug.py`:
+  `--opponent` flag; `eval_winrate.py`: choices extended to all behaviors.
+- `callbacks.py`: new TensorBoard tabs — `winrate/overall` + `winrate/<behavior>` and
+  `outcome/*` (crash/out_of_bounds/truncation, overall + per behavior). These are
+  STOCHASTIC training-policy rates (trend metric); gates are decided only by
+  deterministic `eval_winrate` numbers.
 
-**Self-play needs rethinking before it goes in this recipe — do not just flip
-`dummy_opponent=False` and add it in.** The `eval_selfplay.py` frozen-checkpoint mirror
-match (both seats running the Exp 7.1/7.2 policy) crashed 30/30 episodes: both agents
-dove hard for airspeed (`delta_energy_reward` rewards specific-energy advantage, and
-diving trades altitude for speed) with no natural floor, since the `straight` dummy
-never dives itself so this failure mode never appeared in training. Two policies doing
-this simultaneously race each other into the ground. Before self-play is added to any
-training recipe, this needs an explicit fix — candidates to evaluate: an altitude-
-proximity term that damps or penalizes `delta_energy_reward` near the ground, a hard
-floor/recovery incentive, or a rate limit on how fast the policy is allowed to dive.
-Whatever the fix, verify it with a fresh `eval_selfplay.py` mirror-match check
-(0% crash, not just non-zero win rate) before trusting self-play in a real budget.
+**Launch:** `python -m tasks.dogfight.ppo_training exp8_mixed_opponents --num-cpus 10`
 
-**Not yet decided:** exact opponent mix/curriculum, whether to warm-start from an
-existing checkpoint (e.g. Exp 7.2's) or cold-start, config deltas beyond the opponent
-change, total_timesteps. Revisit once Exp 7.2/7.3p conclude.
+**Eval protocol:** at 25M/50M/75M/100M checkpoints, `eval_winrate.py` 500 episodes ×
+all 6 opponents (deterministic). At 100M additionally `eval_selfplay.py` mirror match —
+observational only (does anti-dive learning transfer?), NOT a gate.
+
+**Decision gates (frozen before launch; new-opponent thresholds = min(80,
+baseline+30), except jinking whose baseline already exceeds that band — held to a
+no-regression bar like weaving):**
+
+| Opponent | Baseline | Gate |
+|---|---|---|
+| straight | 98.7% | ≥95% |
+| weaving | 95.3% | ≥95% |
+| jinking | 92.8% | ≥90% |
+| defensive | 59.7% | ≥90% |
+| break_extend | 54.4% | ≥80% |
+| aggressive | 15.2% | ≥45% |
+
+All six must hold simultaneously at the same checkpoint → adopt mixed-opponent
+training as the default regime going forward. Hard matchups still climbing at 100M
+but short of gates → extend via `cont_train` or design the weighted-mix follow-up.
+Old matchups regress below their gates → the mix ratio (not the concept) is the
+suspect; weighted mix follow-up with a floor on straight/weaving share.
+
+**Self-play remains out of scope (unchanged from the planning note):** the frozen
+mirror match crashed 30/30 — both agents dive for specific energy with no floor. Do
+not add self-play to any training recipe until an explicit fix (altitude-gated
+`delta_energy_reward`, floor/recovery incentive, or dive-rate limit) passes a fresh
+`eval_selfplay.py` 0%-crash check. Exp 8's aggressive-opponent training may reduce
+the dive reflex as a side effect — the 100M mirror match will say — but that is
+observation, not the fix. (Candidate fixes to evaluate when self-play's turn comes:
+an altitude-proximity term that damps `delta_energy_reward` near the ground, a hard
+floor/recovery incentive, or a dive-rate limit — verify with 0% mirror-match crash,
+not just non-zero win rate.)

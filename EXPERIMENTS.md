@@ -1009,7 +1009,15 @@ At 100M every opponent is ≥90% (crash ≤1.2% across the board). Notes on the 
 
 Final policy: `models_checkpoints/20260717_211056/ppo_dogfight_99998720_steps`. The
 end-of-run `eval_selfplay` mirror-match probe (does the dead dive reflex transfer to
-self-play?) was not run automatically — left as the first step of the self-play work.
+self-play?) **was run (2026-07-18, 200 episodes, deterministic): it does not — the
+reflex roars back.** agent_1 7.0% / agent_2 6.0% (symmetric, as a mirror match must
+be) / **crash 86.5%** / truncation 0.5%. Against the *stationary, non-maneuvering*
+scripted opponents the dive was suppressed to ~1.2%; put the policy against an
+equally-aggressive copy of itself and both dive for energy with no floor and 86.5% of
+episodes end in a crash. So the anti-dive learning is opponent-specific, not a stable
+property — self-play still needs the reflex driven out. This is the launching
+motivation for Exp 9 (frozen-opponent league), which tests whether training *in*
+self-play kills it without a dedicated dive fix.
 
 **Self-play remains out of scope (unchanged from the planning note):** the frozen
 mirror match crashed 30/30 — both agents dive for specific energy with no floor. Do
@@ -1021,3 +1029,89 @@ observation, not the fix. (Candidate fixes to evaluate when self-play's turn com
 an altitude-proximity term that damps `delta_energy_reward` near the ground, a hard
 floor/recovery incentive, or a dive-rate limit — verify with 0% mirror-match crash,
 not just non-zero win rate.)
+
+## Exp 9 — dynamic frozen-opponent league self-play (warm-start from Exp 8)
+
+- Run: `20260718_093139`
+- Status: **RUNNING @ 0 / 100M**
+- Date: 2026-07-18 (design + launch)
+
+**Goal:** the first real self-play run. Exp 8's end-of-run probe showed the anti-dive
+learning is opponent-specific: perfect (≤1.2% crash) against the six stationary/scripted
+opponents, but **86.5% crash** in a deterministic frozen mirror match — put the policy
+against an equally-aggressive copy of itself and both dive for energy into the ground.
+Naive shared-policy mirror self-play already failed twice for the *other* structural
+reason (Exp 1/3: the co-adapting opponent is a moving target → kills peaked ~7-8M then
+destabilised), and the fix flagged back then was a **frozen-opponent league**, deferred
+ever since. Exp 9 builds that league and points it at the dive problem.
+
+**Deliberate departure from the Exp 8 guidance** ("do not add self-play until a dive
+fix passes a 0%-crash mirror check"): this run tests the competing hypothesis that
+training *inside* self-play removes the reflex on its own, with **no dedicated dive
+fix** — the crash penalty, now paid in a regime where the opponent actually forces
+merges, is the only anti-dive pressure. If it fails the gates, the dive fix becomes a
+hard prerequisite for Exp 10; if it passes, the fix was never needed.
+
+**Mechanism — dynamic league (config `exp9_league.yaml`):** agent_2 is a simulated
+body (like the dummy-opponent slot) but driven each step by a *frozen* policy sampled
+uniformly, stochastically (`deterministic=False`) from a pool of past learner
+snapshots. The pool is seeded at step 0 with Exp 8's 100M final and grows by one frozen
+snapshot of the current learner **every 5M env-steps** → ~21 policies by 100M (seed +
+20). Each worker holds ≤3 loaded opponent policies (bounded LRU, policy-net only). This
+turns the moving-target instability of naive mirror self-play into a
+stationary-then-slowly-advancing opponent distribution — the learner fights an
+ever-stronger ladder of its own past selves.
+
+| Knob | Value |
+|---|---|
+| `league` / `league_snapshot_freq` | `true` / 5,000,000 (pool grows to ~21 by 100M) |
+| `init_from_checkpoint` (pool seed + warm-start) | Exp 8 `20260717_211056/ppo_dogfight_99998720_steps` |
+| `dummy_opponent` | `false` (mutually exclusive with `league`) |
+| `total_timesteps` | 100,000,000 |
+| everything else | = Exp 8 (all reward weights 1.0 / `delta_energy` 0.1, `/24000` gate, ReLU, `ent_coef=0.0`, `num_vec_envs=256`, `n_steps=1024`, `lr=3e-4`) |
+
+**Hypothesis:** warm-started from the ≥90%-vs-scripted Exp 8 final, self-play against a
+growing league (a) drives the 86.5% mirror-crash reflex down without a dedicated dive
+fix — the crash penalty dominates once the opponent forces merges — and (b) stays
+stable (no Exp 1/3-style peak-then-collapse), because the frozen pool removes the
+moving-target non-stationarity. Pre-registered risk: crash <5% in self-play is far more
+demanding than the ~1.2% achieved against stationary opponents; if crash plateaus above
+5% while win rate is healthy, the follow-up (Exp 10) adds an explicit dive fix rather
+than more steps.
+
+**Infra added** (defaulted so prior configs are unaffected):
+- `dogfight.py`: league mode — frozen-policy opponent driving (`_drive_league_opponent`
+  + `_fill_opponent_geometry`), internal SuperSuit-`frame_stack_v1` replication for the
+  opponent's stacked obs (verified byte-exact vs SuperSuit), per-episode pool sampling
+  with bounded LRU policy cache, and `opponent_crash` termination (episode ends
+  neutrally — no victory/defeat reward — when the frozen opponent flies into the
+  ground, so the learner's own crash rate stays honest).
+- `experiment_config.py`: `league` + `league_snapshot_freq` fields (validated mutually
+  exclusive with `dummy_opponent`; `league` requires `init_from_checkpoint` for the
+  seed). `ppo_training.py`: derives the pool dir under the run's checkpoint dir, seeds
+  it, wires the snapshot callback. `callbacks.py`: `LeagueSnapshotCallback` (atomic
+  snapshot into the pool every `league_snapshot_freq` steps) + `outcome/opponent_crash`
+  TensorBoard bucket.
+
+**Launch:** `python -m tasks.dogfight.ppo_training exp9_league --num-cpus 10`
+
+**Eval protocol:** at checkpoints, `eval_selfplay.py` (deterministic, 200+ episodes) for
+the two gate measurements below, plus `eval_winrate.py` vs the six scripted opponents as
+a regression check (should hold ≥90% like Exp 8). Training-time `winrate/*` and
+`outcome/*` (incl. `opponent_crash`) are stochastic trend metrics, not gates.
+
+**Decision gates (frozen before launch):**
+
+| # | Gate | Measurement | Threshold |
+|---|---|---|---|
+| ① Dive fix | learner stops diving in self-play | det. mirror match (final vs final), either-agent crash @100M | **< 5%** |
+| ② Domination | final beats its ancestors | det. final (100M) vs **seed** (Exp 8 final), wins / total episodes | **> 85%** |
+| ③ Arms-race health | pool snapshots fly cleaner over time | training `outcome/opponent_crash`, first 20M → last 20M | **clear decline (directional)** |
+
+Gate ② is measured against the seed/early pool, *not* a mirror match (a policy cannot
+beat an equal copy of itself >50% by symmetry); final-vs-{5M,25M,50M} is reported as a
+supporting monotone ladder. Gates ① and ② are coupled — high win rate requires low
+crash, since crashes eat into wins/total — so passing both means "survives *and*
+dominates its past selves." All three holding → the league regime (and "no dedicated
+dive fix needed") is validated and adopted; ① failing → dive fix becomes a hard
+prerequisite for Exp 10.

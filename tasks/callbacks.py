@@ -1,3 +1,4 @@
+import os
 import random
 import time
 import numpy as np
@@ -106,6 +107,7 @@ class DogfightMetricsCallback(BaseCallback):
                         "out_of_bounds_penalty": [],
                         "victory_reward": [],
                         "defeat_penalty": [],
+                        "opponent_crash": [],
                     }
                 }
 
@@ -153,10 +155,15 @@ class DogfightMetricsCallback(BaseCallback):
                     outcome = "crash"
                 elif np.sum(rw["out_of_bounds_penalty"]) < 0:
                     outcome = "out_of_bounds"
+                elif np.sum(rw["opponent_crash"]) > 0:
+                    # League only: the frozen opponent flew into the ground. Not
+                    # the learner's win and not its crash -- its own bucket so the
+                    # learner's true crash rate stays honest.
+                    outcome = "opponent_crash"
                 else:
                     outcome = "truncation"
                 self.logger.record_mean("winrate/overall", float(victory))
-                for oc in ("crash", "out_of_bounds", "truncation"):
+                for oc in ("crash", "out_of_bounds", "truncation", "opponent_crash"):
                     self.logger.record_mean(f"outcome/{oc}", float(outcome == oc))
                 behavior = self.env_data[i].get("behavior")
                 if behavior:
@@ -176,4 +183,33 @@ class DogfightMetricsCallback(BaseCallback):
                     "rewards": {k: [] for k in self.env_data[i]["rewards"]},
                 }
 
+        return True
+
+
+class LeagueSnapshotCallback(BaseCallback):
+    """Dynamic-league self-play: periodically freeze the current learner into the
+    opponent pool dir. The env workers glob that dir on each episode reset, so a
+    new snapshot becomes a sampleable opponent shortly after it lands -- this is
+    what grows the league into an arms race against ever-stronger past selves.
+
+    save_freq is in _on_step calls (one per vectorized env step), matching
+    FullStateCheckpointCallback's convention, so callers pass
+    league_snapshot_freq // num_envs."""
+
+    def __init__(self, save_freq, pool_dir, verbose=0):
+        super().__init__(verbose)
+        self.save_freq = save_freq
+        self.pool_dir = pool_dir
+
+    def _on_step(self) -> bool:
+        if self.n_calls % self.save_freq == 0:
+            path = os.path.join(self.pool_dir, f"snap_{self.num_timesteps:012d}.zip")
+            # Write to a temp path then atomically rename, so an env worker that
+            # globs the pool mid-write never tries to load a half-written zip
+            # (glob("snap_*.zip") does not match the .tmp).
+            tmp = path + ".tmp"
+            self.model.save(tmp)
+            os.replace(tmp, path)
+            if self.verbose:
+                print(f"[league] snapshotted learner into pool -> {path}")
         return True

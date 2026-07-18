@@ -1,5 +1,6 @@
 import argparse
 import os
+import shutil
 from datetime import datetime
 import supersuit as ss
 from stable_baselines3.common.vec_env import VecMonitor, VecNormalize
@@ -8,6 +9,7 @@ from tasks.dogfight.experiment_config import config_to_dict, load_experiment_con
 from tasks.callbacks import (
     DogfightMetricsCallback,
     FullStateCheckpointCallback,
+    LeagueSnapshotCallback,
     TimedPPO,
 )
 from tasks.run_metadata import write_run_metadata
@@ -36,6 +38,22 @@ def train(experiment_name="current", num_cpus=6):
     run_id = datetime.now().strftime("%Y%m%d_%H%M%S")
     tb_log = f"./tasks/dogfight/tensorboard/{run_id}/"
 
+    checkpoint_dir = f"./tasks/dogfight/models_checkpoints/{run_id}"
+    os.makedirs(checkpoint_dir, exist_ok=True)
+
+    # Dynamic-league self-play: the opponent pool lives under the run's checkpoint
+    # dir (a path, not a science knob, so it's derived here rather than in the
+    # YAML). Seed it with the warm-start checkpoint so an opponent exists from
+    # step 0; the LeagueSnapshotCallback grows it during training.
+    league_pool_dir = ""
+    if cfg.league:
+        league_pool_dir = os.path.join(checkpoint_dir, "opponent_pool")
+        os.makedirs(league_pool_dir, exist_ok=True)
+        shutil.copy(
+            f"{cfg.init_from_checkpoint}.zip",
+            os.path.join(league_pool_dir, "snap_000000000000.zip"),
+        )
+
     env = SelfPlayDogfightEnv(
         render_mode="none",
         reward_weights=cfg.reward_weights,
@@ -43,6 +61,8 @@ def train(experiment_name="current", num_cpus=6):
         offensive_gate_outer_ft=cfg.offensive_gate_outer_ft,
         offensive_gate_span_ft=cfg.offensive_gate_span_ft,
         opponent_behavior=cfg.opponent_behavior,
+        league_pool_dir=league_pool_dir,
+        stack_size=cfg.stack_size,
     )
 
     env = ss.black_death_v3(env)
@@ -63,9 +83,6 @@ def train(experiment_name="current", num_cpus=6):
         env.clip_reward = cfg.clip_reward
     else:
         env = VecNormalize(env, norm_obs=False, norm_reward=True, clip_reward=cfg.clip_reward)
-
-    checkpoint_dir = f"./tasks/dogfight/models_checkpoints/{run_id}"
-    os.makedirs(checkpoint_dir, exist_ok=True)
 
     write_run_metadata(
         checkpoint_dir,
@@ -126,10 +143,16 @@ def train(experiment_name="current", num_cpus=6):
             tensorboard_log=tb_log,
         )
 
-    model.learn(
-        total_timesteps=cfg.total_timesteps,
-        callback=[checkpoint_callback, WandbCallback(), metrics_callback],
-    )
+    callbacks = [checkpoint_callback, WandbCallback(), metrics_callback]
+    if cfg.league:
+        league_save_freq = max(1, cfg.league_snapshot_freq // env.num_envs)
+        callbacks.append(
+            LeagueSnapshotCallback(
+                save_freq=league_save_freq, pool_dir=league_pool_dir, verbose=1
+            )
+        )
+
+    model.learn(total_timesteps=cfg.total_timesteps, callback=callbacks)
 
     model.save("tasks/dogfight/ppo_dogfight_final")
     run.finish()

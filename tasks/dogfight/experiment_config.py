@@ -46,6 +46,15 @@ class DogfightExperimentConfig:
     # prefix) if it exists. Empty = cold start. PPO hyperparameters always come
     # from this config, never from the checkpoint.
     init_from_checkpoint: str = ""
+    # Dynamic-league self-play: agent_2 is driven by a frozen policy sampled
+    # (uniform, stochastic) from a growing pool of past learner snapshots.
+    # ppo_training derives the pool dir under the run's checkpoint dir, seeds it
+    # with init_from_checkpoint, and snapshots the learner into it every
+    # league_snapshot_freq global env-steps. Mutually exclusive with
+    # dummy_opponent (both put agent_2 outside possible_agents, but the driving
+    # differs). See SelfPlayDogfightEnv league mode.
+    league: bool = False
+    league_snapshot_freq: int = 10_000_000
     notes: str = ""
 
     def __post_init__(self):
@@ -65,6 +74,14 @@ class DogfightExperimentConfig:
             raise FileNotFoundError(
                 f"init_from_checkpoint '{self.init_from_checkpoint}.zip' does not exist"
             )
+        if self.league:
+            if self.dummy_opponent:
+                raise ValueError("league and dummy_opponent are mutually exclusive")
+            if not self.init_from_checkpoint:
+                raise ValueError(
+                    "league requires init_from_checkpoint: it seeds the opponent pool "
+                    "so an opponent exists from step 0"
+                )
 
 
 def load_experiment_config(name_or_path: str) -> DogfightExperimentConfig:

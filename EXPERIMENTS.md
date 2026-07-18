@@ -1032,9 +1032,17 @@ not just non-zero win rate.)
 
 ## Exp 9 — dynamic frozen-opponent league self-play (warm-start from Exp 8)
 
-- Run: `20260718_093139`
-- Status: **RUNNING @ 0 / 100M**
+- Run: `20260718_094652` (initial launch `20260718_093139` was stopped — see perf note)
+- Status: **RUNNING @ ~0.3M / 100M** (~3243 fps, ETA ~8.6 h)
 - Date: 2026-07-18 (design + launch)
+
+**Perf note:** the first launch crawled at ~546 fps (~8x slower than Exp 8). Cause was
+league-specific, not the science: opponent CPU inference made each of the ~10 vec-env
+workers spin up torch's default 6 intra-op threads (~60 threads oversubscribing 12
+cores, run queue 60+), and a per-instance opponent cache loaded ~256 copies of the seed
+policy at startup (multi-GB spike → swap). Fixed in `f411ca8` (process-shared opponent
+cache + `torch.set_num_threads(1)` per worker) → 3243 fps, run queue ~5. Relaunched from
+the clean fix commit; the config and all three gates are unchanged.
 
 **Goal:** the first real self-play run. Exp 8's end-of-run probe showed the anti-dive
 learning is opponent-specific: perfect (≤1.2% crash) against the six stationary/scripted

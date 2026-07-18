@@ -195,10 +195,11 @@ if __name__ == "__main__":
     )
     parser.add_argument(
         "--opponent",
-        choices=["straight", "weaving", "defensive"],
+        choices=list(SelfPlayDogfightEnv.SCRIPTED_BEHAVIORS) + ["mixed"],
         default="straight",
-        help="Scripted opponent behavior in --dummy mode: 'straight' (training setup), "
-        "'weaving' (passive S-turn), or 'defensive' (reactive break) -- generalization probes.",
+        help="Scripted opponent behavior in --dummy mode: one of "
+        f"{', '.join(SelfPlayDogfightEnv.SCRIPTED_BEHAVIORS)}, or 'mixed' "
+        "(uniform sample per episode) -- see SelfPlayDogfightEnv._drive_scripted_opponent.",
     )
     parser.add_argument(
         "--checkpoint-a",

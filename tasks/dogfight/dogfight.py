@@ -2,6 +2,41 @@ import numpy as np
 from gymnasium import spaces
 from lib.base_env import BaseEnv
 
+# League self-play opponent policies are cached at module (process) scope, not per
+# env instance: concat_vec_envs runs many env instances inside each worker process,
+# so a per-instance cache would load a separate copy of every sampled snapshot per
+# instance (256 copies of the seed at startup -> a multi-GB spike that swapped).
+# Sharing across a worker's instances bounds it to _OPP_CACHE_CAP policies per
+# process. Safe to share: instances step sequentially within a process and
+# inference is stateless.
+_OPP_POLICY_CACHE = {}
+_OPP_CACHE_CAP = 3
+_OPP_THREADS_PINNED = False
+
+
+def _load_opponent_policy(path):
+    """Load (and process-cache) a frozen opponent policy net for league self-play.
+    Pins torch to one thread on first use: each worker process runs opponent CPU
+    inference, and torch's default intra-op parallelism (6 threads here) across all
+    ~10 workers oversubscribes the 12 cores (run queue 60+, ~8x slowdown). A
+    single-sample MLP forward pass gains nothing from multiple threads."""
+    global _OPP_THREADS_PINNED
+    if not _OPP_THREADS_PINNED:
+        import torch
+
+        torch.set_num_threads(1)
+        _OPP_THREADS_PINNED = True
+    if path not in _OPP_POLICY_CACHE:
+        from stable_baselines3 import PPO
+
+        if len(_OPP_POLICY_CACHE) >= _OPP_CACHE_CAP:
+            # Drop the oldest cached policy (insertion-ordered dict).
+            _OPP_POLICY_CACHE.pop(next(iter(_OPP_POLICY_CACHE)))
+        # Policy net only; the full PPO (optimizer, buffers) isn't needed for
+        # inference and would multiply memory across workers.
+        _OPP_POLICY_CACHE[path] = PPO.load(path, device="cpu").policy
+    return _OPP_POLICY_CACHE[path]
+
 
 class SelfPlayDogfightEnv(BaseEnv):
     metadata = {"render_modes": ["debug", "human", "none"], "name": "dogfight_v0"}
@@ -60,11 +95,9 @@ class SelfPlayDogfightEnv(BaseEnv):
         self.league_pool_dir = league_pool_dir
         self.league = bool(league_pool_dir)
         self.stack_size = stack_size
-        # Per-worker LRU cache of loaded opponent policies (policy net only, no
-        # optimizer) keyed by checkpoint path, bounded to keep memory in check
-        # across the many parallel env workers.
-        self._opp_policy_cache = {}
-        self._opp_cache_cap = 3
+        # Opponent policies are cached at module scope (shared across this worker's
+        # env instances) -- see _load_opponent_policy. Per-episode handle + obs
+        # stack live on the instance.
         self._opp_policy = None
         self._opp_stack = None
         self._opponent_crashed = False
@@ -183,27 +216,16 @@ class SelfPlayDogfightEnv(BaseEnv):
             self._opponent_crashed = False
 
     def _sample_opponent_policy(self):
-        """Load a frozen opponent policy for this episode, sampled uniformly from
-        the pool dir. Returns the policy network (no optimizer) or None if the
-        pool is somehow empty. Loaded policies are cached per worker (bounded LRU)
-        so repeated samples of the same snapshot don't reload from disk."""
+        """Sample this episode's frozen opponent uniformly from the pool dir and
+        return its policy net (from the process-shared cache), or None if the pool
+        is somehow empty."""
         import glob
         import os
 
         paths = sorted(glob.glob(os.path.join(self.league_pool_dir, "snap_*.zip")))
         if not paths:
             return None
-        path = str(np.random.choice(paths))
-        if path not in self._opp_policy_cache:
-            from stable_baselines3 import PPO
-
-            if len(self._opp_policy_cache) >= self._opp_cache_cap:
-                # Drop the oldest cached policy (insertion-ordered dict).
-                self._opp_policy_cache.pop(next(iter(self._opp_policy_cache)))
-            # Keep only the policy net; the full PPO (optimizer, buffers) is not
-            # needed for inference and would multiply memory across workers.
-            self._opp_policy_cache[path] = PPO.load(path, device="cpu").policy
-        return self._opp_policy_cache[path]
+        return _load_opponent_policy(str(np.random.choice(paths)))
 
     def step(self, actions):
         # Drive agent_2 each step before the FDMs are integrated. The `actions`

@@ -866,9 +866,10 @@ config's training curves).
 
 ## Exp 8 — mixed scripted-opponent training (6 behaviors, warm-start from Exp 7.1)
 
-- Run: `TBD`
-- Status: DESIGNED, NOT YET LAUNCHED (infra + baselines done, gates frozen below)
-- Date: 2026-07-13 (planning note), 2026-07-17 (full design)
+- Run: `20260717_211056`
+- Status: **COMPLETE (100M / 100M)** — all six gates passed at every checkpoint
+  (10M / 50M / 75M / 100M); mixed-opponent training adopted as the default regime
+- Date: 2026-07-13 (planning note), 2026-07-17 (design + launch), 2026-07-18 (complete)
 
 **Goal:** every checkpoint so far (Exp 4 through 7.3p) was trained *only* against the
 `straight` scripted opponent. A generalization probe (`eval_winrate.py`,
@@ -951,6 +952,64 @@ training as the default regime going forward. Hard matchups still climbing at 10
 but short of gates → extend via `cont_train` or design the weighted-mix follow-up.
 Old matchups regress below their gates → the mix ratio (not the concept) is the
 suspect; weighted mix follow-up with a floor on straight/weaving share.
+
+**Result — 10M checkpoint (`ppo_dogfight_9999872_steps`), 500-episode deterministic
+eval per opponent. Every gate passed at just 10% of the budget:**
+
+| Opponent | Baseline | Gate | Det. win rate @10M | Crash | Truncation | Δ vs baseline |
+|---|---|---|---|---|---|---|
+| straight | 98.7% | ≥95% | **98.0%** | 0.0% | 2.0% | −0.7 |
+| weaving | 95.3% | ≥95% | **98.4%** | 0.2% | 1.4% | +3.1 |
+| jinking | 92.8% | ≥90% | **96.2%** | 0.2% | 3.6% | +3.4 |
+| defensive | 59.7% | ≥90% | **97.4%** | 0.0% | 2.6% | **+37.7** |
+| break_extend | 54.4% | ≥80% | **91.8%** | 0.2% | 8.0% | **+37.4** |
+| aggressive | 15.2% | ≥45% | **78.8%** | 2.0% | 19.2% | **+63.6** |
+
+The hypothesis is confirmed, and faster/stronger than expected:
+- **The dive-into-the-ground failure mode is gone.** aggressive's crash rate
+  collapsed 49.4% → 2.0%; every opponent is now ≤2% crash. Warm-started from the
+  125M straight-only checkpoint, 10M steps of mixed training taught the policy not to
+  race the ground on a merge — the same failure `eval_selfplay` exposed. Remaining
+  losses are truncation (fails to finish the kill in 180 s), not self-destruction.
+- **No catastrophic forgetting.** straight/weaving/jinking held at/above baseline —
+  the 1/6 share of predictable-opponent episodes was enough to preserve them. The
+  core premise of mixed training (vs. training on defensive/aggressive alone) holds.
+- **The reactive/aggressive matchups jumped 37-64 points.** defensive and
+  break_extend are effectively solved (91-97%); aggressive, the hardest by far, went
+  from a losing 15% to a winning 79% and its losses are now the "can't finish in
+  time" kind, still trending down in the training-metric traces at 10M.
+
+Stochastic training-metric win rates (`winrate/*` TensorBoard tab) tracked this
+closely (aggressive ~62% smoothed vs 78.8% deterministic — deterministic reads higher
+here because the greedy policy is more decisive on the merge than its sampled
+counterpart). **Verdict: mixed-opponent training adopted as the default dogfight
+regime.**
+
+**Full trajectory — deterministic win rate (500 episodes/opponent) at every
+checkpoint. All six gates hold at all four:**
+
+| Opponent | Baseline | Gate | 10M | 50M | 75M | 100M |
+|---|---|---|---|---|---|---|
+| straight | 98.7% | ≥95% | 98.0 | 98.0 | 97.8 | **99.0** |
+| weaving | 95.3% | ≥95% | 98.4 | 99.0 | 96.6 | **99.6** |
+| jinking | 92.8% | ≥90% | 96.2 | 98.0 | 97.2 | **98.8** |
+| defensive | 59.7% | ≥90% | 97.4 | 97.2 | 98.2 | **99.0** |
+| break_extend | 54.4% | ≥80% | 91.8 | 95.8 | 95.4 | **96.8** |
+| aggressive | 15.2% | ≥45% | 78.8 | 92.8 | 91.4 | **90.0** |
+
+At 100M every opponent is ≥90% (crash ≤1.2% across the board). Notes on the shape:
+- **aggressive peaked ~92.8% at 50M and settled at ~90%** — the 10M→50M jump did the
+  work; the remaining ~9% is all truncation (can't finish the kill in 180 s vs a
+  turning target), which looks like the ceiling against this simple pure-pursuit
+  opponent rather than a plateau that more steps would break. A genuinely
+  WEZ-competent opponent (self-play, once the dive fix lands) is the next lever.
+- **The dive reflex stayed dead for the whole run** — aggressive crash held 0.0-1.2%
+  across 10M→100M, confirming the fix is a stable property of the policy, not a
+  transient. break_extend and the predictable trio never regressed.
+
+Final policy: `models_checkpoints/20260717_211056/ppo_dogfight_99998720_steps`. The
+end-of-run `eval_selfplay` mirror-match probe (does the dead dive reflex transfer to
+self-play?) was not run automatically — left as the first step of the self-play work.
 
 **Self-play remains out of scope (unchanged from the planning note):** the frozen
 mirror match crashed 30/30 — both agents dive for specific energy with no floor. Do

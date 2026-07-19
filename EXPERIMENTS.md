@@ -1123,3 +1123,48 @@ crash, since crashes eat into wins/total — so passing both means "survives *an
 dominates its past selves." All three holding → the league regime (and "no dedicated
 dive fix needed") is validated and adopted; ① failing → dive fix becomes a hard
 prerequisite for Exp 10.
+
+**Interim findings @48M — two problems Exp 10 must fix.** Mid-run (resumed from the 20M
+checkpoint via `cont_train.py`, now league-aware) the trajectory settled into a stable
+but non-improving equilibrium: `winrate/overall` climbed 10% → ~42% by 24M then
+plateaued (42/46/42/32/38/42% over the last bins); learner `outcome/crash` ~15-25%;
+`outcome/opponent_crash` ~30-40%; `outcome/truncation` steady ~10%. Two structural
+causes were diagnosed:
+
+1. **The learner is un-defeatable — the self-play `defeat` signal is missing entirely.**
+   `rewards/defeat_penalty` is *exactly 0* for the whole run, and there is no
+   `outcome/agent_2_wins` bucket at all. This is not a run artifact: in league mode
+   `agent_2` is dropped from `possible_agents` (it is a simulated body driven by a frozen
+   policy, not an SB3 agent), and the reward loop iterates only over `possible_agents`.
+   So (a) the defeat branch (`dogfight.py:727`, `if opponent_id in self.possible_agents`)
+   is structurally unreachable — `defeat_penalty`'s weight of 1.0 never applies — and,
+   more importantly, (b) WEZ tracking (`self.tracking_time`) is computed *only* for
+   `agent_1`, so **the frozen opponent has no victory condition**. It can sit on the
+   learner's six with a perfect gun solution for the full 180 s and the episode still
+   ends only as a truncation. The learner cannot lose a duel; being out-positioned costs
+   nothing. The arms-race pressure is therefore one-sided (the learner is pushed to
+   *win* but never pushed to *not lose*), which lets it loiter defensively and feeds both
+   the ~10% truncation floor and the WR plateau. `opponent_crash` being neutral was a
+   deliberate choice (rewarding it would teach the learner to stall and wait); the
+   missing *defeat* case was **not** deliberate — it is a gap from `agent_2` never being
+   processed as an attacker. *Fix for Exp 10:* add symmetric WEZ tracking for the frozen
+   opponent so agent_2 holding WEZ on the learner for 15 steps terminates the episode and
+   fires `defeat_penalty` on the learner — making the self-play signal two-sided.
+
+2. **`train/std` collapsed under `ent_coef=0` — exploration is exhausted.** Inherited
+   from Exp 7.1/8's zero-entropy regime, `std` started at ~0.1 and decayed to **0.059**
+   by 48M and is still falling. The policy is now near-deterministic (±0.06 around its
+   mean action on a [-1,1] range), so it can only refine the current (diving/defensive)
+   basin, not discover the qualitatively different maneuver needed to escape it — which is
+   why crash won't fall below ~15% (Gate ① at risk) and WR won't climb past ~42%. This is
+   the second horn of the Exp 6/7.1 dilemma: entropy caused the std *explosion* (Exp 6),
+   so it was zeroed (Exp 7.1) — but zero entropy gives *no* exploration, hence the
+   plateau. *Fix for Exp 10:* a controlled exploration intervention — preferred is a
+   **std-reset warm-restart** (re-inflate the policy's `log_std` parameter to ~0.4 at
+   launch, then continue with `ent_coef=0`), which re-opens exploration once without a
+   sustained entropy bonus and its runaway risk; alternative is a small `ent_coef`
+   (~0.001-0.005) counter-weighted by a raised `action_penalty` (cf. Exp 7.2).
+
+Both fixes are orthogonal and both are wanted in Exp 10 (two-sided defeat signal +
+re-opened exploration), on top of the altitude-gated dive-reward option if Gate ① still
+fails after they land. Exp 10 gets its own entry with a Hypothesis before launch.

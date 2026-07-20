@@ -1208,3 +1208,102 @@ specify):
   std-reset to 0.4 → re-opened exploration) and warm-starts from **Exp 8's** final with a
   fresh pool (not from Exp 9), so Exp 10 is a clean A/B on the two fixes and Exp 9 is
   retired here rather than resumed further.
+
+## Exp 10 — symmetric-WEZ league + std-reset warm-restart (fix Exp 9's two structural gaps)
+
+- Run: not launched yet (config `exp10_league_symmetric.yaml`)
+- Status: **DESIGNED — gates frozen, not launched**
+- Date: 2026-07-20 (design)
+
+**Goal:** fix the two structural gaps that stalled Exp 9 (see Exp 9 *Interim findings*
+and *Results/Verdict*), each with a targeted, pre-registered intervention, and run a
+**clean A/B against Exp 9**: same league regime, same Exp 8 seed, same 100M budget —
+the *only* deltas are the two fixes below.
+
+**Deliberate reproducibility choice — warm-start from Exp 8, ignore Exp 9.** Exp 10
+seeds a **fresh** opponent pool from the same **Exp 8** 100M final
+(`20260717_211056/ppo_dogfight_99998720_steps`) Exp 9 used, **not** from any Exp 9
+checkpoint. Exp 9 ran with uncommitted budget extensions and a resume history that make
+its 109M state awkward to reproduce; starting both runs from the identical Exp 8 seed
+makes Exp 10 a byte-clean A/B whose only independent variables are `symmetric_wez` and
+`reset_log_std`. Exp 9's pool and weights are not reused.
+
+**The two fixes (mechanism):**
+
+1. **`symmetric_wez: true` — two-sided defeat signal.** In Exp 9 the frozen opponent had
+   no victory condition, so `defeat_penalty` was structurally 0 all run (`agent_2` is
+   outside `possible_agents`). Exp 10 gives the frozen opponent its own WEZ-hold counter:
+   after the step, its geometry on the learner is recomputed (mirroring how the learner's
+   WEZ is evaluated post-step), and if it holds WEZ (dist < 3000 ft, ATA < 15°) for **15
+   consecutive steps** the episode ends as a **defeat** — the learner takes
+   `defeat_penalty = -100 × weight` and a new `outcome/defeated` bucket fires. Ordering:
+   a same-step mutual WEZ resolves as the *learner's* victory (offence wins ties), and a
+   real defeat takes precedence over a neutral opponent-crash. This makes the arms-race
+   two-sided: the learner is now pushed to *not lose*, not only to *win*, which should
+   drain the ~10-14% defensive-loiter truncation floor and break the WR plateau.
+
+2. **`reset_log_std: 0.4` — one-shot exploration kick.** Exp 9 inherited `ent_coef=0`
+   and its `train/std` collapsed to 0.046 (near-deterministic, no exploration). At launch
+   Exp 10 re-inflates the loaded policy's `log_std` to `log(0.4)` **once**, in place
+   (same `Parameter`, so the optimizer keeps referencing it), then continues with
+   `ent_coef=0`. This re-opens exploration without a sustained entropy bonus and its Exp 6
+   runaway risk. **Chosen 0.4, not 1.0:** 1.0 is the from-scratch init and would swamp the
+   competent warm-started mean action (~⅓ of commands would saturate to full deflection →
+   crash-spam, throwing away Exp 8's skill); 0.4 is a large kick relative to typical
+   action magnitudes yet preserves the policy's identity.
+
+The two fixes are **synergistic and ship together** (the defeat signal gives the learner
+something new to learn — evasion — and the std-reset gives it the exploration to learn
+it), so the "which fix did what" confound is accepted; the A/B is Exp 10 (both fixes) vs
+Exp 9 (neither), not a one-factor ablation.
+
+| Knob | Value | vs Exp 9 |
+|---|---|---|
+| `symmetric_wez` | `true` | **new** (Exp 9: absent → defeat_penalty always 0) |
+| `reset_log_std` | `0.4` | **new** (Exp 9: none → std collapsed to 0.046) |
+| `league` / `league_snapshot_freq` | `true` / 5,000,000 | same |
+| `init_from_checkpoint` (pool seed + warm-start) | Exp 8 `20260717_211056/ppo_dogfight_99998720_steps` | same seed, **fresh pool** |
+| `ent_coef` | `0.0` | same (std-reset is the exploration lever, not entropy) |
+| `total_timesteps` | 100,000,000 | same |
+| everything else | = Exp 8/9 (reward weights 1.0 / `delta_energy` 0.1, `/24000` gate, ReLU, `num_vec_envs=256`, `n_steps=1024`, `lr=3e-4`) | same |
+
+**Hypothesis:** with the two-sided defeat signal and re-opened exploration, Exp 10 (a)
+**breaks the Exp 9 ~20-46% win-rate band** — the learner now pays for being
+out-positioned, so it must trade defensive loitering for genuine offence — and (b) keeps
+`train/std` open long enough to escape the diving/defensive basin Exp 9 was stuck in,
+driving self-play crash and the new defeat rate *down together* as the learner learns to
+both win and survive. Pre-registered failure mode: if `symmetric_wez` makes the episode
+*too* easy to lose (defeat rate stays high and WR falls **below** Exp 9), the 15-step
+hold / gun geometry is too generous to the frozen opponent and needs tightening; if
+`train/std` re-collapses below ~0.15 within 20M without the plateau breaking, the
+one-shot kick is insufficient and Exp 11 switches to a small sustained `ent_coef`.
+
+**Decision gates (frozen before launch):**
+
+| # | Gate | Measurement | Threshold |
+|---|---|---|---|
+| ① Dive fix | learner stops diving in self-play | det. mirror match (final vs final), either-agent crash @100M | **< 5%** |
+| ② Domination | final beats its ancestors | det. final (100M) vs **seed** (Exp 8 final), wins / total | **> 85%** |
+| ③ Plateau broken | the two-sided signal breaks the Exp 9 ceiling | training `winrate/overall`, final ~last-8M mean | **> 55%** (Exp 9 was ~47%, band-capped at 46%) |
+| ④ Defeat signal healthy | the new signal fires, then the learner learns to evade it | training `outcome/defeated`: **non-zero** in the first 20M (mechanism bites), then a **clear decline** to the end | directional (fires → falls) |
+| ⑤ Exploration held | the std-reset re-opens and sustains exploration | training `train/std` over the first 20M | **stays > 0.15** (else → Exp 11 `ent_coef` contingency) |
+
+Gates ①/② are inherited verbatim from Exp 9 (the league's original purpose — survive
+*and* dominate past selves — is unchanged). ③/④/⑤ are the new success criteria for the
+two fixes: ③ is the headline (did the plateau break), ④ confirms the defeat signal is
+both *present* (unlike Exp 9's constant 0) and *learnable* (falls as the learner adapts),
+and ⑤ is the exploration guardrail that decides the Exp 11 contingency. All five holding
+→ the two fixes are validated and the symmetric-WEZ + std-reset regime is adopted; ③
+failing while ④ shows a high, non-declining defeat rate → the opponent WEZ is too
+generous (tighten the hold/geometry); ⑤ failing → move to a sustained small `ent_coef`.
+
+**Contingency (pre-registered, not a mid-run change):** if `train/std` re-collapses below
+~0.15 within the first 20M without the plateau breaking, Exp 11 holds exploration open
+with a small `ent_coef` (~0.001-0.002) rather than a larger one-shot kick.
+
+**Launch:** `python -m tasks.dogfight.ppo_training exp10_league_symmetric --num-cpus 10`
+
+**Eval protocol:** identical to Exp 9 — at checkpoints, `eval_selfplay.py` (deterministic,
+200+ episodes) for gates ①/②, plus `eval_winrate.py` vs the six scripted opponents as a
+regression check (should hold ≥90% like Exp 8). Training-time `winrate/*` and `outcome/*`
+(now including `outcome/defeated`) and `train/std` are the trend metrics for gates ③/④/⑤.

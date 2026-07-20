@@ -62,6 +62,7 @@ def evaluate(
     num_cpus=8,
     max_steps=2_000_000,
     opponent_behavior="straight",
+    force_dummy=False,
 ):
     if checkpoint_prefix is None:
         run_id, checkpoint_prefix = latest_checkpoint()
@@ -73,10 +74,22 @@ def evaluate(
     checkpoint_dir = str(Path(checkpoint_prefix).parent)
     cfg = read_run_metadata(checkpoint_dir)
 
+    # A league/self-play run's config.json has dummy_opponent=False; evaluating such
+    # a checkpoint against a scripted opponent (e.g. a catastrophic-forgetting probe
+    # vs the Exp 8 scripted set) requires forcing the env into scripted-dummy mode,
+    # otherwise it would silently run a 2-agent mirror match and ignore --opponent.
+    dummy_opponent = True if force_dummy else cfg["dummy_opponent"]
+    forced_note = (
+        f"  dummy_opponent={dummy_opponent} (forced by --dummy-opponent)\n"
+        if force_dummy
+        else ""
+    )
+
     print(
         f"Eval: {checkpoint_prefix}.zip\n"
         f"  config.json: dummy_opponent={cfg['dummy_opponent']}, stack_size={cfg['stack_size']}, "
         f"offensive_gate=({cfg['offensive_gate_outer_ft']}, {cfg['offensive_gate_span_ft']})\n"
+        f"{forced_note}"
         f"  opponent_behavior={opponent_behavior} (eval-time override, not from config.json)\n"
         f"  episodes={episodes}, num_envs={num_envs}, num_cpus={num_cpus}, deterministic=True"
     )
@@ -84,7 +97,7 @@ def evaluate(
     env = SelfPlayDogfightEnv(
         render_mode="none",
         reward_weights=cfg["reward_weights"],
-        dummy_opponent=cfg["dummy_opponent"],
+        dummy_opponent=dummy_opponent,
         offensive_gate_outer_ft=cfg["offensive_gate_outer_ft"],
         offensive_gate_span_ft=cfg["offensive_gate_span_ft"],
         opponent_behavior=opponent_behavior,
@@ -159,6 +172,13 @@ if __name__ == "__main__":
         default="straight",
         help="Scripted opponent behavior (eval-time override of the training config).",
     )
+    parser.add_argument(
+        "--dummy-opponent",
+        action="store_true",
+        help="Force the env into scripted-dummy mode regardless of config.json. "
+        "Needed to evaluate a league/self-play checkpoint (dummy_opponent=False) "
+        "against a scripted opponent, e.g. a catastrophic-forgetting probe.",
+    )
     args = parser.parse_args()
     evaluate(
         checkpoint_prefix=args.checkpoint,
@@ -166,4 +186,5 @@ if __name__ == "__main__":
         num_envs=args.num_envs,
         num_cpus=args.num_cpus,
         opponent_behavior=args.opponent,
+        force_dummy=args.dummy_opponent,
     )

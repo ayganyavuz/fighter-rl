@@ -80,6 +80,7 @@ class SelfPlayDogfightEnv(BaseEnv):
         opponent_behavior="straight",
         league_pool_dir="",
         stack_size=4,
+        symmetric_wez=False,
     ):
         super().__init__(number_of_agents=2, render_mode=render_mode, aircraft="f16")
 
@@ -95,12 +96,21 @@ class SelfPlayDogfightEnv(BaseEnv):
         self.league_pool_dir = league_pool_dir
         self.league = bool(league_pool_dir)
         self.stack_size = stack_size
+        # Symmetric WEZ (league only): let the frozen opponent also score a kill.
+        # When it holds WEZ on the learner for >15 steps the episode ends as a
+        # defeat and the learner takes defeat_penalty -- making the self-play
+        # arms-race two-sided (the learner is pushed to not-lose, not just to win).
+        self.symmetric_wez = bool(symmetric_wez)
         # Opponent policies are cached at module scope (shared across this worker's
         # env instances) -- see _load_opponent_policy. Per-episode handle + obs
         # stack live on the instance.
         self._opp_policy = None
         self._opp_stack = None
         self._opponent_crashed = False
+        # Consecutive-WEZ counter for the frozen opponent (symmetric_wez); the
+        # learner's own counter lives in self.tracking_time. agent_2 is outside
+        # possible_agents, so it needs a standalone counter.
+        self._opp_tracking_time = 0
         # One of SCRIPTED_BEHAVIORS, or "mixed" to sample uniformly from all of
         # them at each episode reset (Exp 8+ training regime) -- see
         # _drive_scripted_opponent for what each behavior does.
@@ -214,6 +224,7 @@ class SelfPlayDogfightEnv(BaseEnv):
             self._opp_policy = self._sample_opponent_policy()
             self._opp_stack = np.zeros(28 * self.stack_size, dtype=np.float32)
             self._opponent_crashed = False
+            self._opp_tracking_time = 0
 
     def _sample_opponent_policy(self):
         """Sample this episode's frozen opponent uniformly from the pool dir and
@@ -741,6 +752,29 @@ class SelfPlayDogfightEnv(BaseEnv):
                 truncations[agent_id] = True
 
             rewards[agent_id] += step_reward
+
+        # Symmetric WEZ (league): the frozen opponent can also score a kill. Its
+        # geometry cache is from drive time (pre-integration), so recompute it at
+        # the post-step state -- mirroring how the learner's WEZ is evaluated
+        # post-step above -- then apply the same 15-step-hold victory rule from
+        # agent_2's side. Placed after the main loop so a same-step mutual WEZ
+        # resolves as the learner's victory (offense wins ties: agent_1's
+        # terminations["agent_1"] is already set), and before the opponent-crash
+        # cleanup so a real defeat takes precedence over a neutral opp crash.
+        if self.symmetric_wez and self.league and "agent_1" in self.agents:
+            if not terminations["agent_1"] and not truncations["agent_1"]:
+                self._fill_opponent_geometry()
+                opp_ata = self._step_cache["agent_2"]["ata_rad"]
+                opp_in_wez = current_dist < 3000.0 and opp_ata < (15.0 * np.pi / 180.0)
+                if opp_in_wez:
+                    self._opp_tracking_time += 1
+                else:
+                    self._opp_tracking_time = max(0, self._opp_tracking_time - 1)
+                if self._opp_tracking_time > 15:
+                    defeat_p = -100.0 * self.reward_weights["defeat_penalty"]
+                    rewards["agent_1"] += defeat_p
+                    self.reward_components["agent_1"]["defeat_penalty"] = defeat_p
+                    terminations["agent_1"] = True
 
         # League: end the episode if the frozen opponent flew into the ground.
         # Neutral for the learner (no victory/defeat reward -- rewarding the

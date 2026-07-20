@@ -87,6 +87,7 @@ def train(checkpoint_prefix=None, total_timesteps=None, num_cpus=6):
         offensive_gate_span_ft=original["offensive_gate_span_ft"],
         league_pool_dir=league_pool_dir,
         stack_size=original["stack_size"],
+        symmetric_wez=original.get("symmetric_wez", False),
     )
     env = ss.black_death_v3(env)
     env = ss.frame_stack_v1(env, stack_size=original["stack_size"])

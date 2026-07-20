@@ -160,10 +160,14 @@ class DogfightMetricsCallback(BaseCallback):
                     # the learner's win and not its crash -- its own bucket so the
                     # learner's true crash rate stays honest.
                     outcome = "opponent_crash"
+                elif np.sum(rw["defeat_penalty"]) < 0:
+                    # symmetric_wez league only: the frozen opponent held WEZ on
+                    # the learner long enough to score a kill -- the learner lost.
+                    outcome = "defeated"
                 else:
                     outcome = "truncation"
                 self.logger.record_mean("winrate/overall", float(victory))
-                for oc in ("crash", "out_of_bounds", "truncation", "opponent_crash"):
+                for oc in ("crash", "out_of_bounds", "truncation", "opponent_crash", "defeated"):
                     self.logger.record_mean(f"outcome/{oc}", float(outcome == oc))
                 behavior = self.env_data[i].get("behavior")
                 if behavior:

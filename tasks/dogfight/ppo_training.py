@@ -63,6 +63,7 @@ def train(experiment_name="current", num_cpus=6):
         opponent_behavior=cfg.opponent_behavior,
         league_pool_dir=league_pool_dir,
         stack_size=cfg.stack_size,
+        symmetric_wez=cfg.symmetric_wez,
     )
 
     env = ss.black_death_v3(env)
@@ -127,6 +128,20 @@ def train(experiment_name="current", num_cpus=6):
             device=cfg.device,
             tensorboard_log=tb_log,
         )
+        if cfg.reset_log_std is not None:
+            # One-shot exploration kick: overwrite the loaded (collapsed) std in
+            # place so the optimizer keeps referencing the same Parameter. The
+            # stale Adam moment for log_std is a minor second-order effect.
+            import math
+            import torch
+
+            new_log_std = math.log(cfg.reset_log_std)
+            with torch.no_grad():
+                model.policy.log_std.data.fill_(new_log_std)
+            print(
+                f"[warm-start] reset policy log_std to log({cfg.reset_log_std}) "
+                f"= {new_log_std:.4f} (std={cfg.reset_log_std})"
+            )
     else:
         model = TimedPPO(
             "MlpPolicy",

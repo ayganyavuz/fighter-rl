@@ -55,6 +55,16 @@ class DogfightExperimentConfig:
     # differs). See SelfPlayDogfightEnv league mode.
     league: bool = False
     league_snapshot_freq: int = 10_000_000
+    # Symmetric WEZ (league only): let the frozen opponent also score a WEZ kill
+    # on the learner (15-step hold) -> episode ends and the learner takes
+    # defeat_penalty, making the self-play signal two-sided.
+    symmetric_wez: bool = False
+    # One-shot exploration kick for a warm start: after loading the checkpoint,
+    # re-inflate the policy's log_std to log(reset_log_std) so a collapsed,
+    # near-deterministic policy regains exploration (ent_coef stays as configured;
+    # this is a single kick, not a sustained bonus). None = leave the loaded std
+    # untouched. Requires init_from_checkpoint.
+    reset_log_std: float | None = None
     notes: str = ""
 
     def __post_init__(self):
@@ -82,6 +92,16 @@ class DogfightExperimentConfig:
                     "league requires init_from_checkpoint: it seeds the opponent pool "
                     "so an opponent exists from step 0"
                 )
+        if self.symmetric_wez and not self.league:
+            raise ValueError("symmetric_wez requires league mode")
+        if self.reset_log_std is not None:
+            if not self.init_from_checkpoint:
+                raise ValueError(
+                    "reset_log_std requires init_from_checkpoint (it re-inflates a "
+                    "loaded policy's std; a cold start already initialises std=1.0)"
+                )
+            if self.reset_log_std <= 0:
+                raise ValueError("reset_log_std must be > 0 (it is a standard deviation)")
 
 
 def load_experiment_config(name_or_path: str) -> DogfightExperimentConfig:

@@ -1033,8 +1033,8 @@ not just non-zero win rate.)
 ## Exp 9 — dynamic frozen-opponent league self-play (warm-start from Exp 8)
 
 - Run: `20260718_094652` (initial launch `20260718_093139` was stopped — see perf note)
-- Status: **RUNNING @ ~0.3M / 100M** (~3243 fps, ETA ~8.6 h)
-- Date: 2026-07-18 (design + launch)
+- Status: **CLOSED @ ~109.5M** (budget extended past 100M on a resume; stopped 2026-07-20 and retired in favour of Exp 10, which fixes the two structural gaps below — see Results/Verdict)
+- Date: 2026-07-18 (design + launch) → 2026-07-20 (stopped)
 
 **Perf note:** the first launch crawled at ~546 fps (~8x slower than Exp 8). Cause was
 league-specific, not the science: opponent CPU inference made each of the ~10 vec-env
@@ -1168,3 +1168,43 @@ causes were diagnosed:
 Both fixes are orthogonal and both are wanted in Exp 10 (two-sided defeat signal +
 re-opened exploration), on top of the altitude-gated dive-reward option if Gate ① still
 fails after they land. Exp 10 gets its own entry with a Hypothesis before launch.
+
+**Results @109.5M — CLOSED as a diagnostic, not formally gated.** The run was resumed
+past its 100M budget to ~109.5M, then stopped and retired in favour of Exp 10; no
+deterministic `eval_selfplay.py` gate measurement (①/②/③) was ever run, so the gate
+table above is **unresolved by design** — Exp 9 is closed on its training-time trends
+and the two structural diagnoses, not on the frozen gates. Final training-time metrics
+(mean of the last ~8M vs the first ~8M; opponent sampled non-deterministically from the
+pool, so these are stochastic trends, not the deterministic mirror-match the gates
+specify):
+
+| Metric | early (~0-8M) | final (~101-109M) | trajectory |
+|---|---|---|---|
+| `winrate/overall` | ~12% | **~47%** | oscillated 13% → 45% (60M) → **20% (85M)** → 46%, never broke out of a noisy ~20-46% band |
+| `outcome/crash` (learner) | ~35% | **~8%** | steady fall (last point 3.5%); the 86.5% mirror-crash reflex dropped hard **without a dedicated dive fix** |
+| `outcome/opponent_crash` | ~49% | ~31% | declined (first-20M 46% → last-20M 38%) |
+| `outcome/truncation` | ~4% | ~14% | rose then noisy (defensive loitering) |
+| `train/std` | 0.078 | **0.046** | monotone collapse, continuing from 0.059 @48M |
+| `rewards/defeat_penalty` | 0 | **0** | **exactly 0 the entire run** — learner structurally un-defeatable |
+| `rollout/ep_rew_mean` | ~170 | ~321 | climbing (victory-reward accretion) |
+
+**Verdict.**
+- **Hypothesis (a) — partially supported (the run's strongest positive).** With *no*
+  dedicated dive fix, the league drove training-time learner crash from ~35% to ~8%
+  (last point 3.5%) and pool opponents flew cleaner over time (opponent_crash first-20M
+  46% → last-20M 38%, the direction Gate ③ asks for). So training *inside* self-play did
+  attack the 86.5% mirror-dive reflex on its own. This is stochastic training crash
+  against a non-deterministic pool, **not** the deterministic final-vs-final mirror Gate
+  ① specifies, so it is directional evidence, not a formal pass.
+- **Hypothesis (b) — stability held, but progress stalled.** No Exp 1/3-style
+  peak-then-collapse (the frozen pool removed the moving-target non-stationarity), but
+  win rate never climbed past a noisy ~20-46% band and sagged to ~20% around 80-90M. The
+  stall is fully explained by the two gaps diagnosed at 48M and **confirmed to persist to
+  109M**: `defeat_penalty` stayed exactly 0 all run (one-sided arms race — the learner is
+  pushed to *win*, never to *not lose*), and `train/std` decayed monotonically to 0.046
+  (exploration exhausted under `ent_coef=0`).
+- **Consequence.** Both gaps are structural, not step-starved — more steps would not
+  close them. Exp 10 fixes both directly (symmetric WEZ → two-sided defeat signal;
+  std-reset to 0.4 → re-opened exploration) and warm-starts from **Exp 8's** final with a
+  fresh pool (not from Exp 9), so Exp 10 is a clean A/B on the two fixes and Exp 9 is
+  retired here rather than resumed further.

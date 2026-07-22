@@ -1,0 +1,43 @@
+name: sac_v1
+
+reward_weights:
+  survival_reward: 1.0
+  g_limit_penalty: 1.0
+  action_penalty: 3.0
+  offensive_reward: 1.0
+  delta_energy_reward: 0.1
+  distance_reward: 1.0
+  wez_reward: 1.0
+  crash_penalty: 1.0
+  out_of_bounds_penalty: 1.0
+  victory_reward: 1.0
+  defeat_penalty: 1.0
+
+# 60.000 ft'ten itibaren burnunu düşmana çevirdiğinde geometri ödülü (breadcrumbs) almaya başlasın
+offensive_gate_outer_ft: 60000.0
+offensive_gate_span_ft: 50000.0
+
+activation_fn: relu
+net_arch:
+  pi: [256, 128, 64]
+  qf: [256, 256, 128]
+
+lr: 0.0003
+n_steps: 1024
+n_epochs: 5
+ent_coef: auto # Ajanın başlarda keşfedip (exploration) sonradan titremeyi (jitter) otomatik kesmesi için auto yapıldı
+batch_size: 4096
+gamma: 0.99
+
+total_timesteps: 50000000
+
+dummy_opponent: true
+stack_size: 4
+num_vec_envs: 120
+clip_reward: 100.0 # sac_training.py'de normalization kapalı olduğu için etkilemez, referans
+
+notes: >
+  SAC algoritmasına özel olarak ayarlanmış ilk düzgün konfigürasyon.
+  exp7_3p'deki aşırı cezalandırıcı (action_penalty: 3.0) ayarlar yerine,
+  ajanın dönmesine izin veren ve 60.000 ft'ten menzil/geometri takibi yaptıran
+  kareli (quadratic) formüle uygun agresif ödül yapısı.

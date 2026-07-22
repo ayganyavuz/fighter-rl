@@ -25,7 +25,19 @@ from pathlib import Path
 
 import numpy as np
 import supersuit as ss
-from stable_baselines3 import PPO
+from stable_baselines3 import PPO, SAC
+import torch
+import zipfile
+import io
+
+# PyTorch + SB3 bug fix for Windows (miniz error on ZipExtFile)
+_original_torch_load = torch.load
+def _patched_torch_load(f, *args, **kwargs):
+    if isinstance(f, zipfile.ZipExtFile):
+        f = io.BytesIO(f.read())
+    return _original_torch_load(f, *args, **kwargs)
+torch.load = _patched_torch_load
+
 
 from tasks.dogfight.dogfight import SelfPlayDogfightEnv
 from tasks.run_metadata import read_run_metadata
@@ -86,7 +98,10 @@ def evaluate(checkpoint_prefix=None, episodes=500, num_envs=32, num_cpus=8, max_
     env = ss.pettingzoo_env_to_vec_env_v1(env)
     env = ss.concat_vec_envs_v1(env, num_vec_envs=num_envs, num_cpus=num_cpus, base_class="stable_baselines3")
 
-    model = PPO.load(checkpoint_prefix, env=env)
+    if "sac" in Path(checkpoint_prefix).name.lower():
+        model = SAC.load(checkpoint_prefix, env=env, custom_objects={'buffer_size': 1})
+    else:
+        model = PPO.load(checkpoint_prefix, env=env)
 
     outcomes = {"victory": 0, "crash": 0, "out_of_bounds": 0, "truncation": 0}
     obs = env.reset()

@@ -1,0 +1,51 @@
+{
+  "name": "sac_v1",
+  "reward_weights": {
+    "survival_reward": 0.3,
+    "g_limit_penalty": 1.0,
+    "action_penalty": 0.75,
+    "offensive_reward": 0.25,
+    "delta_energy_reward": 0.1,
+    "distance_reward": 1.0,
+    "wez_reward": 5.0,
+    "crash_penalty": 1.0,
+    "out_of_bounds_penalty": 1.0,
+    "victory_reward": 500.0,
+    "defeat_penalty": 1.0
+  },
+  "offensive_gate_outer_ft": 60000.0,
+  "offensive_gate_span_ft": 50000.0,
+  "activation_fn": "relu",
+  "net_arch": {
+    "pi": [
+      256,
+      128,
+      64
+    ],
+    "qf": [
+      256,
+      256,
+      128
+    ]
+  },
+  "lr": 0.0003,
+  "n_steps": 1024,
+  "n_epochs": 5,
+  "ent_coef": "auto",
+  "batch_size": 4096,
+  "gamma": 0.99,
+  "total_timesteps": 50000000,
+  "dummy_opponent": true,
+  "stack_size": 4,
+  "num_vec_envs": 120,
+  "clip_reward": 100.0,
+  "notes": "SAC algoritmas\u00c4\u00b1na \u00c3\u00b6zel olarak ayarlanm\u00c4\u00b1\u00c5\u0178 ilk d\u00c3\u00bczg\u00c3\u00bcn konfig\u00c3\u00bcrasyon. exp7_3p'deki a\u00c5\u0178\u00c4\u00b1r\u00c4\u00b1 cezaland\u00c4\u00b1r\u00c4\u00b1c\u00c4\u00b1 (action_penalty: 3.0) ayarlar yerine, ajan\u00c4\u00b1n d\u00c3\u00b6nmesine izin veren ve 60.000 ft'ten menzil/geometri takibi yapt\u00c4\u00b1ran kareli (quadratic) form\u00c3\u00bcle uygun agresif \u00c3\u00b6d\u00c3\u00bcl yap\u00c4\u00b1s\u00c4\u00b1.\n",
+  "experiment_name": "sac_v1",
+  "num_cpus": 6,
+  "run_id": "20260713_230346",
+  "git": {
+    "commit": "6d03f77cd458cdff1db58783c9d13762141982a5",
+    "dirty": true,
+    "diff": "diff --git a/tasks/dogfight/dogfight.py b/tasks/dogfight/dogfight.py\nindex 13cc991..ac4853c 100644\n--- a/tasks/dogfight/dogfight.py\n+++ b/tasks/dogfight/dogfight.py\n@@ -449,10 +449,10 @@ class SelfPlayDogfightEnv(BaseEnv):\n             self.reward_components[agent_id][\"action_penalty\"] = action_p\n             self._prev_action[agent_id] = np.array(agent_actions, dtype=np.float32)\n \n-            # Positioning & Geometry \u00e2\u20ac\u201d gated by range: nose-on pays only inside ~8 nm and\n-            # keeps climbing all the way to WEZ range (full weight at ~6000 ft), so there is\n-            # a gradient for the final approach and parking just outside guns is not optimal.\n-            offensive_score = (1.0 - norm_ata) + (1.0 - norm_aa)\n+            # Karesel (Quadratic) Geometri Skoru: D\u00c3\u00bc\u00c5\u0178mana kusursuz bakmay\u00c4\u00b1 te\u00c5\u0178vik eder, \n+            # ama a\u00c3\u00a7\u00c4\u00b1y\u00c4\u00b1 bozunca eksi puan (ceza) vermez! \n+            geom_score = 0.7 * (1.0 - norm_ata) ** 2 + 0.3 * (1.0 - norm_aa) ** 2\n+            \n             closeness = np.clip(\n                 (self.offensive_gate_outer_ft - current_dist)\n                 / self.offensive_gate_span_ft,\n@@ -460,7 +460,7 @@ class SelfPlayDogfightEnv(BaseEnv):\n                 1.0,\n             )\n             off_reward = (\n-                (offensive_score - 1.0)\n+                geom_score\n                 * closeness\n                 * self.reward_weights[\"offensive_reward\"]\n             )\n@@ -474,11 +474,10 @@ class SelfPlayDogfightEnv(BaseEnv):\n                 step_reward += en_reward\n             self.reward_components[agent_id][\"delta_energy_reward\"] = en_reward\n \n-            # Closing reward \u00e2\u20ac\u201d strong, bounded pull toward the merge.\n-            dist_reward = (\n-                np.clip(distance_delta / 80.0, -0.5, 0.5)\n-                * self.reward_weights[\"distance_reward\"]\n-            )\n+            # Kareli distance reward: Yakla\u00c5\u0178t\u00c4\u00b1k\u00c3\u00a7a \u00c3\u00b6d\u00c3\u00bcl eksponansiyel artar.\n+            # 30.000 ft'de 0.25 al\u00c4\u00b1rken, 3.000 ft'de 0.90 al\u00c4\u00b1r. Ajan uzakta park etmeyi b\u00c4\u00b1rak\u00c4\u00b1r!\n+            dist_norm = max(0.0, (60000.0 - current_dist) / 60000.0)\n+            dist_reward = (dist_norm ** 2) * self.reward_weights[\"distance_reward\"]\n             step_reward += dist_reward\n             self.reward_components[agent_id][\"distance_reward\"] = dist_reward\n \n@@ -486,9 +485,11 @@ class SelfPlayDogfightEnv(BaseEnv):\n \n             wez_reward = 0.0\n             if in_wez:\n-                wez_reward = 2.0 * self.reward_weights[\"wez_reward\"]\n-                step_reward += wez_reward\n                 self.tracking_time[agent_id] += 1\n+                # WEZ i\u00c3\u00a7inde kald\u00c4\u00b1k\u00c3\u00a7a (tracking_time artt\u00c4\u00b1k\u00c3\u00a7a) \u00c3\u00b6d\u00c3\u00bcl katlanarak b\u00c3\u00bcy\u00c3\u00bcr!\n+                # SAC i\u00c3\u00a7in yo\u00c4\u0178un (dense) bir Victory sinyali olu\u00c5\u0178turur.\n+                wez_reward = (2.0 * self.reward_weights[\"wez_reward\"]) * self.tracking_time[agent_id]\n+                step_reward += wez_reward\n             else:\n                 self.tracking_time[agent_id] = max(0, self.tracking_time[agent_id] - 1)\n             self.reward_components[agent_id][\"wez_reward\"] = wez_reward\n@@ -507,7 +508,7 @@ class SelfPlayDogfightEnv(BaseEnv):\n                 step_reward += out_of_bounds_p\n                 terminations[agent_id] = True\n \n-            elif self.tracking_time[agent_id] > 15:\n+            elif self.tracking_time[agent_id] > 8:\n                 vic_reward = 100.0 * self.reward_weights[\"victory_reward\"]\n                 step_reward += vic_reward\n                 terminations[agent_id] = True\ndiff --git a/tasks/dogfight/sac_training.py b/tasks/dogfight/sac_training.py\nindex 897e91e..3ba69a3 100644\n--- a/tasks/dogfight/sac_training.py\n+++ b/tasks/dogfight/sac_training.py\n@@ -1,50 +1,65 @@\n+import argparse\n import os\n from datetime import datetime\n import supersuit as ss\n-from stable_baselines3.common.callbacks import CheckpointCallback\n from stable_baselines3.common.vec_env import VecMonitor, VecNormalize\n from tasks.dogfight.dogfight import SelfPlayDogfightEnv\n-from tasks.callbacks import DogfightMetricsCallback, TimedSAC\n+from tasks.dogfight.experiment_config import config_to_dict, load_experiment_config\n+from tasks.callbacks import DogfightMetricsCallback, FullStateCheckpointCallback, TimedSAC\n import torch\n import numpy as np\n import wandb\n from wandb.integration.sb3 import WandbCallback\n+from tasks.run_metadata import write_run_metadata\n \n-custom_policy_kwargs = dict(\n-    activation_fn=torch.nn.ReLU, net_arch=dict(pi=[256, 128], qf=[256, 256])\n-)\n+def train(experiment_name=\"current\", num_cpus=6):\n+    cfg = load_experiment_config(experiment_name)\n \n-\n-def train():\n     run_id = datetime.now().strftime(\"%Y%m%d_%H%M%S\")\n     tb_log = f\"./tasks/dogfight/tensorboard/{run_id}/\"\n \n-    env = SelfPlayDogfightEnv(render_mode=\"none\", dummy_opponent=True)\n+    env = SelfPlayDogfightEnv(\n+        render_mode=\"none\",\n+        reward_weights=cfg.reward_weights,\n+        dummy_opponent=cfg.dummy_opponent,\n+        offensive_gate_outer_ft=cfg.offensive_gate_outer_ft,\n+        offensive_gate_span_ft=cfg.offensive_gate_span_ft,\n+    )\n \n     env = ss.black_death_v3(env)\n-    env = ss.frame_stack_v1(env, stack_size=4)\n+    env = ss.frame_stack_v1(env, stack_size=cfg.stack_size)\n     env = ss.pettingzoo_env_to_vec_env_v1(env)\n \n     env = ss.concat_vec_envs_v1(\n-        env, num_vec_envs=72, num_cpus=6, base_class=\"stable_baselines3\"\n+        env, num_vec_envs=cfg.num_vec_envs, num_cpus=num_cpus, base_class=\"stable_baselines3\"\n     )\n     env = VecMonitor(env)\n     env = VecNormalize(env, norm_obs=False, norm_reward=False)\n \n+    checkpoint_dir = f\"./tasks/dogfight/models_checkpoints/{run_id}\"\n+    os.makedirs(checkpoint_dir, exist_ok=True)\n+\n+    write_run_metadata(\n+        checkpoint_dir,\n+        config_to_dict(cfg),\n+        extra={\"experiment_name\": experiment_name, \"num_cpus\": num_cpus, \"run_id\": run_id},\n+    )\n+\n     run = wandb.init(\n         project=\"f16-dogfight-selfplay\",\n+        config=config_to_dict(cfg),\n         sync_tensorboard=True,\n         monitor_gym=True,\n     )\n \n-    global_save_freq = 500_000\n+    global_save_freq = 5_000_000\n     real_save_freq = max(1, global_save_freq // env.num_envs)\n \n-    checkpoint_dir = f\"./tasks/dogfight/models_checkpoints/{run_id}\"\n-    os.makedirs(checkpoint_dir, exist_ok=True)\n-\n-    checkpoint_callback = CheckpointCallback(\n-        save_freq=real_save_freq, save_path=checkpoint_dir, name_prefix=\"sac_dogfight\"\n+    checkpoint_callback = FullStateCheckpointCallback(\n+        save_freq=real_save_freq, \n+        save_path=checkpoint_dir, \n+        name_prefix=\"sac_dogfight\",\n+        save_vecnormalize=True,\n     )\n \n     metrics_callback = DogfightMetricsCallback()\n@@ -52,25 +67,33 @@ def train():\n     model = TimedSAC(\n         \"MlpPolicy\",\n         env,\n-        policy_kwargs=custom_policy_kwargs,\n+        policy_kwargs=dict(activation_fn=cfg.activation_fn, net_arch=cfg.net_arch),\n         verbose=1,\n-        learning_rate=3e-4,\n+        learning_rate=cfg.lr,\n         buffer_size=1_000_000,\n         learning_starts=50_000,\n-        batch_size=1024,\n-        ent_coef=\"auto_0.1\",    # Entropiyi s\u00c4\u00b1f\u00c4\u00b1ra \u00c3\u00a7\u00c3\u00b6kmeden 0.1 civar\u00c4\u00b1nda tutmaya zorlar\n-        gamma=0.99,\n+        batch_size=cfg.batch_size,\n+        ent_coef=cfg.ent_coef,\n+        gamma=cfg.gamma,\n         tensorboard_log=tb_log,\n     )\n \n     model.learn(\n-        total_timesteps=250_000_000,\n+        total_timesteps=cfg.total_timesteps,\n         callback=[checkpoint_callback, WandbCallback(), metrics_callback],\n     )\n \n     model.save(\"tasks/dogfight/sac_dogfight_final\")\n     run.finish()\n \n-\n if __name__ == \"__main__\":\n-    train()\n+    parser = argparse.ArgumentParser()\n+    parser.add_argument(\n+        \"experiment\",\n+        nargs=\"?\",\n+        default=\"current\",\n+        help=\"Experiment name (tasks/dogfight/configs/<name>.yaml) or a path to a config YAML file.\",\n+    )\n+    parser.add_argument(\"--num-cpus\", type=int, default=6)\n+    args = parser.parse_args()\n+    train(experiment_name=args.experiment, num_cpus=args.num_cpus)\n"
+  }
+}

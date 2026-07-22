@@ -449,10 +449,10 @@ class SelfPlayDogfightEnv(BaseEnv):
             self.reward_components[agent_id]["action_penalty"] = action_p
             self._prev_action[agent_id] = np.array(agent_actions, dtype=np.float32)
 
-            # Positioning & Geometry — gated by range: nose-on pays only inside ~8 nm and
-            # keeps climbing all the way to WEZ range (full weight at ~6000 ft), so there is
-            # a gradient for the final approach and parking just outside guns is not optimal.
-            offensive_score = (1.0 - norm_ata) + (1.0 - norm_aa)
+            # Karesel (Quadratic) Geometri Skoru: Düşmana kusursuz bakmayı teşvik eder, 
+            # ama açıyı bozunca eksi puan (ceza) vermez! 
+            geom_score = 0.7 * (1.0 - norm_ata) ** 2 + 0.3 * (1.0 - norm_aa) ** 2
+            
             closeness = np.clip(
                 (self.offensive_gate_outer_ft - current_dist)
                 / self.offensive_gate_span_ft,
@@ -460,7 +460,7 @@ class SelfPlayDogfightEnv(BaseEnv):
                 1.0,
             )
             off_reward = (
-                (offensive_score - 1.0)
+                geom_score
                 * closeness
                 * self.reward_weights["offensive_reward"]
             )
@@ -474,11 +474,10 @@ class SelfPlayDogfightEnv(BaseEnv):
                 step_reward += en_reward
             self.reward_components[agent_id]["delta_energy_reward"] = en_reward
 
-            # Closing reward — strong, bounded pull toward the merge.
-            dist_reward = (
-                np.clip(distance_delta / 80.0, -0.5, 0.5)
-                * self.reward_weights["distance_reward"]
-            )
+            # Kareli distance reward: Yaklaştıkça ödül eksponansiyel artar.
+            # 30.000 ft'de 0.25 alırken, 3.000 ft'de 0.90 alır. Ajan uzakta park etmeyi bırakır!
+            dist_norm = max(0.0, (60000.0 - current_dist) / 60000.0)
+            dist_reward = (dist_norm ** 2) * self.reward_weights["distance_reward"]
             step_reward += dist_reward
             self.reward_components[agent_id]["distance_reward"] = dist_reward
 
@@ -486,9 +485,11 @@ class SelfPlayDogfightEnv(BaseEnv):
 
             wez_reward = 0.0
             if in_wez:
-                wez_reward = 2.0 * self.reward_weights["wez_reward"]
-                step_reward += wez_reward
                 self.tracking_time[agent_id] += 1
+                # WEZ içinde kaldıkça (tracking_time arttıkça) ödül katlanarak büyür!
+                # SAC için yoğun (dense) bir Victory sinyali oluşturur.
+                wez_reward = (2.0 * self.reward_weights["wez_reward"]) * self.tracking_time[agent_id]
+                step_reward += wez_reward
             else:
                 self.tracking_time[agent_id] = max(0, self.tracking_time[agent_id] - 1)
             self.reward_components[agent_id]["wez_reward"] = wez_reward
@@ -507,7 +508,7 @@ class SelfPlayDogfightEnv(BaseEnv):
                 step_reward += out_of_bounds_p
                 terminations[agent_id] = True
 
-            elif self.tracking_time[agent_id] > 15:
+            elif self.tracking_time[agent_id] > 8:
                 vic_reward = 100.0 * self.reward_weights["victory_reward"]
                 step_reward += vic_reward
                 terminations[agent_id] = True

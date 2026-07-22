@@ -1,3 +1,4 @@
+import os
 import random
 import time
 import numpy as np
@@ -106,10 +107,16 @@ class DogfightMetricsCallback(BaseCallback):
                         "out_of_bounds_penalty": [],
                         "victory_reward": [],
                         "defeat_penalty": [],
+                        "opponent_crash": [],
                     }
                 }
 
         for i, (info, done) in enumerate(zip(self.locals['infos'], self.locals['dones'])):
+            # At a done step the vec env has already auto-reset, so `info` belongs to
+            # the NEXT episode. Opponent attribution must therefore come from the
+            # behavior remembered from the finished episode's earlier steps.
+            if not done:
+                self.env_data[i]["behavior"] = info.get("opponent_behavior")
             self.env_data[i]["dists"].append(np.nan_to_num(info.get('dist_ft', 0)))
             self.env_data[i]["energies"].append(np.nan_to_num(info.get('energy', 0)))
             self.env_data[i]["tracking"].append(np.nan_to_num(info.get('tracking_time', 0)))
@@ -133,6 +140,43 @@ class DogfightMetricsCallback(BaseCallback):
                 for key, values in self.env_data[i]["rewards"].items():
                     if values:
                         self.logger.record_mean(f"rewards/{key}", np.sum(values))
+
+                # Episode outcome, classified from the summed reward components the
+                # same way eval_winrate.py does. These are STOCHASTIC training-policy
+                # rates averaged over the logging interval -- they trend with, but
+                # read lower than, the deterministic eval_winrate numbers that decide
+                # experiment gates. Per-opponent splits only exist in dummy mode
+                # (info["opponent_behavior"]).
+                rw = self.env_data[i]["rewards"]
+                victory = np.sum(rw["victory_reward"]) > 0
+                if victory:
+                    outcome = "victory"
+                elif np.sum(rw["crash_penalty"]) < 0:
+                    outcome = "crash"
+                elif np.sum(rw["out_of_bounds_penalty"]) < 0:
+                    outcome = "out_of_bounds"
+                elif np.sum(rw["opponent_crash"]) > 0:
+                    # League only: the frozen opponent flew into the ground. Not
+                    # the learner's win and not its crash -- its own bucket so the
+                    # learner's true crash rate stays honest.
+                    outcome = "opponent_crash"
+                elif np.sum(rw["defeat_penalty"]) < 0:
+                    # symmetric_wez league only: the frozen opponent held WEZ on
+                    # the learner long enough to score a kill -- the learner lost.
+                    outcome = "defeated"
+                else:
+                    outcome = "truncation"
+                self.logger.record_mean("winrate/overall", float(victory))
+                for oc in ("crash", "out_of_bounds", "truncation", "opponent_crash", "defeated"):
+                    self.logger.record_mean(f"outcome/{oc}", float(outcome == oc))
+                behavior = self.env_data[i].get("behavior")
+                if behavior:
+                    self.logger.record_mean(f"winrate/{behavior}", float(victory))
+                    for oc in ("crash", "out_of_bounds", "truncation"):
+                        self.logger.record_mean(
+                            f"outcome/{behavior}_{oc}", float(outcome == oc)
+                        )
+
                 self.env_data[i] = {
                     "dists": [],
                     "energies": [],
@@ -143,4 +187,33 @@ class DogfightMetricsCallback(BaseCallback):
                     "rewards": {k: [] for k in self.env_data[i]["rewards"]},
                 }
 
+        return True
+
+
+class LeagueSnapshotCallback(BaseCallback):
+    """Dynamic-league self-play: periodically freeze the current learner into the
+    opponent pool dir. The env workers glob that dir on each episode reset, so a
+    new snapshot becomes a sampleable opponent shortly after it lands -- this is
+    what grows the league into an arms race against ever-stronger past selves.
+
+    save_freq is in _on_step calls (one per vectorized env step), matching
+    FullStateCheckpointCallback's convention, so callers pass
+    league_snapshot_freq // num_envs."""
+
+    def __init__(self, save_freq, pool_dir, verbose=0):
+        super().__init__(verbose)
+        self.save_freq = save_freq
+        self.pool_dir = pool_dir
+
+    def _on_step(self) -> bool:
+        if self.n_calls % self.save_freq == 0:
+            path = os.path.join(self.pool_dir, f"snap_{self.num_timesteps:012d}.zip")
+            # Write to a temp path then atomically rename, so an env worker that
+            # globs the pool mid-write never tries to load a half-written zip
+            # (glob("snap_*.zip") does not match the .tmp).
+            tmp = path + ".tmp"
+            self.model.save(tmp)
+            os.replace(tmp, path)
+            if self.verbose:
+                print(f"[league] snapshotted learner into pool -> {path}")
         return True

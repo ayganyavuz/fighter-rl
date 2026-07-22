@@ -2,6 +2,41 @@ import numpy as np
 from gymnasium import spaces
 from lib.base_env import BaseEnv
 
+# League self-play opponent policies are cached at module (process) scope, not per
+# env instance: concat_vec_envs runs many env instances inside each worker process,
+# so a per-instance cache would load a separate copy of every sampled snapshot per
+# instance (256 copies of the seed at startup -> a multi-GB spike that swapped).
+# Sharing across a worker's instances bounds it to _OPP_CACHE_CAP policies per
+# process. Safe to share: instances step sequentially within a process and
+# inference is stateless.
+_OPP_POLICY_CACHE = {}
+_OPP_CACHE_CAP = 3
+_OPP_THREADS_PINNED = False
+
+
+def _load_opponent_policy(path):
+    """Load (and process-cache) a frozen opponent policy net for league self-play.
+    Pins torch to one thread on first use: each worker process runs opponent CPU
+    inference, and torch's default intra-op parallelism (6 threads here) across all
+    ~10 workers oversubscribes the 12 cores (run queue 60+, ~8x slowdown). A
+    single-sample MLP forward pass gains nothing from multiple threads."""
+    global _OPP_THREADS_PINNED
+    if not _OPP_THREADS_PINNED:
+        import torch
+
+        torch.set_num_threads(1)
+        _OPP_THREADS_PINNED = True
+    if path not in _OPP_POLICY_CACHE:
+        from stable_baselines3 import PPO
+
+        if len(_OPP_POLICY_CACHE) >= _OPP_CACHE_CAP:
+            # Drop the oldest cached policy (insertion-ordered dict).
+            _OPP_POLICY_CACHE.pop(next(iter(_OPP_POLICY_CACHE)))
+        # Policy net only; the full PPO (optimizer, buffers) isn't needed for
+        # inference and would multiply memory across workers.
+        _OPP_POLICY_CACHE[path] = PPO.load(path, device="cpu").policy
+    return _OPP_POLICY_CACHE[path]
+
 
 class SelfPlayDogfightEnv(BaseEnv):
     metadata = {"render_modes": ["debug", "human", "none"], "name": "dogfight_v0"}
@@ -23,6 +58,18 @@ class SelfPlayDogfightEnv(BaseEnv):
         "defeat_penalty": 1.0,
     }
 
+    # Every scripted-opponent behavior _drive_scripted_opponent implements.
+    # "mixed" (accepted by __init__/configs) is not itself a behavior: it samples
+    # uniformly from this tuple at each episode reset.
+    SCRIPTED_BEHAVIORS = (
+        "straight",
+        "weaving",
+        "defensive",
+        "aggressive",
+        "jinking",
+        "break_extend",
+    )
+
     def __init__(
         self,
         render_mode="none",
@@ -31,6 +78,9 @@ class SelfPlayDogfightEnv(BaseEnv):
         offensive_gate_outer_ft=50000.0,
         offensive_gate_span_ft=44000.0,
         opponent_behavior="straight",
+        league_pool_dir="",
+        stack_size=4,
+        symmetric_wez=False,
     ):
         super().__init__(number_of_agents=2, render_mode=render_mode, aircraft="f16")
 
@@ -38,17 +88,50 @@ class SelfPlayDogfightEnv(BaseEnv):
         self.dummy_opponent = dummy_opponent
         self.offensive_gate_outer_ft = offensive_gate_outer_ft
         self.offensive_gate_span_ft = offensive_gate_span_ft
-        # "straight" (training default), "weaving" (slow S-turn), or "defensive"
-        # (reactive break when threatened) -- see _drive_scripted_opponent. The
-        # latter two are eval-only generalization probes, not training configs.
+        # Dynamic-league self-play: when league_pool_dir is set, agent_2 is a
+        # simulated body (like dummy_opponent) but driven each step by a frozen
+        # policy sampled from the pool dir, instead of the scripted autopilot.
+        # stack_size must match the SuperSuit frame_stack applied to the learner
+        # so the frozen opponent is fed the observation shape it was trained on.
+        self.league_pool_dir = league_pool_dir
+        self.league = bool(league_pool_dir)
+        self.stack_size = stack_size
+        # Symmetric WEZ (league only): let the frozen opponent also score a kill.
+        # When it holds WEZ on the learner for >15 steps the episode ends as a
+        # defeat and the learner takes defeat_penalty -- making the self-play
+        # arms-race two-sided (the learner is pushed to not-lose, not just to win).
+        self.symmetric_wez = bool(symmetric_wez)
+        # Opponent policies are cached at module scope (shared across this worker's
+        # env instances) -- see _load_opponent_policy. Per-episode handle + obs
+        # stack live on the instance.
+        self._opp_policy = None
+        self._opp_stack = None
+        self._opponent_crashed = False
+        # Consecutive-WEZ counter for the frozen opponent (symmetric_wez); the
+        # learner's own counter lives in self.tracking_time. agent_2 is outside
+        # possible_agents, so it needs a standalone counter.
+        self._opp_tracking_time = 0
+        # One of SCRIPTED_BEHAVIORS, or "mixed" to sample uniformly from all of
+        # them at each episode reset (Exp 8+ training regime) -- see
+        # _drive_scripted_opponent for what each behavior does.
+        if opponent_behavior != "mixed" and opponent_behavior not in self.SCRIPTED_BEHAVIORS:
+            raise ValueError(
+                f"opponent_behavior must be 'mixed' or one of {self.SCRIPTED_BEHAVIORS}, "
+                f"got '{opponent_behavior}'"
+            )
         self.opponent_behavior = opponent_behavior
+        # The behavior actually flown this episode (== opponent_behavior unless
+        # "mixed", which resolves per episode in _task_reset).
+        self._active_opponent_behavior = (
+            opponent_behavior if opponent_behavior != "mixed" else "straight"
+        )
 
         # In dummy mode agent_2 stays a simulated body (kept in sim_agents) but is no
         # longer an RL agent: it is dropped from possible_agents so SB3 never sees its
         # transitions (no behavioral cloning of the scripted opponent). Its controls are
         # set once in _task_reset and held by JSBSim. All per-agent state below is built
         # over the narrowed possible_agents.
-        if dummy_opponent:
+        if dummy_opponent or self.league:
             self.possible_agents = ["agent_1"]
             self.agents = ["agent_1"]
             self.action_spaces = {"agent_1": self.action_spaces["agent_1"]}
@@ -85,6 +168,11 @@ class SelfPlayDogfightEnv(BaseEnv):
                 "out_of_bounds_penalty": 0.0,
                 "victory_reward": 0.0,
                 "defeat_penalty": 0.0,
+                # Telemetry-only marker (not a weighted reward, not added to the
+                # returned reward): set to 1.0 on the step the league opponent
+                # flies into the ground, so the metrics callback can classify the
+                # episode as opponent_crash rather than a plain truncation.
+                "opponent_crash": 0.0,
             }
             for agent in self.possible_agents
         }
@@ -116,15 +204,96 @@ class SelfPlayDogfightEnv(BaseEnv):
         # autopilot in _drive_scripted_opponent keeps it level there each step.
         if self.dummy_opponent:
             self._dummy_alt_target = self.fdms["agent_2"]["position/h-sl-ft"]
+            if self.opponent_behavior == "mixed":
+                self._active_opponent_behavior = np.random.choice(self.SCRIPTED_BEHAVIORS)
+            else:
+                self._active_opponent_behavior = self.opponent_behavior
+            # Per-episode state for the stateful behaviors. jinking: piecewise-
+            # constant random bank target, resampled every few seconds (_jink_next_t
+            # = 0 forces a sample on the first driven step). break_extend: 3-mode
+            # state machine (cruise -> break -> extend), see _drive_scripted_opponent.
+            self._jink_target = 0.0
+            self._jink_next_t = 0.0
+            self._be_mode = "cruise"
+            self._be_break_until = 0.0
+
+        # League: pick this episode's frozen opponent from the pool and reset its
+        # observation stack to zeros (matching SuperSuit frame_stack_v1's zero
+        # init). _dummy_alt_target is unused here (the opponent flies itself).
+        if self.league:
+            self._opp_policy = self._sample_opponent_policy()
+            self._opp_stack = np.zeros(28 * self.stack_size, dtype=np.float32)
+            self._opponent_crashed = False
+            self._opp_tracking_time = 0
+
+    def _sample_opponent_policy(self):
+        """Sample this episode's frozen opponent uniformly from the pool dir and
+        return its policy net (from the process-shared cache), or None if the pool
+        is somehow empty."""
+        import glob
+        import os
+
+        paths = sorted(glob.glob(os.path.join(self.league_pool_dir, "snap_*.zip")))
+        if not paths:
+            return None
+        return _load_opponent_policy(str(np.random.choice(paths)))
 
     def step(self, actions):
-        # Drive the scripted opponent each step before the FDMs are integrated. The
-        # `actions` guard is essential: black_death probes a fully-dead env with an empty
-        # dict, and BaseEnv.step returns early on empty actions so the episode terminates.
-        # Writing controls then would keep agent_2 alive and the episode would never end.
-        if self.dummy_opponent and actions:
-            self._drive_scripted_opponent()
+        # Drive agent_2 each step before the FDMs are integrated. The `actions`
+        # guard is essential: black_death probes a fully-dead env with an empty
+        # dict, and BaseEnv.step returns early on empty actions so the episode
+        # terminates. Writing controls then would keep agent_2 alive and the
+        # episode would never end.
+        if actions:
+            if self.dummy_opponent:
+                self._drive_scripted_opponent()
+            elif self.league:
+                self._drive_league_opponent()
         return super().step(actions)
+
+    def _drive_league_opponent(self):
+        # Frozen-policy opponent: build agent_2's stacked observation exactly as
+        # the SuperSuit frame_stack applied to the learner (frame_stack_v1: zeros
+        # init, oldest frame first, newest appended at the end, shifting by one
+        # 28-vector each step), query the sampled policy, and map its 3-dim action
+        # onto agent_2's FDM the same way BaseEnv maps the learner's action
+        # (aileron, elevator, throttle; no rudder -- the RL action space has none).
+        if self._opp_policy is None:
+            return
+        self._fill_opponent_geometry()
+        raw = self._get_obs("agent_2")
+        self._opp_stack[:-28] = self._opp_stack[28:]
+        self._opp_stack[-28:] = raw
+        action, _ = self._opp_policy.predict(self._opp_stack, deterministic=False)
+        f2 = self.fdms["agent_2"]
+        f2["fcs/aileron-cmd-norm"] = float(action[0])
+        f2["fcs/elevator-cmd-norm"] = float(action[1])
+        f2["fcs/throttle-cmd-norm[0]"] = float((action[2] + 1.0) / 2.0)
+
+    def _fill_opponent_geometry(self):
+        # _get_obs reads ata/aa/dist from _step_cache[agent_id]; the reward loop
+        # only populates it for agent_1 (the sole RL agent), so compute agent_2's
+        # own geometry here before building its observation. Mirrors the ATA/AA
+        # math in _calculate_rewards_and_dones, from agent_2's perspective.
+        fdm = self.fdms["agent_2"]
+        opp = self.fdms["agent_1"]
+        lat1, alt1 = fdm["position/lat-geod-rad"], fdm["position/h-sl-ft"]
+        lat2, alt2 = opp["position/lat-geod-rad"], opp["position/h-sl-ft"]
+        R_ft = 20925000.0
+        dN = (lat2 - lat1) * R_ft
+        dE = (opp["position/long-gc-rad"] - fdm["position/long-gc-rad"]) * R_ft * np.cos(lat1)
+        dD = alt1 - alt2
+        los = np.array([dN, dE, dD])
+        los_dist = np.linalg.norm(los)
+        v1 = np.array([fdm["velocities/v-north-fps"], fdm["velocities/v-east-fps"], fdm["velocities/v-down-fps"]])
+        v2 = np.array([opp["velocities/v-north-fps"], opp["velocities/v-east-fps"], opp["velocities/v-down-fps"]])
+        v1s, v2s = np.linalg.norm(v1), np.linalg.norm(v2)
+        ata = np.arccos(np.clip(np.dot(v1, los) / (v1s * los_dist), -1.0, 1.0)) if v1s > 0 and los_dist > 0 else 0.0
+        aa = np.arccos(np.clip(np.dot(v2, los) / (v2s * los_dist), -1.0, 1.0)) if v2s > 0 and los_dist > 0 else 0.0
+        # Distance is symmetric; reuse agent_1's ECEF distance from last step's
+        # reward pass when available, else the LOS distance computed here.
+        dist = self._step_cache.get("agent_1", {}).get("dist_ft", 0.0) or los_dist
+        self._step_cache["agent_2"] = {"ata_rad": ata, "aa_rad": aa, "dist_ft": dist}
 
     def _drive_scripted_opponent(self):
         # Stability-augmented autopilot for the scripted opponent. The open-loop F16
@@ -138,10 +307,20 @@ class SelfPlayDogfightEnv(BaseEnv):
         # across 30 random-IC 180 s episodes.
         # "weaving": bank target oscillates +-20 deg on a 16 s period (same stability
         # gains, just a nonzero bounded reference) -- a slow S-turn that gives genuine
-        # heading change over an episode, for eval-time generalization checks only.
+        # heading change over an episode.
         # "defensive": stays wings-level until agent_1 closes inside 8000 ft, then
         # breaks hard (60 deg bank) away from whichever side agent_1 is on -- a
         # genuinely reactive (if simple, rule-based) evasion, not just a fixed pattern.
+        # "aggressive": banks proportionally to the bearing toward agent_1 (capped
+        # +-55 deg), continuously turning its nose onto the agent -- the only behavior
+        # that attacks the agent's own geometry rather than fleeing or ignoring it.
+        # "jinking": piecewise-constant random bank target (+-35 deg) resampled every
+        # 3-7 s -- weaving's unpredictable cousin: no fixed period or amplitude to
+        # memorize.
+        # "break_extend": defensive's escalation as a 3-mode state machine: cruise
+        # wings-level until agent_1 closes inside 8000 ft, break hard away for 6 s,
+        # then extend -- turn to put agent_1 on the tail and run at full throttle
+        # until separation exceeds 15000 ft, then back to cruise.
         f2 = self.fdms["agent_2"]
         roll = f2["attitude/phi-rad"]
         p = f2["velocities/p-rad_sec"]
@@ -149,32 +328,69 @@ class SelfPlayDogfightEnv(BaseEnv):
         q = f2["velocities/q-rad_sec"]
         alt = f2["position/h-sl-ft"]
         vc = f2["velocities/vc-kts"]
+        behavior = self._active_opponent_behavior
+        t = f2.get_sim_time()
+
+        def bearing_to_agent():
+            # Flat-earth bearing from the opponent to agent_1, relative to the
+            # opponent's heading, wrapped to [-pi, pi] (positive = agent to the right).
+            f1 = self.fdms["agent_1"]
+            dN = (f1["position/lat-geod-rad"] - f2["position/lat-geod-rad"]) * 20925000.0
+            dE = ((f1["position/long-gc-rad"] - f2["position/long-gc-rad"])
+                  * 20925000.0 * np.cos(f2["position/lat-geod-rad"]))
+            bearing = np.arctan2(dE, dN) - f2["attitude/psi-rad"]
+            return (bearing + np.pi) % (2.0 * np.pi) - np.pi
+
+        # _step_cache is populated by _calculate_rewards_and_dones (runs after
+        # this, in super().step()), so this reads last step's distance -- a
+        # 1-step-stale but adequate threat signal. Falls back to "far" (0.0 is
+        # falsy) right after reset, before the cache has a real value.
+        dist = self._step_cache.get("agent_1", {}).get("dist_ft", 0.0) or 1e9
 
         roll_target = 0.0
-        if self.opponent_behavior == "weaving":
-            roll_target = np.radians(20.0) * np.sin(2.0 * np.pi * f2.get_sim_time() / 16.0)
-        elif self.opponent_behavior == "defensive":
-            # _step_cache is populated by _calculate_rewards_and_dones (runs after
-            # this, in super().step()), so this reads last step's distance -- a
-            # 1-step-stale but adequate threat signal. Falls back to "far" (0.0 is
-            # falsy) right after reset, before the cache has a real value.
-            dist = self._step_cache.get("agent_1", {}).get("dist_ft", 0.0) or 1e9
+        throttle_gain = 0.5 + 0.02 * (350.0 - vc)
+        if behavior == "weaving":
+            roll_target = np.radians(20.0) * np.sin(2.0 * np.pi * t / 16.0)
+        elif behavior == "defensive":
             if dist < 8000.0:
-                f1 = self.fdms["agent_1"]
-                dN = (f1["position/lat-geod-rad"] - f2["position/lat-geod-rad"]) * 20925000.0
-                dE = ((f1["position/long-gc-rad"] - f2["position/long-gc-rad"])
-                      * 20925000.0 * np.cos(f2["position/lat-geod-rad"]))
-                bearing = np.arctan2(dE, dN) - f2["attitude/psi-rad"]
-                bearing = (bearing + np.pi) % (2.0 * np.pi) - np.pi
-                break_dir = -1.0 if bearing > 0 else 1.0
+                break_dir = -1.0 if bearing_to_agent() > 0 else 1.0
                 roll_target = break_dir * np.radians(60.0)
+        elif behavior == "aggressive":
+            roll_target = np.clip(1.5 * bearing_to_agent(), -np.radians(55.0), np.radians(55.0))
+        elif behavior == "jinking":
+            if t >= self._jink_next_t:
+                self._jink_target = np.random.uniform(-np.radians(35.0), np.radians(35.0))
+                self._jink_next_t = t + np.random.uniform(3.0, 7.0)
+            roll_target = self._jink_target
+        elif behavior == "break_extend":
+            if self._be_mode == "cruise":
+                if dist < 8000.0:
+                    self._be_mode = "break"
+                    self._be_break_until = t + 6.0
+            elif self._be_mode == "break":
+                if t >= self._be_break_until:
+                    self._be_mode = "extend"
+            elif self._be_mode == "extend":
+                if dist > 15000.0:
+                    self._be_mode = "cruise"
+                elif dist < 8000.0:
+                    self._be_mode = "break"
+                    self._be_break_until = t + 6.0
+            if self._be_mode == "break":
+                break_dir = -1.0 if bearing_to_agent() > 0 else 1.0
+                roll_target = break_dir * np.radians(60.0)
+            elif self._be_mode == "extend":
+                # Turn until agent_1 sits at the tail (bearing +-pi), then run.
+                away_err = (bearing_to_agent() + 2.0 * np.pi) % (2.0 * np.pi) - np.pi
+                roll_target = np.clip(1.2 * away_err, -np.radians(45.0), np.radians(45.0))
+                throttle_gain = 1.0
 
         f2["fcs/aileron-cmd-norm"] = np.clip(-8.0 * (roll - roll_target) - 3.2 * p, -0.6, 0.6)
         f2["fcs/rudder-cmd-norm"] = np.clip(-4.0 * r, -0.6, 0.6)
         f2["fcs/elevator-cmd-norm"] = np.clip(
             0.3 * (alt - self._dummy_alt_target) / 1000.0 + 4.0 * q, -0.4, 0.4
         )
-        f2["fcs/throttle-cmd-norm[0]"] = np.clip(0.5 + 0.02 * (350.0 - vc), 0.0, 1.0)
+        f2["fcs/throttle-cmd-norm[0]"] = np.clip(throttle_gain, 0.0, 1.0)
 
     def _get_obs(self, agent_id):
         opponent_agent_id = next(uid for uid in self.fdms.keys() if uid != agent_id)
@@ -308,6 +524,12 @@ class SelfPlayDogfightEnv(BaseEnv):
 
         if not getattr(self, "is_resetting", False):
             info["reward_components"] = self.reward_components[agent_id]
+
+        # Which scripted behavior this episode is flying against (resolved per
+        # episode when opponent_behavior="mixed") -- consumed by
+        # DogfightMetricsCallback for per-opponent win-rate logging.
+        if self.dummy_opponent:
+            info["opponent_behavior"] = str(self._active_opponent_behavior)
 
         # In dummy mode the scripted opponent is not an RL agent, so it has no info of
         # its own. Attach its debug telemetry here so a viewer can still render it.
@@ -531,5 +753,40 @@ class SelfPlayDogfightEnv(BaseEnv):
                 truncations[agent_id] = True
 
             rewards[agent_id] += step_reward
+
+        # Symmetric WEZ (league): the frozen opponent can also score a kill. Its
+        # geometry cache is from drive time (pre-integration), so recompute it at
+        # the post-step state -- mirroring how the learner's WEZ is evaluated
+        # post-step above -- then apply the same 15-step-hold victory rule from
+        # agent_2's side. Placed after the main loop so a same-step mutual WEZ
+        # resolves as the learner's victory (offense wins ties: agent_1's
+        # terminations["agent_1"] is already set), and before the opponent-crash
+        # cleanup so a real defeat takes precedence over a neutral opp crash.
+        if self.symmetric_wez and self.league and "agent_1" in self.agents:
+            if not terminations["agent_1"] and not truncations["agent_1"]:
+                self._fill_opponent_geometry()
+                opp_ata = self._step_cache["agent_2"]["ata_rad"]
+                opp_in_wez = current_dist < 3000.0 and opp_ata < (15.0 * np.pi / 180.0)
+                if opp_in_wez:
+                    self._opp_tracking_time += 1
+                else:
+                    self._opp_tracking_time = max(0, self._opp_tracking_time - 1)
+                if self._opp_tracking_time > 15:
+                    defeat_p = -100.0 * self.reward_weights["defeat_penalty"]
+                    rewards["agent_1"] += defeat_p
+                    self.reward_components["agent_1"]["defeat_penalty"] = defeat_p
+                    terminations["agent_1"] = True
+
+        # League: end the episode if the frozen opponent flew into the ground.
+        # Neutral for the learner (no victory/defeat reward -- rewarding the
+        # opponent's crash would just teach the learner to stall and wait), but
+        # flagged via reward_components so the metrics callback classifies it as
+        # opponent_crash rather than a plain 180 s truncation.
+        if self.league and "agent_1" in self.agents:
+            if self.fdms["agent_2"]["position/h-sl-ft"] < 1000.0:
+                if not terminations["agent_1"] and not truncations["agent_1"]:
+                    terminations["agent_1"] = True
+                    self.reward_components["agent_1"]["opponent_crash"] = 1.0
+                    self._opponent_crashed = True
 
         return rewards, terminations, truncations

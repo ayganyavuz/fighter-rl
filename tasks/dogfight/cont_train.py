@@ -4,7 +4,13 @@ from pathlib import Path
 import supersuit as ss
 from stable_baselines3.common.vec_env import VecMonitor, VecNormalize
 from tasks.dogfight.dogfight import SelfPlayDogfightEnv
-from tasks.callbacks import DogfightMetricsCallback, FullStateCheckpointCallback, TimedPPO, load_rng_state
+from tasks.callbacks import (
+    DogfightMetricsCallback,
+    FullStateCheckpointCallback,
+    LeagueSnapshotCallback,
+    TimedPPO,
+    load_rng_state,
+)
 from tasks.run_metadata import read_run_metadata
 import wandb
 from wandb.integration.sb3 import WandbCallback
@@ -28,7 +34,9 @@ def train(checkpoint_prefix=None, total_timesteps=None, num_cpus=6):
     if checkpoint_prefix is None:
         run_id, checkpoint_prefix = latest_checkpoint()
         if checkpoint_prefix is None:
-            raise FileNotFoundError("tasks/dogfight/models_checkpoints/ altinda checkpoint bulunamadi.")
+            raise FileNotFoundError(
+                "tasks/dogfight/models_checkpoints/ altinda checkpoint bulunamadi."
+            )
     else:
         run_id = Path(checkpoint_prefix).parent.name
 
@@ -45,7 +53,9 @@ def train(checkpoint_prefix=None, total_timesteps=None, num_cpus=6):
             )
 
     original = read_run_metadata(checkpoint_dir)
-    resumed_timesteps = total_timesteps if total_timesteps is not None else original["total_timesteps"]
+    resumed_timesteps = (
+        total_timesteps if total_timesteps is not None else original["total_timesteps"]
+    )
 
     print(
         f"Devam ediliyor: run={run_id}, checkpoint={checkpoint_prefix}.zip\n"
@@ -57,18 +67,36 @@ def train(checkpoint_prefix=None, total_timesteps=None, num_cpus=6):
 
     tb_log = f"./tasks/dogfight/tensorboard/{run_id}/"
 
+    league_pool_dir = ""
+    if original.get("league"):
+        league_pool_dir = os.path.join(checkpoint_dir, "opponent_pool")
+        if not os.path.isdir(league_pool_dir):
+            raise FileNotFoundError(
+                f"{league_pool_dir} bulunamadi. league run'i icin opponent pool dizini eksik."
+            )
+        print(
+            f"  league: resuming with existing pool ({league_pool_dir}), "
+            f"snapshot_freq={original['league_snapshot_freq']}"
+        )
+
     env = SelfPlayDogfightEnv(
         render_mode="none",
         reward_weights=original["reward_weights"],
         dummy_opponent=original["dummy_opponent"],
         offensive_gate_outer_ft=original["offensive_gate_outer_ft"],
         offensive_gate_span_ft=original["offensive_gate_span_ft"],
+        league_pool_dir=league_pool_dir,
+        stack_size=original["stack_size"],
+        symmetric_wez=original.get("symmetric_wez", False),
     )
     env = ss.black_death_v3(env)
     env = ss.frame_stack_v1(env, stack_size=original["stack_size"])
     env = ss.pettingzoo_env_to_vec_env_v1(env)
     env = ss.concat_vec_envs_v1(
-        env, num_vec_envs=original["num_vec_envs"], num_cpus=num_cpus, base_class="stable_baselines3"
+        env,
+        num_vec_envs=original["num_vec_envs"],
+        num_cpus=num_cpus,
+        base_class="stable_baselines3",
     )
     env = VecMonitor(env)
     env = VecNormalize.load(vecnormalize_path, env)
@@ -82,7 +110,9 @@ def train(checkpoint_prefix=None, total_timesteps=None, num_cpus=6):
         monitor_gym=True,
     )
 
-    model = TimedPPO.load(checkpoint_prefix, env=env)
+    model = TimedPPO.load(
+        checkpoint_prefix, env=env, device=original.get("device", "auto")
+    )
     model.tensorboard_log = tb_log
 
     global_save_freq = 500_000
@@ -96,12 +126,21 @@ def train(checkpoint_prefix=None, total_timesteps=None, num_cpus=6):
     )
     metrics_callback = DogfightMetricsCallback()
 
+    callbacks = [checkpoint_callback, WandbCallback(), metrics_callback]
+    if original.get("league"):
+        league_save_freq = max(1, original["league_snapshot_freq"] // env.num_envs)
+        callbacks.append(
+            LeagueSnapshotCallback(
+                save_freq=league_save_freq, pool_dir=league_pool_dir, verbose=1
+            )
+        )
+
     # config.json in checkpoint_dir is left untouched — it's the original launch
     # snapshot, not a running log of resume events.
     model.learn(
         total_timesteps=resumed_timesteps,
         reset_num_timesteps=False,
-        callback=[checkpoint_callback, WandbCallback(), metrics_callback],
+        callback=callbacks,
     )
 
     model.save("tasks/dogfight/ppo_dogfight_final")
@@ -127,4 +166,8 @@ if __name__ == "__main__":
     )
     parser.add_argument("--num-cpus", type=int, default=6)
     args = parser.parse_args()
-    train(checkpoint_prefix=args.checkpoint, total_timesteps=args.total_timesteps, num_cpus=args.num_cpus)
+    train(
+        checkpoint_prefix=args.checkpoint,
+        total_timesteps=args.total_timesteps,
+        num_cpus=args.num_cpus,
+    )

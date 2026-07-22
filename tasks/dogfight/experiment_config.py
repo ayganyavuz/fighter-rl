@@ -37,6 +37,34 @@ class DogfightExperimentConfig:
     stack_size: int = 4
     num_vec_envs: int = 64
     clip_reward: float = 10.0
+    device: str = "auto"  # SB3 PPO device: "auto" (CUDA if available), "cpu", "cuda"
+    # One of SelfPlayDogfightEnv.SCRIPTED_BEHAVIORS, or "mixed" to sample a
+    # behavior uniformly at each episode reset.
+    opponent_behavior: str = "straight"
+    # Checkpoint prefix (no .zip) to warm-start from: model weights + optimizer
+    # state are loaded, and the matching VecNormalize .pkl (derived from the
+    # prefix) if it exists. Empty = cold start. PPO hyperparameters always come
+    # from this config, never from the checkpoint.
+    init_from_checkpoint: str = ""
+    # Dynamic-league self-play: agent_2 is driven by a frozen policy sampled
+    # (uniform, stochastic) from a growing pool of past learner snapshots.
+    # ppo_training derives the pool dir under the run's checkpoint dir, seeds it
+    # with init_from_checkpoint, and snapshots the learner into it every
+    # league_snapshot_freq global env-steps. Mutually exclusive with
+    # dummy_opponent (both put agent_2 outside possible_agents, but the driving
+    # differs). See SelfPlayDogfightEnv league mode.
+    league: bool = False
+    league_snapshot_freq: int = 10_000_000
+    # Symmetric WEZ (league only): let the frozen opponent also score a WEZ kill
+    # on the learner (15-step hold) -> episode ends and the learner takes
+    # defeat_penalty, making the self-play signal two-sided.
+    symmetric_wez: bool = False
+    # One-shot exploration kick for a warm start: after loading the checkpoint,
+    # re-inflate the policy's log_std to log(reset_log_std) so a collapsed,
+    # near-deterministic policy regains exploration (ent_coef stays as configured;
+    # this is a single kick, not a sustained bonus). None = leave the loaded std
+    # untouched. Requires init_from_checkpoint.
+    reset_log_std: float | None = None
     notes: str = ""
 
     def __post_init__(self):
@@ -47,6 +75,33 @@ class DogfightExperimentConfig:
                 f"reward_weights keys don't match DEFAULT_REWARD_WEIGHTS: "
                 f"missing={expected - actual}, extra={actual - expected}"
             )
+        valid_behaviors = SelfPlayDogfightEnv.SCRIPTED_BEHAVIORS + ("mixed",)
+        if self.opponent_behavior not in valid_behaviors:
+            raise ValueError(
+                f"opponent_behavior '{self.opponent_behavior}' not in {valid_behaviors}"
+            )
+        if self.init_from_checkpoint and not Path(f"{self.init_from_checkpoint}.zip").exists():
+            raise FileNotFoundError(
+                f"init_from_checkpoint '{self.init_from_checkpoint}.zip' does not exist"
+            )
+        if self.league:
+            if self.dummy_opponent:
+                raise ValueError("league and dummy_opponent are mutually exclusive")
+            if not self.init_from_checkpoint:
+                raise ValueError(
+                    "league requires init_from_checkpoint: it seeds the opponent pool "
+                    "so an opponent exists from step 0"
+                )
+        if self.symmetric_wez and not self.league:
+            raise ValueError("symmetric_wez requires league mode")
+        if self.reset_log_std is not None:
+            if not self.init_from_checkpoint:
+                raise ValueError(
+                    "reset_log_std requires init_from_checkpoint (it re-inflates a "
+                    "loaded policy's std; a cold start already initialises std=1.0)"
+                )
+            if self.reset_log_std <= 0:
+                raise ValueError("reset_log_std must be > 0 (it is a standard deviation)")
 
 
 def load_experiment_config(name_or_path: str) -> DogfightExperimentConfig:

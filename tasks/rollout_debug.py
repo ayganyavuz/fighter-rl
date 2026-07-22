@@ -39,7 +39,8 @@ from stable_baselines3.common.vec_env import VecNormalize
 # ---------------------------------------------------------------------------
 
 def make_env(task: str, reward_weights=None, dummy_opponent=False,
-             offensive_gate_outer_ft=50000.0, offensive_gate_span_ft=44000.0):
+             offensive_gate_outer_ft=50000.0, offensive_gate_span_ft=44000.0,
+             opponent_behavior="straight"):
     if task == "curriculum":
         from tasks.dogfight.dogfight import SelfPlayDogfightEnv
         base = SelfPlayDogfightEnv(render_mode="debug", reward_weights=reward_weights)
@@ -52,6 +53,7 @@ def make_env(task: str, reward_weights=None, dummy_opponent=False,
             dummy_opponent=dummy_opponent,
             offensive_gate_outer_ft=offensive_gate_outer_ft,
             offensive_gate_span_ft=offensive_gate_span_ft,
+            opponent_behavior=opponent_behavior,
         )
         stack = 4
 
@@ -328,6 +330,9 @@ def main():
                          help="Scripted straight-flying opponent (matches Exp 4+ training setup).")
     parser.add_argument("--gate-outer", type=float, default=50000.0)
     parser.add_argument("--gate-span",  type=float, default=44000.0)
+    parser.add_argument("--opponent",   type=str, default="straight",
+                         help="Scripted opponent behavior (with --dummy): one of "
+                              "SelfPlayDogfightEnv.SCRIPTED_BEHAVIORS or 'mixed'.")
     args = parser.parse_args()
 
     out_dir = args.out or f"tasks/debug_runs/{datetime.now().strftime('%Y%m%d_%H%M%S')}"
@@ -339,6 +344,7 @@ def main():
         dummy_opponent=args.dummy,
         offensive_gate_outer_ft=args.gate_outer,
         offensive_gate_span_ft=args.gate_span,
+        opponent_behavior=args.opponent,
     )
 
     model = None

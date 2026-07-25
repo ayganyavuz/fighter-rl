@@ -56,6 +56,9 @@ class SelfPlayDogfightEnv(BaseEnv):
         "out_of_bounds_penalty": 1.0,
         "victory_reward": 1.0,
         "defeat_penalty": 1.0,
+        "danger_penalty": 1.0,
+        "collision_penalty": 1.0,
+        "proximity_penalty": 1.0,
     }
 
     # Every scripted-opponent behavior _drive_scripted_opponent implements.
@@ -168,6 +171,9 @@ class SelfPlayDogfightEnv(BaseEnv):
                 "out_of_bounds_penalty": 0.0,
                 "victory_reward": 0.0,
                 "defeat_penalty": 0.0,
+                "danger_penalty": 0.0,
+                "collision_penalty": 0.0,
+                "proximity_penalty": 0.0,
                 # Telemetry-only marker (not a weighted reward, not added to the
                 # returned reward): set to 1.0 on the step the league opponent
                 # flies into the ground, so the metrics callback can classify the
@@ -200,11 +206,16 @@ class SelfPlayDogfightEnv(BaseEnv):
             self._step_cache[agent] = {"ata_rad": 0.0, "aa_rad": 0.0, "dist_ft": 0.0}
             self._prev_action[agent] = np.zeros(3, dtype=np.float32)
 
+        # 5% chance in league mode to use a scripted opponent (Anchor Agent) to prevent meta-overfitting
+        self._is_mixed_league_scripted = False
+        if self.league and np.random.random() < 0.05:
+            self._is_mixed_league_scripted = True
+
         # Capture the scripted opponent's starting altitude as its hold target; the
         # autopilot in _drive_scripted_opponent keeps it level there each step.
-        if self.dummy_opponent:
+        if self.dummy_opponent or self._is_mixed_league_scripted:
             self._dummy_alt_target = self.fdms["agent_2"]["position/h-sl-ft"]
-            if self.opponent_behavior == "mixed":
+            if self.opponent_behavior == "mixed" or self._is_mixed_league_scripted:
                 self._active_opponent_behavior = np.random.choice(self.SCRIPTED_BEHAVIORS)
             else:
                 self._active_opponent_behavior = self.opponent_behavior
@@ -220,7 +231,7 @@ class SelfPlayDogfightEnv(BaseEnv):
         # League: pick this episode's frozen opponent from the pool and reset its
         # observation stack to zeros (matching SuperSuit frame_stack_v1's zero
         # init). _dummy_alt_target is unused here (the opponent flies itself).
-        if self.league:
+        if self.league and not self._is_mixed_league_scripted:
             self._opp_policy = self._sample_opponent_policy()
             self._opp_stack = np.zeros(28 * self.stack_size, dtype=np.float32)
             self._opponent_crashed = False
@@ -245,7 +256,7 @@ class SelfPlayDogfightEnv(BaseEnv):
         # terminates. Writing controls then would keep agent_2 alive and the
         # episode would never end.
         if actions:
-            if self.dummy_opponent:
+            if self.dummy_opponent or getattr(self, "_is_mixed_league_scripted", False):
                 self._drive_scripted_opponent()
             elif self.league:
                 self._drive_league_opponent()
@@ -703,13 +714,22 @@ class SelfPlayDogfightEnv(BaseEnv):
             step_reward += dist_reward
             self.reward_components[agent_id]["distance_reward"] = dist_reward
 
+            opp_ata_rad = np.pi - aa_rad
+            in_opp_wez = current_dist < 3000.0 and opp_ata_rad < (15.0 * np.pi / 180.0)
+
             in_wez = current_dist < 3000.0 and ata_rad < (15.0 * np.pi / 180.0)
 
+            # Savunma (Danger Zone) Cezası
+            danger_p = 0.0
+            if in_opp_wez:
+                danger_p = -2.0 * self.reward_weights.get("danger_penalty", 0.0)
+                step_reward += danger_p
+            self.reward_components[agent_id]["danger_penalty"] = danger_p
+
             wez_reward = 0.0
-            if in_wez:
+            # Sadece hedef biz değilsek ödül kazanılabilir (Face shot engelleme)
+            if in_wez and not in_opp_wez:
                 self.tracking_time[agent_id] += 1
-                # WEZ içinde kaldıkça (tracking_time arttıkça) ödül katlanarak büyür!
-                # SAC için yoğun (dense) bir Victory sinyali oluşturur.
                 wez_reward = (2.0 * self.reward_weights["wez_reward"]) * self.tracking_time[agent_id]
                 step_reward += wez_reward
             else:
@@ -719,10 +739,17 @@ class SelfPlayDogfightEnv(BaseEnv):
             crash_p = 0.0
             vic_reward = 0.0
             out_of_bounds_p = 0.0
+            col_p = 0.0
+            prox_p = 0.0
 
             if current_alt < 1000.0:
                 crash_p = -100.0 * self.reward_weights["crash_penalty"]
                 step_reward += crash_p
+                terminations[agent_id] = True
+
+            elif current_dist < 200.0:
+                col_p = -100.0 * self.reward_weights.get("collision_penalty", 0.0)
+                step_reward += col_p
                 terminations[agent_id] = True
 
             elif current_dist > 150000.0:
@@ -748,6 +775,12 @@ class SelfPlayDogfightEnv(BaseEnv):
             self.reward_components[agent_id]["crash_penalty"] = crash_p
             self.reward_components[agent_id]["out_of_bounds_penalty"] = out_of_bounds_p
             self.reward_components[agent_id]["victory_reward"] = vic_reward
+            
+            if current_dist >= 200.0 and current_dist < 500.0 and opp_ata_rad < (90.0 * np.pi / 180.0):
+                prox_p = -10.0 * ((500.0 - current_dist) / 300.0) * self.reward_weights.get("proximity_penalty", 0.0)
+                step_reward += prox_p
+            self.reward_components[agent_id]["collision_penalty"] = col_p
+            self.reward_components[agent_id]["proximity_penalty"] = prox_p
 
             if fdm.get_sim_time() > 180.0:
                 truncations[agent_id] = True

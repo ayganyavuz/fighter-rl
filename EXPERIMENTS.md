@@ -1307,3 +1307,20 @@ with a small `ent_coef` (~0.001-0.002) rather than a larger one-shot kick.
 200+ episodes) for gates ①/②, plus `eval_winrate.py` vs the six scripted opponents as a
 regression check (should hold ≥90% like Exp 8). Training-time `winrate/*` and `outcome/*`
 (now including `outcome/defeated`) and `train/std` are the trend metrics for gates ③/④/⑤.
+
+---
+
+### Exp 11 (Stage 4): Defensive & Anti-Collision Training
+
+**Goal:** Eliminate the mutual kill (face shot) loop hole and teach defensive BFM (Basic Fighter Maneuvers) and collision avoidance. The agent from Stage 3 self-play learned to exploit the Weapon Engagement Zone (WEZ) logic during head-on passes (jousting), which resulted in suicidal attacks.
+
+**Changes:**
+1. **Defensive Penalty (Danger Zone):** The agent is now penalized (-2.0 per step) if it flies inside the opponent's weapon cone (Opponent ATA < 15 degrees, Distance < 3000 ft). This forces the agent to evade and break line-of-sight.
+2. **Constrained WEZ Reward:** The \wez_reward\ (victory condition) is ONLY granted if the agent has the opponent in its sights AND is NOT in the opponent's sights. This forces positional dominance (tail-chasing) instead of head-on kills.
+3. **Hard Collision Penalty:** A massive penalty (-100.0) and immediate termination if the distance drops below 200 ft (~60m).
+4. **Proximity Penalty:** A graduated penalty for entering a 500 ft (~150m) bubble to push the aircraft apart before they merge.
+
+**Warm-start:** Initialized from the final model of Stage 3 Self-Play (\ppo_dogfight_99998720_steps\). This retains all previously learned flight dynamics, energy management, and offensive tracking skills, using transfer learning to solely correct the tactical suicide flaw.
+
+**Expected Outcome:** 
+We expect the agent to experience a sudden drop in win-rate as head-on passes now yield massive penalties. Over ~20-30M steps, the agent should adapt to perform offset merges, lead turns, and defensive breaks to establish true positional dominance behind the opponent's 3-9 line before firing.

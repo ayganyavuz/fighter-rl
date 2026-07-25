@@ -7,6 +7,17 @@ import numpy as np
 import rerun as rr
 from tasks.dogfight.dogfight import SelfPlayDogfightEnv
 from scipy.spatial.transform import Rotation as R
+import torch
+import zipfile
+import io
+
+# PyTorch + SB3 bug fix for Windows (miniz error on ZipExtFile)
+_original_torch_load = torch.load
+def _patched_torch_load(f, *args, **kwargs):
+    if isinstance(f, zipfile.ZipExtFile):
+        f = io.BytesIO(f.read())
+    return _original_torch_load(f, *args, **kwargs)
+torch.load = _patched_torch_load
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 
@@ -80,11 +91,11 @@ def test_dogfight(
 
     for step in range(10000):
         if model_b is not None:
-            action_a, _ = model.predict(obs[0:1], deterministic=True)
-            action_b, _ = model_b.predict(obs[1:2], deterministic=True)
+            action_a, _ = model.predict(obs[0:1], deterministic=False)
+            action_b, _ = model_b.predict(obs[1:2], deterministic=False)
             action = np.concatenate([action_a, action_b], axis=0)
         elif model:
-            action, _states = model.predict(obs, deterministic=True)
+            action, _states = model.predict(obs, deterministic=False)
         else:
             action = np.array([env.action_space.sample() for _ in range(env.num_envs)])
 

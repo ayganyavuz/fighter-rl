@@ -15,6 +15,17 @@ from tasks.callbacks import (
 from tasks.run_metadata import write_run_metadata
 import wandb
 from wandb.integration.sb3 import WandbCallback
+import torch
+import zipfile
+import io
+
+# PyTorch + SB3 bug fix for Windows (miniz error on ZipExtFile)
+_original_torch_load = torch.load
+def _patched_torch_load(f, *args, **kwargs):
+    if isinstance(f, zipfile.ZipExtFile):
+        f = io.BytesIO(f.read())
+    return _original_torch_load(f, *args, **kwargs)
+torch.load = _patched_torch_load
 
 
 def _vecnormalize_path(checkpoint_prefix):

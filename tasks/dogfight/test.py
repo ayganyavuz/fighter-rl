@@ -124,52 +124,52 @@ def test_dogfight(
         lat_to_m = 111320.0
         lon_to_m = 111320.0 * np.cos(np.radians(origin_lat))
 
-        # --- AJAN 0 (MAVI TAKIM) ---
-        x_0 = (info_0["lon"] - origin_lon) * lon_to_m
-        y_0 = (info_0["lat"] - origin_lat) * lat_to_m
-        z_0 = info_0["alt_m"]
-        rot_0 = get_aircraft_quat(
-            info_0["roll_deg"], info_0["pitch_deg"], info_0["yaw_deg"]
-        )
-        rr.log(
-            "radar/agent_0/model",
-            rr.Transform3D(
-                translation=[x_0, y_0, z_0],
-                rotation=rr.Quaternion(xyzw=rot_0),
-                scale=1.0,
-            ),
-        )
-        trajectories["agent_0"].append([x_0, y_0, z_0])
-        if len(trajectories["agent_0"]) > 2:
-            rr.log(
-                "radar/agent_0/rota",
-                rr.LineStrips3D([trajectories["agent_0"]], colors=[100, 150, 255]),
+        if "lon" in info_0:
+            x_0 = (info_0["lon"] - origin_lon) * lon_to_m
+            y_0 = (info_0["lat"] - origin_lat) * lat_to_m
+            z_0 = info_0["alt_m"]
+            rot_0 = get_aircraft_quat(
+                info_0["roll_deg"], info_0["pitch_deg"], info_0["yaw_deg"]
             )
+            rr.log(
+                "radar/agent_0/model",
+                rr.Transform3D(
+                    translation=[x_0, y_0, z_0],
+                    rotation=rr.Quaternion(xyzw=rot_0),
+                    scale=1.0,
+                ),
+            )
+            trajectories["agent_0"].append([x_0, y_0, z_0])
+            if len(trajectories["agent_0"]) > 2:
+                rr.log(
+                    "radar/agent_0/rota",
+                    rr.LineStrips3D([trajectories["agent_0"]], colors=[100, 150, 255]),
+                )
 
-        # --- AJAN 1 (KIRMIZI TAKIM / dummy modunda scripted rakip) ---
-        x_1 = (info_1["lon"] - origin_lon) * lon_to_m
-        y_1 = (info_1["lat"] - origin_lat) * lat_to_m
-        z_1 = info_1["alt_m"]
-        rot_1 = get_aircraft_quat(
-            info_1["roll_deg"], info_1["pitch_deg"], info_1["yaw_deg"]
-        )
-        rr.log(
-            "radar/agent_1/model",
-            rr.Transform3D(
-                translation=[x_1, y_1, z_1],
-                rotation=rr.Quaternion(xyzw=rot_1),
-                scale=1.0,
-            ),
-        )
-        trajectories["agent_1"].append([x_1, y_1, z_1])
-        if len(trajectories["agent_1"]) > 2:
-            rr.log(
-                "radar/agent_1/rota",
-                rr.LineStrips3D([trajectories["agent_1"]], colors=[255, 100, 100]),
+        if "lon" in info_1:
+            x_1 = (info_1["lon"] - origin_lon) * lon_to_m
+            y_1 = (info_1["lat"] - origin_lat) * lat_to_m
+            z_1 = info_1["alt_m"]
+            rot_1 = get_aircraft_quat(
+                info_1["roll_deg"], info_1["pitch_deg"], info_1["yaw_deg"]
             )
+            rr.log(
+                "radar/agent_1/model",
+                rr.Transform3D(
+                    translation=[x_1, y_1, z_1],
+                    rotation=rr.Quaternion(xyzw=rot_1),
+                    scale=1.0,
+                ),
+            )
+            trajectories["agent_1"].append([x_1, y_1, z_1])
+            if len(trajectories["agent_1"]) > 2:
+                rr.log(
+                    "radar/agent_1/rota",
+                    rr.LineStrips3D([trajectories["agent_1"]], colors=[255, 50, 50]),
+                )
 
         # 4. Telemetri (her 5 adimda bir)
-        if step % 5 == 0:
+        if step % 5 == 0 and "lon" in info_0 and "lon" in info_1:
             mesafe_m = np.sqrt((x_0 - x_1) ** 2 + (y_0 - y_1) ** 2 + (z_0 - z_1) ** 2)
             odul_0 = float(rewards[0])
             a0 = action[0]

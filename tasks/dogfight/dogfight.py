@@ -671,13 +671,12 @@ class SelfPlayDogfightEnv(BaseEnv):
             self.reward_components[agent_id]["g_limit_penalty"] = g_limit_p
 
             # Stability — penalize control rate (jitter), not sustained deflection, so
-            # holding a hard turn is free while rapid aileron/elevator/rudder reversals are taxed.
+            # holding a hard turn is free while rapid aileron/elevator reversals are taxed.
             agent_actions = actions[agent_id]
             d_ail = agent_actions[0] - self._prev_action[agent_id][0]
             d_elev = agent_actions[1] - self._prev_action[agent_id][1]
-            d_rudder = agent_actions[2] - self._prev_action[agent_id][2]
             action_p = (
-                -0.1 * (d_ail**2 + d_elev**2 + d_rudder**2) * self.reward_weights["action_penalty"]
+                -0.03 * (d_ail**2 + d_elev**2) * self.reward_weights["action_penalty"]
             )
             step_reward += action_p
             self.reward_components[agent_id]["action_penalty"] = action_p

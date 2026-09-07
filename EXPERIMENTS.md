@@ -1415,3 +1415,4 @@ With the constant negative bleed, agents will no longer be able to passively cir
 
 +++
 Şu anki kodunda ajan 14.9 derecelik açıyla da, 0.1 derecelik mükemmel açıyla da aynı sabit ödülü (2.0 * wez_reward) alıyor. Yapay zeka doğası gereği "tembeldir"; 14.9 derece ona aynı puanı veriyorsa, burnunu daha da düzeltmek için ekstra manevra yapmaya (ve enerji harcamaya) zahmet etmez.  Bu sabit mantığı, açı küçüldükçe ödülü katlayarak artıran dinamik bir Fine Aim (Hassas Nişan) çarpanına çevirelim. Heron Systems'ın ajanını o kadar ölümcül yapan sır tam olarak buydu.
++++ stall cezası eklenecek

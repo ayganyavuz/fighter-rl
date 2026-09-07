@@ -1,0 +1,54 @@
+name: exp11.4_stage4_defense
+
+reward_weights:
+  survival_reward: 1.0
+  g_limit_penalty: 1.0
+  action_penalty: 1.0
+  offensive_reward: 1.0
+  delta_energy_reward: 0.1
+  distance_reward: 1.0
+  wez_reward: 1.0
+  crash_penalty: 1.0
+  out_of_bounds_penalty: 1.0
+  victory_reward: 1.0
+  defeat_penalty: 1.0
+  danger_penalty: 1.0
+  collision_penalty: 1.0
+  proximity_penalty: 1.0
+  roll_penalty: 1.0
+
+offensive_gate_outer_ft: 30000.0
+offensive_gate_span_ft: 24000.0
+
+activation_fn: relu
+net_arch:
+  pi: [256, 128, 64]
+  vf: [256, 256, 128]
+
+lr: 0.0003
+n_steps: 1024
+n_epochs: 5
+ent_coef: 0.0
+batch_size: 16384
+gamma: 0.99
+
+total_timesteps: 100000000
+
+dummy_opponent: false
+stack_size: 4
+num_vec_envs: 256
+clip_reward: 10.0
+
+opponent_behavior: straight  # ignored in league mode
+init_from_checkpoint: tasks/dogfight/models_checkpoints/stage3_selfplay/ppo_dogfight_99998720_steps
+
+league: true
+league_snapshot_freq: 5000000
+symmetric_wez: true
+reset_log_std: 0.4
+
+notes: >
+  Exp 11.4 (Stage 4): Defensive Training with Actuator Lag and Conditional Control Penalty. 
+  Warm-started from Stage 3 self-play final model.
+  Added a conditional roll_penalty that only penalizes large stick deflections when the target is centered (ATA < 10 degrees).
+  This forces the agent to fly level (wings straight) when on-target, eliminating the barrel-roll sub-optimal behavior without penalizing necessary turning maneuvers.

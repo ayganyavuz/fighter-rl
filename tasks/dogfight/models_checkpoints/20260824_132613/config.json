@@ -1,0 +1,61 @@
+{
+  "name": "exp11.3_stage4_defense",
+  "reward_weights": {
+    "survival_reward": 1.0,
+    "g_limit_penalty": 1.0,
+    "action_penalty": 1.0,
+    "offensive_reward": 1.0,
+    "delta_energy_reward": 0.1,
+    "distance_reward": 1.0,
+    "wez_reward": 1.0,
+    "crash_penalty": 1.0,
+    "out_of_bounds_penalty": 1.0,
+    "victory_reward": 1.0,
+    "defeat_penalty": 1.0,
+    "danger_penalty": 1.0,
+    "collision_penalty": 1.0,
+    "proximity_penalty": 1.0
+  },
+  "offensive_gate_outer_ft": 30000.0,
+  "offensive_gate_span_ft": 24000.0,
+  "activation_fn": "relu",
+  "net_arch": {
+    "pi": [
+      256,
+      128,
+      64
+    ],
+    "vf": [
+      256,
+      256,
+      128
+    ]
+  },
+  "lr": 0.0003,
+  "n_steps": 1024,
+  "n_epochs": 5,
+  "ent_coef": 0.0,
+  "batch_size": 16384,
+  "gamma": 0.99,
+  "total_timesteps": 50000000,
+  "dummy_opponent": false,
+  "stack_size": 4,
+  "num_vec_envs": 256,
+  "clip_reward": 10.0,
+  "device": "auto",
+  "opponent_behavior": "straight",
+  "init_from_checkpoint": "tasks/dogfight/models_checkpoints/stage3_selfplay/ppo_dogfight_99998720_steps",
+  "league": true,
+  "league_snapshot_freq": 5000000,
+  "symmetric_wez": true,
+  "reset_log_std": 0.4,
+  "notes": "Exp 11.3 (Stage 4): Defensive & Anti-Collision Training v3. Warm-started from Stage 3 self-play final model. Applied the Deadband (Tolerance Cone) fix: if ATA < 5 deg and AA < 15 deg, the offensive_score treats them as 0. This flattens the reward gradient near perfect alignment, allowing the action_penalty (-0.1) to dominate and stop control jittering.\n",
+  "experiment_name": "exp11.3_stage4_defense",
+  "num_cpus": 6,
+  "run_id": "20260824_132613",
+  "git": {
+    "commit": "6a4bc526710f481aacacade38285863b583ec123",
+    "dirty": true,
+    "diff": "diff --git a/EXPERIMENTS.md b/EXPERIMENTS.md\nindex 0e7ded4..33730c0 100644\n--- a/EXPERIMENTS.md\n+++ b/EXPERIMENTS.md\n@@ -1330,3 +1330,17 @@ The training perfectly validated the defensive reward shaping hypotheses:\n 1. **Solving the Nose-to-Nose Problem**: The agent completely abandoned suicidal head-on jousting and successfully solved the nose-to-nose collision problem. Episode lengths extended significantly (from ~680 steps to >1000 steps) as agents engaged in true maneuvering BFM rather than quick mutual-kill face shots. Even when pushed to the limit, the agent now maneuvers to force the opponent into the ground (M-Kill) rather than crashing into them.\n 2. **Defensive Adaptation**: The `danger_penalty` was halved (from ~-31 to ~-14), indicating the agent learned to quickly break out of the opponent's weapon cone. Collisions (`collision_penalty`) dropped from 2% down to near zero.\n 3. **Win Rate Recovery**: As expected, the win-rate crashed initially (22% win / 74% defeat at iteration 1) but aggressively recovered and stabilized around 60-65% win / 30% defeat by iteration 80. `explained_variance` reached an incredible >0.95, indicating a deep and stable understanding of positional advantage.\n+\n+\n+### Exp 11.2: Action Penalty Increase\n+\n+**Goal:** Attempt to solve the high-frequency control chattering (jitter) observed during straight-line flight and fine-aiming.\n+**Changes:** Increased the `action_penalty` weight from `-0.03` to `-0.1` and applied it to aileron and elevator.\n+**Results:** The jittering problem unfortunately **continued**. The agent was willing to sacrifice the increased penalty in order to micro-adjust and keep the target perfectly centered, proving that a simple penalty on `delta_action` is not enough to stop bang-bang control without a physical limit.\n+\n+\n+### Exp 11.3: The Deadband (Tolerance Cone) Solution\n+\n+**Goal:** Permanently solve the high-frequency jitter during fine-aiming.\n+**Changes:** Re-introduced the \"Deadband\" logic into `dogfight.py`. We modified the `offensive_score` so that if the opponent is within a 5-degree ATA cone and 15-degree AA cone, the angles are treated as exactly 0.0. \n+**Expected Outcome:** By flattening the reward gradient near perfect alignment, the agent gains zero extra reward for micro-adjusting from 4 degrees to 0 degrees. With the geometry reward neutralized in the \"sweet spot\", the `-0.1` `action_penalty` will dominate, mathematically forcing the policy to hold the controls perfectly steady to maximize its return.\ndiff --git a/tasks/dogfight/dogfight.py b/tasks/dogfight/dogfight.py\nindex 41a8eb5..244a2e5 100644\n--- a/tasks/dogfight/dogfight.py\n+++ b/tasks/dogfight/dogfight.py\n@@ -676,7 +676,7 @@ class SelfPlayDogfightEnv(BaseEnv):\n             d_ail = agent_actions[0] - self._prev_action[agent_id][0]\n             d_elev = agent_actions[1] - self._prev_action[agent_id][1]\n             action_p = (\n-                -0.03 * (d_ail**2 + d_elev**2) * self.reward_weights[\"action_penalty\"]\n+                -0.1 * (d_ail**2 + d_elev**2) * self.reward_weights[\"action_penalty\"]\n             )\n             step_reward += action_p\n             self.reward_components[agent_id][\"action_penalty\"] = action_p\n@@ -685,7 +685,24 @@ class SelfPlayDogfightEnv(BaseEnv):\n             # Positioning & Geometry \u00e2\u20ac\u201d gated by range: nose-on pays only inside ~8 nm and\n             # keeps climbing all the way to WEZ range (full weight at ~6000 ft), so there is\n             # a gradient for the final approach and parking just outside guns is not optimal.\n-            offensive_score = (1.0 - norm_ata) + (1.0 - norm_aa)\n+            \n+            # Soft Deadband (Yumu\u00c5\u0178at\u00c4\u00b1lm\u00c4\u00b1\u00c5\u0178 Tolerans Konisi) Jitter Fix:\n+            # Koniyi daraltt\u00c4\u00b1k (ATA: 2 derece, AA: 10 derece). \n+            # Koni d\u00c4\u00b1\u00c5\u0178\u00c4\u00b1nda (uzakta) tam \u00c3\u00b6d\u00c3\u00bcl e\u00c4\u0178risi \u00c3\u00a7al\u00c4\u00b1\u00c5\u0178\u00c4\u00b1rken, koninin i\u00c3\u00a7ine girildi\u00c4\u0178inde\n+            # hedefi 0.0'a oturtmak i\u00c3\u00a7in e\u00c4\u0178im %10'a (0.1 \u00c3\u00a7arpan) d\u00c3\u00bc\u00c5\u0178er. \n+            # B\u00c3\u00b6ylece ajan 0'a inmeyi h\u00c3\u00a2l\u00c3\u00a2 ister ama kazanaca\u00c4\u0178\u00c4\u00b1 \u00c3\u00b6d\u00c3\u00bcl \u00c3\u00a7ok k\u00c3\u00bc\u00c3\u00a7\u00c3\u00bck olaca\u00c4\u0178\u00c4\u00b1 i\u00c3\u00a7in \n+            # bunu yaparken u\u00c3\u00a7a\u00c4\u0178\u00c4\u00b1 titretmeye de\u00c4\u0178meyece\u00c4\u0178ini anlar (titreme cezas\u00c4\u00b1 daha a\u00c4\u0178\u00c4\u00b1r basar).\n+            tolerance_ata_rad = 2.0 * np.pi / 180.0\n+            tolerance_aa_rad = 10.0 * np.pi / 180.0\n+            \n+            # Koni d\u00c4\u00b1\u00c5\u0178\u00c4\u00b1ndaki k\u00c4\u00b1s\u00c4\u00b1m (1.0 \u00c3\u00a7arpan) + Koni i\u00c3\u00a7indeki k\u00c4\u00b1s\u00c4\u00b1m (0.1 \u00c3\u00a7arpan)\n+            ata_reward_rad = max(0.0, ata_rad - tolerance_ata_rad) + 0.1 * min(ata_rad, tolerance_ata_rad)\n+            aa_reward_rad = max(0.0, aa_rad - tolerance_aa_rad) + 0.1 * min(aa_rad, tolerance_aa_rad)\n+            \n+            norm_ata_reward = ata_reward_rad / np.pi\n+            norm_aa_reward = aa_reward_rad / np.pi\n+\n+            offensive_score = (1.0 - norm_ata_reward) + (1.0 - norm_aa_reward)\n             closeness = np.clip(\n                 (self.offensive_gate_outer_ft - current_dist)\n                 / self.offensive_gate_span_ft,\n"
+  }
+}

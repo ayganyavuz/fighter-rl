@@ -111,6 +111,9 @@ class DogfightMetricsCallback(BaseCallback):
                         "danger_penalty": [],
                         "collision_penalty": [],
                         "proximity_penalty": [],
+                        "roll_penalty": [],
+                        "low_altitude_penalty": [],
+                        "time_penalty": [],
                     }
                 }
 

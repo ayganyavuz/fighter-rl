@@ -59,6 +59,9 @@ class SelfPlayDogfightEnv(BaseEnv):
         "danger_penalty": 1.0,
         "collision_penalty": 1.0,
         "proximity_penalty": 1.0,
+        "roll_penalty": 1.0,
+        "low_altitude_penalty": 1.0,
+        "time_penalty": 1.0,
     }
 
     # Every scripted-opponent behavior _drive_scripted_opponent implements.
@@ -148,6 +151,18 @@ class SelfPlayDogfightEnv(BaseEnv):
 
         self.tracking_time = {agent: 0 for agent in self.possible_agents}
 
+        self.eval_metrics = {
+            agent: {
+                "min_dist": float('inf'),
+                "dominance_time": 0,
+                "fine_aim_time": 0,
+                "very_fine_aim_time": 0,
+                "first_wez_time": -1.0,
+                "total_wez_time": 0,
+            }
+            for agent in self.sim_agents
+        }
+
         # Cache populated by _calculate_rewards_and_dones (runs before _get_obs each step)
         self._step_cache = {
             agent: {"ata_rad": 0.0, "aa_rad": 0.0, "dist_ft": 0.0}
@@ -174,6 +189,9 @@ class SelfPlayDogfightEnv(BaseEnv):
                 "danger_penalty": 0.0,
                 "collision_penalty": 0.0,
                 "proximity_penalty": 0.0,
+                "roll_penalty": 0.0,
+                "low_altitude_penalty": 0.0,
+                "time_penalty": 0.0,
                 # Telemetry-only marker (not a weighted reward, not added to the
                 # returned reward): set to 1.0 on the step the league opponent
                 # flies into the ground, so the metrics callback can classify the
@@ -184,22 +202,60 @@ class SelfPlayDogfightEnv(BaseEnv):
         }
 
     def _get_initial_conditions(self):
-        return {
-            agent: {
-                "alt": np.random.uniform(10000.0, 20000.0),
-                "vc": np.random.uniform(350.0, 450.0),
-                "pitch": 0.0,
-                "roll": 0.0,
-                "yaw": np.random.uniform(0.0, 360.0),
-                "lat": 37.6190 + np.random.uniform(-0.10, +0.10),
-                "long": -122.3749 + np.random.uniform(-0.10, +0.10),
+        ic_mode = getattr(self, "ic_mode", "random")
+        pitch_noise = np.random.uniform(-0.05, 0.05)
+        roll_noise = np.random.uniform(-0.05, 0.05)
+        if ic_mode == "random":
+            return {
+                agent: {
+                    "alt": np.random.uniform(10000.0, 20000.0),
+                    "vc": np.random.uniform(350.0, 450.0),
+                    "pitch": 0.0 + pitch_noise, "roll": 0.0 + roll_noise, "yaw": np.random.uniform(0.0, 360.0),
+                    "lat": 37.6190 + np.random.uniform(-0.10, +0.10),
+                    "long": -122.3749 + np.random.uniform(-0.10, +0.10),
+                }
+                for agent in self.sim_agents
             }
-            for agent in self.sim_agents
-        }
+
+        # Sabit başlangıç koordinatları (Kuzey-Güney ekseninde)
+        lat_base, long_base = 37.6190, -122.3749
+        offset_deg = 0.02  # Yaklaşık 6000-7000 fit mesafe
+        
+        ics = {}
+        if ic_mode == "neutral":
+            # Kafa kafaya (Head-on)
+            ics["agent_1"] = {"alt": 15000.0, "vc": 400.0, "pitch": 0.0 + pitch_noise, "roll": 0.0 + roll_noise, "yaw": 0.0, "lat": lat_base - offset_deg, "long": long_base}
+            if "agent_2" in self.sim_agents:
+                ics["agent_2"] = {"alt": 15000.0, "vc": 400.0, "pitch": 0.0 + pitch_noise, "roll": 0.0 + roll_noise, "yaw": 180.0, "lat": lat_base + offset_deg, "long": long_base}
+        
+        elif ic_mode == "offensive":
+            # Ajan 1, Rakibin arkasında (Avantajlı)
+            ics["agent_1"] = {"alt": 15000.0, "vc": 400.0, "pitch": 0.0 + pitch_noise, "roll": 0.0 + roll_noise, "yaw": 0.0, "lat": lat_base - offset_deg, "long": long_base}
+            if "agent_2" in self.sim_agents:
+                ics["agent_2"] = {"alt": 15000.0, "vc": 400.0, "pitch": 0.0 + pitch_noise, "roll": 0.0 + roll_noise, "yaw": 0.0, "lat": lat_base, "long": long_base}
+        
+        elif ic_mode == "defensive":
+            # Ajan 1, Rakibin önünde (Dezavantajlı)
+            ics["agent_1"] = {"alt": 15000.0, "vc": 400.0, "pitch": 0.0 + pitch_noise, "roll": 0.0 + roll_noise, "yaw": 0.0, "lat": lat_base, "long": long_base}
+            if "agent_2" in self.sim_agents:
+                ics["agent_2"] = {"alt": 15000.0, "vc": 400.0, "pitch": 0.0 + pitch_noise, "roll": 0.0 + roll_noise, "yaw": 0.0, "lat": lat_base - offset_deg, "long": long_base}
+        
+        return ics
 
     def _task_reset(self):
         self.prev_dist = 0
         self.tracking_time = {agent: 0 for agent in self.possible_agents}
+
+        for agent in self.sim_agents:
+            self.eval_metrics[agent] = {
+                "min_dist": float('inf'),
+                "dominance_time": 0,
+                "fine_aim_time": 0,
+                "very_fine_aim_time": 0,
+                "first_wez_time": -1.0,
+                "total_wez_time": 0,
+            }
+
         for agent in self.possible_agents:
             for key in self.reward_components[agent]:
                 self.reward_components[agent][key] = 0.0
@@ -530,11 +586,12 @@ class SelfPlayDogfightEnv(BaseEnv):
                 "dist_ft": self._step_cache[agent_id]["dist_ft"],
                 "energy": alt_ft + (vt_fps**2) / (2 * 32.174),
                 "tracking_time": self.tracking_time[agent_id],
+                "eval_metrics": {k: dict(v) for k, v in self.eval_metrics.items()},
             }
         )
 
         if not getattr(self, "is_resetting", False):
-            info["reward_components"] = self.reward_components[agent_id]
+            info["reward_components"] = dict(self.reward_components[agent_id])
 
         # Which scripted behavior this episode is flying against (resolved per
         # episode when opponent_behavior="mixed") -- consumed by
@@ -545,7 +602,16 @@ class SelfPlayDogfightEnv(BaseEnv):
         # In dummy mode the scripted opponent is not an RL agent, so it has no info of
         # its own. Attach its debug telemetry here so a viewer can still render it.
         if self.dummy_opponent and self.render_mode == "debug":
-            info["opponent_debug"] = super()._get_info("agent_2")
+            opp_info = super()._get_info("agent_2")
+            
+            # --- BOT İÇİN EKSİK ENERJİ HESAPLAMASI ---
+            opp_fdm = self.fdms["agent_2"]
+            opp_vt_fps = opp_fdm["velocities/vt-fps"]
+            opp_alt_ft = opp_fdm["position/h-sl-ft"]
+            opp_info["energy"] = opp_alt_ft + (opp_vt_fps**2) / (2 * 32.174)
+            # -----------------------------------------
+            
+            info["opponent_debug"] = opp_info
 
         return info
 
@@ -649,6 +715,47 @@ class SelfPlayDogfightEnv(BaseEnv):
             norm_ata = ata_rad / np.pi
             norm_aa = aa_rad / np.pi
 
+            # --- YENİ: EVAL METRİKLERİNİ KAYDETME ---
+            ata_deg = ata_rad * (180.0 / np.pi)
+            aa_deg = aa_rad * (180.0 / np.pi)
+            # GERÇEK GEOMETRİ: Rakibin ATA'sı bizim Aspect Angle'ımızın 180 derece tersidir.
+            opp_ata_deg = 180.0 - aa_deg
+            
+            sim_time = fdm.get_sim_time()
+
+            self.eval_metrics[agent_id]["min_dist"] = min(self.eval_metrics[agent_id]["min_dist"], current_dist)
+            
+            # ÜSTÜNLÜK: Benim burnum ona, onun burnunun bana baktığından daha iyi bakıyorsa!
+            if ata_deg < opp_ata_deg:
+                self.eval_metrics[agent_id]["dominance_time"] += 1
+                
+            if current_dist < 3000.0 and ata_deg < 15.0:
+                self.eval_metrics[agent_id]["total_wez_time"] += 1
+                if self.eval_metrics[agent_id]["first_wez_time"] == -1.0:
+                    self.eval_metrics[agent_id]["first_wez_time"] = sim_time
+                if ata_deg < 3.0:
+                    self.eval_metrics[agent_id]["fine_aim_time"] += 1
+                if ata_deg < 1.0:
+                    self.eval_metrics[agent_id]["very_fine_aim_time"] += 1
+
+            if opponent_id not in self.possible_agents: # Scripted bota karşıysa onun da metriklerini hesapla
+                self.eval_metrics[opponent_id]["min_dist"] = min(self.eval_metrics[opponent_id]["min_dist"], current_dist)
+                
+                # Rakibin Üstünlüğü
+                if opp_ata_deg < ata_deg:
+                    self.eval_metrics[opponent_id]["dominance_time"] += 1
+                    
+                if current_dist < 3000.0 and opp_ata_deg < 15.0:
+                    self.eval_metrics[opponent_id]["total_wez_time"] += 1
+                    if self.eval_metrics[opponent_id]["first_wez_time"] == -1.0:
+                        self.eval_metrics[opponent_id]["first_wez_time"] = sim_time
+                    if opp_ata_deg < 3.0:
+                        self.eval_metrics[opponent_id]["fine_aim_time"] += 1
+                    if opp_ata_deg < 1.0:
+                        self.eval_metrics[opponent_id]["very_fine_aim_time"] += 1
+            # ----------------------------------------
+
+
             self._step_cache[agent_id] = {
                 "ata_rad": ata_rad,
                 "aa_rad": aa_rad,
@@ -658,10 +765,14 @@ class SelfPlayDogfightEnv(BaseEnv):
             # Reward Shaping
             step_reward = 0.0
 
-            # Survival Reward
+            # Survival Reward / Time Penalty
             survival_reward = 0.05 * self.reward_weights["survival_reward"]
             step_reward += survival_reward
             self.reward_components[agent_id]["survival_reward"] = survival_reward
+
+            time_p = -0.025 * self.reward_weights.get("time_penalty", 0.0)
+            step_reward += time_p
+            self.reward_components[agent_id]["time_penalty"] = time_p
 
             # G Limit
             g_limit_p = 0.0
@@ -676,22 +787,38 @@ class SelfPlayDogfightEnv(BaseEnv):
             d_ail = agent_actions[0] - self._prev_action[agent_id][0]
             d_elev = agent_actions[1] - self._prev_action[agent_id][1]
             action_p = (
-                -0.03 * (d_ail**2 + d_elev**2) * self.reward_weights["action_penalty"]
+                -0.1 * (d_ail**2 + d_elev**2) * self.reward_weights["action_penalty"]
             )
             step_reward += action_p
             self.reward_components[agent_id]["action_penalty"] = action_p
-            self._prev_action[agent_id] = np.array(agent_actions, dtype=np.float32)
-
+            
             # Positioning & Geometry — gated by range: nose-on pays only inside ~8 nm and
             # keeps climbing all the way to WEZ range (full weight at ~6000 ft), so there is
             # a gradient for the final approach and parking just outside guns is not optimal.
-            offensive_score = (1.0 - norm_ata) + (1.0 - norm_aa)
             closeness = np.clip(
                 (self.offensive_gate_outer_ft - current_dist)
                 / self.offensive_gate_span_ft,
                 0.0,
                 1.0,
             )
+
+            # Roll Penalty — penalize sustained deflection of aileron and elevator.
+            # Applied based on distance: fully active when far away (1.0 - closeness = 1.0)
+            # and smoothly fades to zero when close (closeness = 1.0) so the agent is completely
+            # free to maneuver without penalty during dogfights.
+            aileron_effort = max(0.0, abs(agent_actions[0]) - 0.25)
+            elevator_effort = max(0.0, abs(agent_actions[1]) - 0.25)
+            effort_p = (
+                -0.1 * (aileron_effort**2 + elevator_effort**2) 
+                * (1.0 - closeness) 
+                * self.reward_weights["roll_penalty"]
+            )
+            step_reward += effort_p
+            self.reward_components[agent_id]["roll_penalty"] = effort_p
+            
+            self._prev_action[agent_id] = np.array(agent_actions, dtype=np.float32)
+
+            offensive_score = (1.0 - norm_ata) + (1.0 - norm_aa)
             off_reward = (
                 (offensive_score - 1.0)
                 * closeness
@@ -702,7 +829,8 @@ class SelfPlayDogfightEnv(BaseEnv):
 
             # Energy
             en_reward = 0.0
-            if norm_delta_energy > 0:
+            # Enerji avantajı varsa VE uçak 3000 fitin (ceza sınırının) üzerindeyse ödül ver
+            if norm_delta_energy > 0 and current_alt >= 3000.0:
                 en_reward = 0.05 * self.reward_weights["delta_energy_reward"]
                 step_reward += en_reward
             self.reward_components[agent_id]["delta_energy_reward"] = en_reward
@@ -742,6 +870,12 @@ class SelfPlayDogfightEnv(BaseEnv):
             out_of_bounds_p = 0.0
             col_p = 0.0
             prox_p = 0.0
+            low_alt_p = 0.0
+
+            if current_alt >= 1000.0 and current_alt < 3000.0:
+                low_alt_p = -1.0 * ((3000.0 - current_alt) / 2000.0)**2 * self.reward_weights.get("low_altitude_penalty", 0.0)
+                step_reward += low_alt_p
+            self.reward_components[agent_id]["low_altitude_penalty"] = low_alt_p
 
             if current_alt < 1000.0:
                 crash_p = -100.0 * self.reward_weights["crash_penalty"]
@@ -816,7 +950,7 @@ class SelfPlayDogfightEnv(BaseEnv):
         # opponent's crash would just teach the learner to stall and wait), but
         # flagged via reward_components so the metrics callback classifies it as
         # opponent_crash rather than a plain 180 s truncation.
-        if self.league and "agent_1" in self.agents:
+        if (self.league or self.dummy_opponent) and "agent_1" in self.agents:
             if self.fdms["agent_2"]["position/h-sl-ft"] < 1000.0:
                 if not terminations["agent_1"] and not truncations["agent_1"]:
                     terminations["agent_1"] = True

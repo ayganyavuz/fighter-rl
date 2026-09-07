@@ -1,0 +1,61 @@
+{
+  "name": "exp11.3_stage4_defense",
+  "reward_weights": {
+    "survival_reward": 1.0,
+    "g_limit_penalty": 1.0,
+    "action_penalty": 1.0,
+    "offensive_reward": 1.0,
+    "delta_energy_reward": 0.1,
+    "distance_reward": 1.0,
+    "wez_reward": 1.0,
+    "crash_penalty": 1.0,
+    "out_of_bounds_penalty": 1.0,
+    "victory_reward": 1.0,
+    "defeat_penalty": 1.0,
+    "danger_penalty": 1.0,
+    "collision_penalty": 1.0,
+    "proximity_penalty": 1.0
+  },
+  "offensive_gate_outer_ft": 30000.0,
+  "offensive_gate_span_ft": 24000.0,
+  "activation_fn": "relu",
+  "net_arch": {
+    "pi": [
+      256,
+      128,
+      64
+    ],
+    "vf": [
+      256,
+      256,
+      128
+    ]
+  },
+  "lr": 0.0003,
+  "n_steps": 1024,
+  "n_epochs": 5,
+  "ent_coef": 0.0,
+  "batch_size": 16384,
+  "gamma": 0.99,
+  "total_timesteps": 50000000,
+  "dummy_opponent": false,
+  "stack_size": 4,
+  "num_vec_envs": 256,
+  "clip_reward": 10.0,
+  "device": "auto",
+  "opponent_behavior": "straight",
+  "init_from_checkpoint": "tasks/dogfight/models_checkpoints/stage3_selfplay/ppo_dogfight_99998720_steps",
+  "league": true,
+  "league_snapshot_freq": 5000000,
+  "symmetric_wez": true,
+  "reset_log_std": 0.4,
+  "notes": "Exp 11.3 (Stage 4): Defensive & Anti-Collision Training with Actuator Lag.  Warm-started from Stage 3 self-play final model. Includes a low-pass filter (alpha=0.25) in base_env.py to physically prevent high-frequency bang-bang control. Retains all defensive penalties (danger, collision, proximity) and the -0.1 action penalty weight.\n",
+  "experiment_name": "exp11.3_stage4_defense",
+  "num_cpus": 6,
+  "run_id": "20260825_001840",
+  "git": {
+    "commit": "6a4bc526710f481aacacade38285863b583ec123",
+    "dirty": true,
+    "diff": "diff --git a/EXPERIMENTS.md b/EXPERIMENTS.md\nindex 0e7ded4..2693668 100644\n--- a/EXPERIMENTS.md\n+++ b/EXPERIMENTS.md\n@@ -1330,3 +1330,22 @@ The training perfectly validated the defensive reward shaping hypotheses:\n 1. **Solving the Nose-to-Nose Problem**: The agent completely abandoned suicidal head-on jousting and successfully solved the nose-to-nose collision problem. Episode lengths extended significantly (from ~680 steps to >1000 steps) as agents engaged in true maneuvering BFM rather than quick mutual-kill face shots. Even when pushed to the limit, the agent now maneuvers to force the opponent into the ground (M-Kill) rather than crashing into them.\n 2. **Defensive Adaptation**: The `danger_penalty` was halved (from ~-31 to ~-14), indicating the agent learned to quickly break out of the opponent's weapon cone. Collisions (`collision_penalty`) dropped from 2% down to near zero.\n 3. **Win Rate Recovery**: As expected, the win-rate crashed initially (22% win / 74% defeat at iteration 1) but aggressively recovered and stabilized around 60-65% win / 30% defeat by iteration 80. `explained_variance` reached an incredible >0.95, indicating a deep and stable understanding of positional advantage.\n+\n+\n+### Exp 11.2: Action Penalty Increase\n+\n+**Goal:** Attempt to solve the high-frequency control chattering (jitter) observed during straight-line flight and fine-aiming.\n+**Changes:** Increased the `action_penalty` weight from `-0.03` to `-0.1` and applied it to aileron and elevator.\n+**Results:** The jittering problem unfortunately **continued**. The agent was willing to sacrifice the increased penalty in order to micro-adjust and keep the target perfectly centered, proving that a simple penalty on `delta_action` is not enough to stop bang-bang control without a physical limit.\n+\n+\n+### Exp 11.3: Actuator Lag (Physical Smoothing)\n+\n+**Goal:** Physically prevent the agent from performing high-frequency \"bang-bang\" control (jittering) by modeling the hydraulic and mechanical limitations of flight control surfaces.\n+**Changes:** \n+1. Implemented a Low-Pass Filter (Exponential Moving Average) in `base_env.py` with `alpha = 0.25`.\n+2. This applies actuator lag to the aileron, elevator, and throttle commands. The agent's output is no longer mapped instantly to the control surfaces; it takes several steps of holding a command to reach full deflection.\n+3. Warm-started from the Stage 3 checkpoint, just like Exp 11.2, but now the environment physically enforces smooth control.\n+\n+**Expected Outcome:** \n+Since high-frequency oscillation now results in near-zero physical deflection of the control surfaces, the agent's \"reward hacking\" (jittering to stay centered) will completely fail. The agent is forced to learn that it must output stable, continuous signals to maneuver the aircraft. We expect perfectly smooth flight behavior with no jitter, potentially at the cost of slightly slower reflexes initially until the policy adapts to the lag.\ndiff --git a/lib/base_env.py b/lib/base_env.py\nindex a6e656f..224f297 100644\n--- a/lib/base_env.py\n+++ b/lib/base_env.py\n@@ -110,6 +110,9 @@ class BaseEnv(ParallelEnv):\n         \n             self.fdms[agent] = fdm\n         \n+        # Actuator lag filtresi icin fiziksel pozisyonlari tutan state\n+        self._actual_actions = {agent: [0.0, 0.0, -1.0] for agent in self.agents}\n+        \n         # subclass task reset method.\n         self._task_reset()\n         \n@@ -127,10 +130,23 @@ class BaseEnv(ParallelEnv):\n \n         # Take the actions.        \n         for agent, action in actions.items():\n+            # Guvenlik icin kontrol\n+            if not hasattr(self, '_actual_actions'):\n+                self._actual_actions = {}\n+            if agent not in self._actual_actions:\n+                self._actual_actions[agent] = [0.0, 0.0, -1.0]\n+                \n+            # Actuator Lag (Dusuk Geciren Filtre) - Alpha = 0.25\n+            alpha = 0.25\n+            for i in range(3):\n+                self._actual_actions[agent][i] = alpha * action[i] + (1.0 - alpha) * self._actual_actions[agent][i]\n+                \n+            smoothed_action = self._actual_actions[agent]\n+            \n             fdm = self.fdms[agent]\n-            fdm['fcs/aileron-cmd-norm'] = float(action[0])\n-            fdm['fcs/elevator-cmd-norm'] = float(action[1])\n-            throttle = float((action[2] + 1.0) / 2.0)\n+            fdm['fcs/aileron-cmd-norm'] = float(smoothed_action[0])\n+            fdm['fcs/elevator-cmd-norm'] = float(smoothed_action[1])\n+            throttle = float((smoothed_action[2] + 1.0) / 2.0)\n             fdm['fcs/throttle-cmd-norm[0]'] = throttle\n             if self.aircraft == 'f15':\n                 fdm['fcs/throttle-cmd-norm[1]'] = throttle\ndiff --git a/tasks/dogfight/dogfight.py b/tasks/dogfight/dogfight.py\nindex 41a8eb5..5c086ef 100644\n--- a/tasks/dogfight/dogfight.py\n+++ b/tasks/dogfight/dogfight.py\n@@ -676,7 +676,7 @@ class SelfPlayDogfightEnv(BaseEnv):\n             d_ail = agent_actions[0] - self._prev_action[agent_id][0]\n             d_elev = agent_actions[1] - self._prev_action[agent_id][1]\n             action_p = (\n-                -0.03 * (d_ail**2 + d_elev**2) * self.reward_weights[\"action_penalty\"]\n+                -0.1 * (d_ail**2 + d_elev**2) * self.reward_weights[\"action_penalty\"]\n             )\n             step_reward += action_p\n             self.reward_components[agent_id][\"action_penalty\"] = action_p\n"
+  }
+}

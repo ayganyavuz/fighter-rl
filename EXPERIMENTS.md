@@ -1330,3 +1330,88 @@ The training perfectly validated the defensive reward shaping hypotheses:
 1. **Solving the Nose-to-Nose Problem**: The agent completely abandoned suicidal head-on jousting and successfully solved the nose-to-nose collision problem. Episode lengths extended significantly (from ~680 steps to >1000 steps) as agents engaged in true maneuvering BFM rather than quick mutual-kill face shots. Even when pushed to the limit, the agent now maneuvers to force the opponent into the ground (M-Kill) rather than crashing into them.
 2. **Defensive Adaptation**: The `danger_penalty` was halved (from ~-31 to ~-14), indicating the agent learned to quickly break out of the opponent's weapon cone. Collisions (`collision_penalty`) dropped from 2% down to near zero.
 3. **Win Rate Recovery**: As expected, the win-rate crashed initially (22% win / 74% defeat at iteration 1) but aggressively recovered and stabilized around 60-65% win / 30% defeat by iteration 80. `explained_variance` reached an incredible >0.95, indicating a deep and stable understanding of positional advantage.
+
+
+### Exp 11.2: Action Penalty Increase
+
+**Goal:** Attempt to solve the high-frequency control chattering (jitter) observed during straight-line flight and fine-aiming.
+**Changes:** Increased the `action_penalty` weight from `-0.03` to `-0.1` and applied it to aileron and elevator.
+**Results:** The jittering problem unfortunately **continued**. The agent was willing to sacrifice the increased penalty in order to micro-adjust and keep the target perfectly centered, proving that a simple penalty on `delta_action` is not enough to stop bang-bang control without a physical limit.
+
+
+### Exp 11.3: Actuator Lag (Physical Smoothing)
+
+**Goal:** Physically prevent the agent from performing high-frequency "bang-bang" control (jittering) by modeling the hydraulic and mechanical limitations of flight control surfaces.
+**Changes:** 
+1. Implemented a Low-Pass Filter (Exponential Moving Average) in `base_env.py` with `alpha = 0.25`.
+2. This applies actuator lag to the aileron, elevator, and throttle commands. The agent's output is no longer mapped instantly to the control surfaces; it takes several steps of holding a command to reach full deflection.
+3. Warm-started from the Stage 3 checkpoint, just like Exp 11.2, but now the environment physically enforces smooth control.
+
+**Results:** 
+*(Note on Slew Rate Limiter: We briefly tested replacing the EMA with a Slew Rate Limiter (max 40% delta per step) to improve responsiveness, but the agent immediately exploited it by performing high-frequency "micro-jitter" within the 40% limit. We reverted to the EMA filter as it is mathematically necessary to absorb all high-frequency noise.)*
+
+With the EMA filter, the high-frequency oscillation (jittering) was successfully eliminated! The agent realized that rapid stick movements resulted in no physical control surface deflection due to the lag. However, the agent discovered a new "reward hacking" strategy: because there was no penalty for holding the stick fully deflected in one direction, the agent began executing continuous barrel rolls while flying straight at the target (since a barrel roll keeps the nose pointed forward, maintaining the ATA reward). This sub-optimal "drill/spinning" behavior necessitated the addition of a new penalty to discourage unnecessary stick deflections.
+
+### Exp 11.4: Evolving the Roll Penalty (Distance Scaling & Deadzone)
+
+**Goal:** Stop the agent from doing continuous barrel rolls when flying straight towards the target, without penalizing necessary turning maneuvers during close-quarters dogfights.
+
+**Iterative Changes & Observations:** 
+1. **First Attempt (10-Degree Cone):** We initially made the penalty conditional, applying it only when the target was straight ahead (`ata_rad < 10 degrees`). 
+   * *Observation:* The agent hacked this! It intentionally kept the opponent just outside the 10-degree cone so it could continue spinning/rolling without paying the penalty.
+2. **Second Attempt (Distance-Based Scaling):** We removed the angle condition and tied the penalty to the `closeness` variable. The penalty is fully active at long range and fades to 0 at close range.
+   * *Observation:* The barrel rolls stopped, but a new issue emerged. Because every tiny stick movement was penalized (`action**2`), the agent avoided making small tracking corrections. It would fly perfectly straight and then execute sudden, sharp turns at the last second. (20260826_200241)
+3. **Final Solution (25% Deadzone):** We introduced a deadzone (`max(0.0, abs(action) - 0.25)`). Small stick deflections under 25% are no longer penalized. (20260903_164553)
+
+**Expected Outcome:** 
+With the distance scaling, the agent is forced to fly level during the approach and is free to maneuver during the merge. With the 25% deadzone, the agent is encouraged to make smooth, continuous micro-corrections ("hafif hafif kırarak gitmek") instead of jerky, sudden maneuvers. The larger 25% deadzone compensates for the EMA filter's sluggishness, allowing the agent to command higher inputs for faster physical responsiveness without incurring penalties.
+
+
+### Exp 11.5: Ground Proximity Warning System (GPWS)
+
+**Goal:** Solve the "drainpipe dogfight" issue where agents continuously spiral downwards during engagements and crash, without artificially restricting valid BFM tactics (like split-S maneuvers). 
+
+**Changes:** 
+1. Created `exp11.5_stage4_defense.yaml` with `low_altitude_penalty = 1.0`.
+2. Implemented a GPWS-style `low_altitude_penalty` in `dogfight.py`. The penalty acts as a magnetic repulsion from the ground: it only activates when `altitude < 3000 ft` and scales quadratically up to the 1000 ft hard crash limit.
+3. Crucial Fix: Modified the delta_energy_reward logic so that the energy advantage reward is only granted if current_alt >= 3000.0 ft.  
+4. Added metric tracking for TensorBoard.
+
+**Results:** 
+Initially, applying only the quadratic GPWS penalty did not solve the problem (20260904_003705). By completely cutting off the delta_energy_reward below 3000 ft, the area became a strict "penalty-only" zone (20260905_110356). 
+
+However, this success uncovered a new RL local optimum: the **Lufbery Circle**. Because `survival_reward` was set to `1.0` (granting `+0.05` per step for staying alive), the agents realized that fighting was risky. Instead, they mutually agreed to maintain a distance of ~1100m, endlessly circling each other for the entire 3000-step episode duration (resulting in a high ~7% truncation rate) to farm a massive `~+150` survival reward.
+
+### Exp 11.6: Aggressiveness via Time Penalty
+
+**Goal:** Break the "Lufbery Circle" local optimum discovered in Exp 11.5. Force the agents to stop farming survival points and aggressively resolve engagements. (20260904_144112 (there is not cutting off the delta_energy_reward), 20260905_110356)
+
+**Changes:** 
+1. Created `exp11.6_stage4_aggressiveness.yaml`.
+2. Disabled `survival_reward` (set to `0.0`).
+3. Introduced a `time_penalty` set to `1.0` (which deducts `-0.025` points per step). This acts as a constant bleed effect. 
+
+**Expected Outcome:** 
+With the constant negative bleed, agents will no longer be able to passively circle each other to farm points. The only way to stop the "bleeding" will be to quickly maneuver into a WEZ (Weapon Engagement Zone) to score positive offensive points and end the dogfight with a kill. We expect truncation rates to drop near zero and offensive tracking times to skyrocket.
+
+**Results (at ~40M Steps):** 
+1. Lufbery Circle Broken: The introduction of the constant time_penalty successfully eliminated the passive point-farming loop. Agents now actively close the distance rather than circling endlessly.
+2. Hesitation and Head-on Collisions: While the agents successfully merge, they still exhibit hesitation and lack the required aggression to secure decisive tactical kills. Furthermore, the nose-to-nose collision problem persists during self-play merges, as both agents refuse to break off.
+3. Flawless Scripted Evaluation: A deterministic evaluation (20 episodes each) was conducted against all six scripted dummy opponents (straight, weaving, defensive, aggressive, jinking, break_extend). The agent achieved a perfect 100% win rate across the board with 0 crashes and 0 truncations. This proves the agent has completely mastered BFM against predictable/scripted targets, confirming that the remaining passivity and collision issues are strictly artifacts of the self-play "Game of Chicken" dynamic.
+
+### Exp 11.7: Advanced Aggressiveness & Anti-Collision Tuning
+
+**Goal:** Agents were successfully closing the distance but acting too passively instead of committing to an attack. Furthermore, instances of nose-to-nose collisions were still occurring during merges. The goal is to force the agent to be highly aggressive for tactical kills while strictly avoiding these head-on collisions. (20260905_230308)
+
+**Changes:** (There were no updates to the code; only the weights were changed.)
+1. Decreased distance_reward to 0.5.
+2. Increased offensive_reward to 1.2 and heavily boosted wez_reward to 3.0.
+3. Increased victory_reward to 2.0 and defeat_penalty to 2.0.
+4. Raised danger_penalty to 1.3.
+5. Increased collision_penalty, proximity_penalty, and crash_penalty to 2.0.
+
+
+
+
++++
+Şu anki kodunda ajan 14.9 derecelik açıyla da, 0.1 derecelik mükemmel açıyla da aynı sabit ödülü (2.0 * wez_reward) alıyor. Yapay zeka doğası gereği "tembeldir"; 14.9 derece ona aynı puanı veriyorsa, burnunu daha da düzeltmek için ekstra manevra yapmaya (ve enerji harcamaya) zahmet etmez.  Bu sabit mantığı, açı küçüldükçe ödülü katlayarak artıran dinamik bir Fine Aim (Hassas Nişan) çarpanına çevirelim. Heron Systems'ın ajanını o kadar ölümcül yapan sır tam olarak buydu.

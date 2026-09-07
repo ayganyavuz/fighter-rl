@@ -1,0 +1,62 @@
+{
+  "name": "exp11.4_stage4_defense",
+  "reward_weights": {
+    "survival_reward": 1.0,
+    "g_limit_penalty": 1.0,
+    "action_penalty": 1.0,
+    "offensive_reward": 1.0,
+    "delta_energy_reward": 0.1,
+    "distance_reward": 1.0,
+    "wez_reward": 1.0,
+    "crash_penalty": 1.0,
+    "out_of_bounds_penalty": 1.0,
+    "victory_reward": 1.0,
+    "defeat_penalty": 1.0,
+    "danger_penalty": 1.0,
+    "collision_penalty": 1.0,
+    "proximity_penalty": 1.0,
+    "roll_penalty": 1.0
+  },
+  "offensive_gate_outer_ft": 30000.0,
+  "offensive_gate_span_ft": 24000.0,
+  "activation_fn": "relu",
+  "net_arch": {
+    "pi": [
+      256,
+      128,
+      64
+    ],
+    "vf": [
+      256,
+      256,
+      128
+    ]
+  },
+  "lr": 0.0003,
+  "n_steps": 1024,
+  "n_epochs": 5,
+  "ent_coef": 0.0,
+  "batch_size": 16384,
+  "gamma": 0.99,
+  "total_timesteps": 100000000,
+  "dummy_opponent": false,
+  "stack_size": 4,
+  "num_vec_envs": 256,
+  "clip_reward": 10.0,
+  "device": "auto",
+  "opponent_behavior": "straight",
+  "init_from_checkpoint": "tasks/dogfight/models_checkpoints/stage3_selfplay/ppo_dogfight_99998720_steps",
+  "league": true,
+  "league_snapshot_freq": 5000000,
+  "symmetric_wez": true,
+  "reset_log_std": 0.4,
+  "notes": "Exp 11.4 (Stage 4): Defensive Training with Actuator Lag and Conditional Control Penalty.  Warm-started from Stage 3 self-play final model. Added a conditional roll_penalty that only penalizes large stick deflections when the target is centered (ATA < 10 degrees). This forces the agent to fly level (wings straight) when on-target, eliminating the barrel-roll sub-optimal behavior without penalizing necessary turning maneuvers.\n",
+  "experiment_name": "exp11.4_stage4_defense",
+  "num_cpus": 6,
+  "run_id": "20260826_200241",
+  "git": {
+    "commit": "6a4bc526710f481aacacade38285863b583ec123",
+    "dirty": true,
+    "diff": "diff --git a/EXPERIMENTS.md b/EXPERIMENTS.md\nindex 0e7ded4..0dc19fd 100644\n--- a/EXPERIMENTS.md\n+++ b/EXPERIMENTS.md\n@@ -1330,3 +1330,33 @@ The training perfectly validated the defensive reward shaping hypotheses:\n 1. **Solving the Nose-to-Nose Problem**: The agent completely abandoned suicidal head-on jousting and successfully solved the nose-to-nose collision problem. Episode lengths extended significantly (from ~680 steps to >1000 steps) as agents engaged in true maneuvering BFM rather than quick mutual-kill face shots. Even when pushed to the limit, the agent now maneuvers to force the opponent into the ground (M-Kill) rather than crashing into them.\n 2. **Defensive Adaptation**: The `danger_penalty` was halved (from ~-31 to ~-14), indicating the agent learned to quickly break out of the opponent's weapon cone. Collisions (`collision_penalty`) dropped from 2% down to near zero.\n 3. **Win Rate Recovery**: As expected, the win-rate crashed initially (22% win / 74% defeat at iteration 1) but aggressively recovered and stabilized around 60-65% win / 30% defeat by iteration 80. `explained_variance` reached an incredible >0.95, indicating a deep and stable understanding of positional advantage.\n+\n+\n+### Exp 11.2: Action Penalty Increase\n+\n+**Goal:** Attempt to solve the high-frequency control chattering (jitter) observed during straight-line flight and fine-aiming.\n+**Changes:** Increased the `action_penalty` weight from `-0.03` to `-0.1` and applied it to aileron and elevator.\n+**Results:** The jittering problem unfortunately **continued**. The agent was willing to sacrifice the increased penalty in order to micro-adjust and keep the target perfectly centered, proving that a simple penalty on `delta_action` is not enough to stop bang-bang control without a physical limit.\n+\n+\n+### Exp 11.3: Actuator Lag (Physical Smoothing)\n+\n+**Goal:** Physically prevent the agent from performing high-frequency \"bang-bang\" control (jittering) by modeling the hydraulic and mechanical limitations of flight control surfaces.\n+**Changes:** \n+1. Implemented a Low-Pass Filter (Exponential Moving Average) in `base_env.py` with `alpha = 0.25`.\n+2. This applies actuator lag to the aileron, elevator, and throttle commands. The agent's output is no longer mapped instantly to the control surfaces; it takes several steps of holding a command to reach full deflection.\n+3. Warm-started from the Stage 3 checkpoint, just like Exp 11.2, but now the environment physically enforces smooth control.\n+\n+**Results:** \n+The high-frequency oscillation (jittering) was successfully eliminated! The agent realized that rapid stick movements resulted in no physical control surface deflection due to the lag. However, the agent discovered a new \"reward hacking\" strategy: because there was no penalty for holding the stick fully deflected in one direction, the agent began executing continuous barrel rolls while flying straight at the target (since a barrel roll keeps the nose pointed forward, maintaining the ATA reward). This sub-optimal \"drill/spinning\" behavior necessitated the addition of a new penalty to discourage unnecessary stick deflections.\n+\n+### Exp 11.4: Conditional Roll Penalty\n+\n+**Goal:** Stop the agent from doing continuous barrel rolls when flying straight towards the target, without penalizing necessary turning maneuvers.\n+**Changes:** \n+1. Added a new `roll_penalty` to penalize large aileron and elevator deflections (`-0.01 * (ail**2 + elev**2)`).\n+2. Made this penalty **conditional**: It only applies when the target is within a narrow cone straight ahead (`ata_rad < 0.1745` / 10 degrees).\n+3. Created `exp11.4_stage4_defense.yaml` config file.\n+\n+**Expected Outcome:** \n+When the target is off-center, the penalty is 0, so the agent is completely free to yank the stick and turn hard. Once the target is centered, the penalty activates. To avoid the penalty, the agent will learn to return the stick to the center (`0.0`), resulting in straight, level, and realistic flight when approaching a locked target instead of spinning continuously.\ndiff --git a/lib/base_env.py b/lib/base_env.py\nindex a6e656f..224f297 100644\n--- a/lib/base_env.py\n+++ b/lib/base_env.py\n@@ -110,6 +110,9 @@ class BaseEnv(ParallelEnv):\n         \n             self.fdms[agent] = fdm\n         \n+        # Actuator lag filtresi icin fiziksel pozisyonlari tutan state\n+        self._actual_actions = {agent: [0.0, 0.0, -1.0] for agent in self.agents}\n+        \n         # subclass task reset method.\n         self._task_reset()\n         \n@@ -127,10 +130,23 @@ class BaseEnv(ParallelEnv):\n \n         # Take the actions.        \n         for agent, action in actions.items():\n+            # Guvenlik icin kontrol\n+            if not hasattr(self, '_actual_actions'):\n+                self._actual_actions = {}\n+            if agent not in self._actual_actions:\n+                self._actual_actions[agent] = [0.0, 0.0, -1.0]\n+                \n+            # Actuator Lag (Dusuk Geciren Filtre) - Alpha = 0.25\n+            alpha = 0.25\n+            for i in range(3):\n+                self._actual_actions[agent][i] = alpha * action[i] + (1.0 - alpha) * self._actual_actions[agent][i]\n+                \n+            smoothed_action = self._actual_actions[agent]\n+            \n             fdm = self.fdms[agent]\n-            fdm['fcs/aileron-cmd-norm'] = float(action[0])\n-            fdm['fcs/elevator-cmd-norm'] = float(action[1])\n-            throttle = float((action[2] + 1.0) / 2.0)\n+            fdm['fcs/aileron-cmd-norm'] = float(smoothed_action[0])\n+            fdm['fcs/elevator-cmd-norm'] = float(smoothed_action[1])\n+            throttle = float((smoothed_action[2] + 1.0) / 2.0)\n             fdm['fcs/throttle-cmd-norm[0]'] = throttle\n             if self.aircraft == 'f15':\n                 fdm['fcs/throttle-cmd-norm[1]'] = throttle\ndiff --git a/tasks/callbacks.py b/tasks/callbacks.py\nindex abfa752..ec61c70 100644\n--- a/tasks/callbacks.py\n+++ b/tasks/callbacks.py\n@@ -111,6 +111,7 @@ class DogfightMetricsCallback(BaseCallback):\n                         \"danger_penalty\": [],\n                         \"collision_penalty\": [],\n                         \"proximity_penalty\": [],\n+                        \"roll_penalty\": [],\n                     }\n                 }\n \ndiff --git a/tasks/dogfight/dogfight.py b/tasks/dogfight/dogfight.py\nindex 41a8eb5..bca2e31 100644\n--- a/tasks/dogfight/dogfight.py\n+++ b/tasks/dogfight/dogfight.py\n@@ -59,6 +59,7 @@ class SelfPlayDogfightEnv(BaseEnv):\n         \"danger_penalty\": 1.0,\n         \"collision_penalty\": 1.0,\n         \"proximity_penalty\": 1.0,\n+        \"roll_penalty\": 1.0,\n     }\n \n     # Every scripted-opponent behavior _drive_scripted_opponent implements.\n@@ -174,6 +175,7 @@ class SelfPlayDogfightEnv(BaseEnv):\n                 \"danger_penalty\": 0.0,\n                 \"collision_penalty\": 0.0,\n                 \"proximity_penalty\": 0.0,\n+                \"roll_penalty\": 0.0,\n                 # Telemetry-only marker (not a weighted reward, not added to the\n                 # returned reward): set to 1.0 on the step the league opponent\n                 # flies into the ground, so the metrics callback can classify the\n@@ -676,22 +678,36 @@ class SelfPlayDogfightEnv(BaseEnv):\n             d_ail = agent_actions[0] - self._prev_action[agent_id][0]\n             d_elev = agent_actions[1] - self._prev_action[agent_id][1]\n             action_p = (\n-                -0.03 * (d_ail**2 + d_elev**2) * self.reward_weights[\"action_penalty\"]\n+                -0.1 * (d_ail**2 + d_elev**2) * self.reward_weights[\"action_penalty\"]\n             )\n             step_reward += action_p\n             self.reward_components[agent_id][\"action_penalty\"] = action_p\n-            self._prev_action[agent_id] = np.array(agent_actions, dtype=np.float32)\n-\n+            \n             # Positioning & Geometry \u00e2\u20ac\u201d gated by range: nose-on pays only inside ~8 nm and\n             # keeps climbing all the way to WEZ range (full weight at ~6000 ft), so there is\n             # a gradient for the final approach and parking just outside guns is not optimal.\n-            offensive_score = (1.0 - norm_ata) + (1.0 - norm_aa)\n             closeness = np.clip(\n                 (self.offensive_gate_outer_ft - current_dist)\n                 / self.offensive_gate_span_ft,\n                 0.0,\n                 1.0,\n             )\n+\n+            # Roll Penalty \u00e2\u20ac\u201d penalize sustained deflection of aileron and elevator.\n+            # Applied based on distance: fully active when far away (1.0 - closeness = 1.0)\n+            # and smoothly fades to zero when close (closeness = 1.0) so the agent is completely\n+            # free to maneuver without penalty during dogfights.\n+            effort_p = (\n+                -0.1 * (agent_actions[0]**2 + agent_actions[1]**2) \n+                * (1.0 - closeness) \n+                * self.reward_weights[\"roll_penalty\"]\n+            )\n+            step_reward += effort_p\n+            self.reward_components[agent_id][\"roll_penalty\"] = effort_p\n+            \n+            self._prev_action[agent_id] = np.array(agent_actions, dtype=np.float32)\n+\n+            offensive_score = (1.0 - norm_ata) + (1.0 - norm_aa)\n             off_reward = (\n                 (offensive_score - 1.0)\n                 * closeness\n"
+  }
+}

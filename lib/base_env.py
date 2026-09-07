@@ -110,6 +110,9 @@ class BaseEnv(ParallelEnv):
         
             self.fdms[agent] = fdm
         
+        # Actuator lag filtresi icin fiziksel pozisyonlari tutan state
+        self._actual_actions = {agent: [0.0, 0.0, -1.0] for agent in self.agents}
+        
         # subclass task reset method.
         self._task_reset()
         
@@ -127,10 +130,23 @@ class BaseEnv(ParallelEnv):
 
         # Take the actions.        
         for agent, action in actions.items():
+            # Guvenlik icin kontrol
+            if not hasattr(self, '_actual_actions'):
+                self._actual_actions = {}
+            if agent not in self._actual_actions:
+                self._actual_actions[agent] = [0.0, 0.0, -1.0]
+                
+            # Actuator Lag (Dusuk Geciren Filtre) - Alpha = 0.25
+            alpha = 0.25
+            for i in range(3):
+                self._actual_actions[agent][i] = alpha * action[i] + (1.0 - alpha) * self._actual_actions[agent][i]
+                
+            smoothed_action = self._actual_actions[agent]
+            
             fdm = self.fdms[agent]
-            fdm['fcs/aileron-cmd-norm'] = float(action[0])
-            fdm['fcs/elevator-cmd-norm'] = float(action[1])
-            throttle = float((action[2] + 1.0) / 2.0)
+            fdm['fcs/aileron-cmd-norm'] = float(smoothed_action[0])
+            fdm['fcs/elevator-cmd-norm'] = float(smoothed_action[1])
+            throttle = float((smoothed_action[2] + 1.0) / 2.0)
             fdm['fcs/throttle-cmd-norm[0]'] = throttle
             if self.aircraft == 'f15':
                 fdm['fcs/throttle-cmd-norm[1]'] = throttle

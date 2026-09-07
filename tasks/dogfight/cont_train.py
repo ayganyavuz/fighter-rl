@@ -1,5 +1,8 @@
 import argparse
 import os
+import torch
+import zipfile
+import io
 from pathlib import Path
 import supersuit as ss
 from stable_baselines3.common.vec_env import VecMonitor, VecNormalize
@@ -16,6 +19,14 @@ import wandb
 from wandb.integration.sb3 import WandbCallback
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
+
+# PyTorch + SB3 bug fix for Windows (miniz error on ZipExtFile)
+_original_torch_load = torch.load
+def _patched_torch_load(f, *args, **kwargs):
+    if isinstance(f, zipfile.ZipExtFile):
+        f = io.BytesIO(f.read())
+    return _original_torch_load(f, *args, **kwargs)
+torch.load = _patched_torch_load
 
 
 def latest_checkpoint():

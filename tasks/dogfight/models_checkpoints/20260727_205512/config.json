@@ -1,0 +1,61 @@
+{
+  "name": "exp11.2_stage4_defense",
+  "reward_weights": {
+    "survival_reward": 1.0,
+    "g_limit_penalty": 1.0,
+    "action_penalty": 1.0,
+    "offensive_reward": 1.0,
+    "delta_energy_reward": 0.1,
+    "distance_reward": 1.0,
+    "wez_reward": 1.0,
+    "crash_penalty": 1.0,
+    "out_of_bounds_penalty": 1.0,
+    "victory_reward": 1.0,
+    "defeat_penalty": 1.0,
+    "danger_penalty": 1.0,
+    "collision_penalty": 1.0,
+    "proximity_penalty": 1.0
+  },
+  "offensive_gate_outer_ft": 30000.0,
+  "offensive_gate_span_ft": 24000.0,
+  "activation_fn": "relu",
+  "net_arch": {
+    "pi": [
+      256,
+      128,
+      64
+    ],
+    "vf": [
+      256,
+      256,
+      128
+    ]
+  },
+  "lr": 0.0003,
+  "n_steps": 1024,
+  "n_epochs": 5,
+  "ent_coef": 0.0,
+  "batch_size": 16384,
+  "gamma": 0.99,
+  "total_timesteps": 50000000,
+  "dummy_opponent": false,
+  "stack_size": 4,
+  "num_vec_envs": 256,
+  "clip_reward": 10.0,
+  "device": "auto",
+  "opponent_behavior": "straight",
+  "init_from_checkpoint": "tasks/dogfight/models_checkpoints/stage3_selfplay/ppo_dogfight_99998720_steps",
+  "league": true,
+  "league_snapshot_freq": 5000000,
+  "symmetric_wez": true,
+  "reset_log_std": 0.4,
+  "notes": "Exp 11.2 (Stage 4): Defensive & Anti-Collision Training v2. Warm-started from Stage 3 self-play final model. Increased action_penalty coefficient to -0.1 to prevent jittering in straight flight. Retains all defensive penalties (danger, collision, proximity) from Exp 11.\n",
+  "experiment_name": "exp11.2_stage4_defense",
+  "num_cpus": 6,
+  "run_id": "20260727_205512",
+  "git": {
+    "commit": "6a4bc526710f481aacacade38285863b583ec123",
+    "dirty": true,
+    "diff": "diff --git a/tasks/dogfight/dogfight.py b/tasks/dogfight/dogfight.py\nindex 41a8eb5..5c086ef 100644\n--- a/tasks/dogfight/dogfight.py\n+++ b/tasks/dogfight/dogfight.py\n@@ -676,7 +676,7 @@ class SelfPlayDogfightEnv(BaseEnv):\n             d_ail = agent_actions[0] - self._prev_action[agent_id][0]\n             d_elev = agent_actions[1] - self._prev_action[agent_id][1]\n             action_p = (\n-                -0.03 * (d_ail**2 + d_elev**2) * self.reward_weights[\"action_penalty\"]\n+                -0.1 * (d_ail**2 + d_elev**2) * self.reward_weights[\"action_penalty\"]\n             )\n             step_reward += action_p\n             self.reward_components[agent_id][\"action_penalty\"] = action_p\n"
+  }
+}

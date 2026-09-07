@@ -1,0 +1,214 @@
+import argparse
+import os
+from pathlib import Path
+import numpy as np
+import supersuit as ss
+from stable_baselines3 import PPO
+import torch
+import zipfile
+import io
+import gc
+
+from tasks.dogfight.dogfight import SelfPlayDogfightEnv
+from tasks.run_metadata import read_run_metadata
+
+# Windows miniz yamasını ekliyoruz
+_original_torch_load = torch.load
+def _patched_torch_load(f, *args, **kwargs):
+    if isinstance(f, zipfile.ZipExtFile):
+        f = io.BytesIO(f.read())
+    return _original_torch_load(f, *args, **kwargs)
+torch.load = _patched_torch_load
+
+def classify(rc_a: dict, rc_b: dict = None) -> str:
+    if rc_a.get("victory_reward", 0.0) > 0: return "victory"
+    if rc_a.get("defeat_penalty", 0.0) < 0: return "defeat"
+    if rc_a.get("collision_penalty", 0.0) < 0: return "collision"
+    if rc_a.get("crash_penalty", 0.0) < 0: return "crash"
+    if rc_a.get("out_of_bounds_penalty", 0.0) < 0: return "out_of_bounds"
+    if rc_a.get("opponent_crash", 0.0) > 0: return "opp_crash"
+    if rc_b and rc_b.get("crash_penalty", 0.0) < 0: return "opp_crash"
+    
+    return "truncation"
+
+def evaluate_target(target_checkpoint, episodes_per_test=10):
+    target_path = Path(target_checkpoint)
+    if not target_path.exists():
+        target_path = Path(target_checkpoint + ".zip")
+        if not target_path.exists():
+            raise FileNotFoundError(f"Checkpoint bulunamadı: {target_checkpoint}")
+
+    cfg = read_run_metadata(str(target_path.parent))
+    eval_dir = Path("tasks/dogfight/eval_results") / target_path.parent.name
+    output_file = f"{eval_dir}_{target_path.stem}_eval_results.txt"
+    
+    behaviors = ["straight", "weaving", "defensive", "aggressive", "jinking", "break_extend"]
+    ic_modes = ["random", "neutral", "offensive", "defensive"]
+    run_folders = ["20260904_144112", "20260905_110356", "20260905_230308"]
+    base_dir = Path("tasks/dogfight/models_checkpoints")
+
+    # Hedef modeli RAM'e 1 kere yüklüyoruz
+    print(f"\n[{target_path.parent.name}/{target_path.stem}] yükleniyor...")
+    model_a = PPO.load(str(target_path), device="auto")
+
+    with open(output_file, "w", encoding="utf-8") as f:
+        f.write(f"=== TEST EDİLEN MODEL: {target_path.parent.name}/{target_path.stem} ===\n\n")
+
+        # ==========================================
+        # BÖLÜM 1: SCRIPTED BOTLARA KARŞI TEST
+        # ==========================================
+        f.write("==========================================================\n")
+        f.write("BÖLÜM 1: KURAL TABANLI BOTLARA (DUMMY) KARŞI PERFORMANS\n")
+        f.write("==========================================================\n\n")
+        
+        for behavior in behaviors:
+            f.write(f"\n--- Rakip Bot: {behavior.upper()} ---\n")
+            print(f"Bot testi yapılıyor: {behavior}")
+            
+            for ic in ic_modes:
+                env = SelfPlayDogfightEnv(
+                    render_mode="debug", reward_weights=cfg["reward_weights"],
+                    dummy_opponent=True, opponent_behavior=behavior
+                )
+                env.ic_mode = ic
+                env = ss.black_death_v3(env)
+                env = ss.frame_stack_v1(env, stack_size=cfg["stack_size"])
+                env = ss.pettingzoo_env_to_vec_env_v1(env)
+                env = ss.concat_vec_envs_v1(env, num_vec_envs=1, num_cpus=1, base_class="stable_baselines3")
+                
+                outcomes = {"victory": 0, "defeat": 0, "collision": 0, "crash": 0, "out_of_bounds": 0, "opp_crash": 0, "truncation": 0}
+                metrics_agg = {"a_en": [], "o_en": [], "a_wez": [], "o_wez": [], "a_f": [], "o_f": [], "a_vf": [], "o_vf": [], "a_dom": [], "o_dom": []}
+                total_steps = 0
+                
+                for ep in range(episodes_per_test):
+                    obs = env.reset()
+                    done = False
+                    ep_steps = 0
+                    last_info = None
+                    
+                    while not done and ep_steps < 3000:
+                        action, _ = model_a.predict(obs, deterministic=True)
+                        obs, _, dones, infos = env.step(action)
+                        ep_steps += 1
+                        if infos[0].get("reward_components"): last_info = infos[0]
+                        done = dones[0]
+                    
+                    total_steps += ep_steps
+                    outcomes[classify(last_info["reward_components"])] += 1
+                    
+                    em = last_info["eval_metrics"]
+                    metrics_agg["a_en"].append(last_info["energy"])
+                    metrics_agg["o_en"].append(last_info.get("opponent_debug", {}).get("energy", 0))
+                    metrics_agg["a_wez"].append(em["agent_1"]["total_wez_time"])
+                    metrics_agg["o_wez"].append(em["agent_2"]["total_wez_time"])
+                    metrics_agg["a_f"].append(em["agent_1"]["fine_aim_time"])
+                    metrics_agg["o_f"].append(em["agent_2"]["fine_aim_time"])
+                    metrics_agg["a_vf"].append(em["agent_1"]["very_fine_aim_time"])
+                    metrics_agg["o_vf"].append(em["agent_2"]["very_fine_aim_time"])
+                    metrics_agg["a_dom"].append(em["agent_1"]["dominance_time"])
+                    metrics_agg["o_dom"].append(em["agent_2"]["dominance_time"])
+                
+                f.write(f"  Başlangıç: {ic.upper():<10} | Win: {outcomes['victory']:<2} | Defeat: {outcomes['defeat']:<2} | Çarpışma: {outcomes['collision']:<2} | Çakılma: {outcomes['crash']:<2} | M.Kill (Rakip Çak.): {outcomes['opp_crash']:<2} | OOB: {outcomes['out_of_bounds']:<2} | Timeout: {outcomes['truncation']:<2}\n")
+                f.write(f"    Ort. Adım: {total_steps/episodes_per_test:<4.0f} | Ort. Enerji: {np.mean(metrics_agg['a_en']):.0f} vs {np.mean(metrics_agg['o_en']):.0f} | Ort. Üstünlük: {np.mean(metrics_agg['a_dom']):.1f} adım vs {np.mean(metrics_agg['o_dom']):.1f} adım\n")
+                f.write(f"    Ort. WEZ: {np.mean(metrics_agg['a_wez']):.1f} adım vs {np.mean(metrics_agg['o_wez']):.1f} adım | Ort. Fine(<3°): {np.mean(metrics_agg['a_f']):.1f} adım vs {np.mean(metrics_agg['o_f']):.1f} adım | Ort. VeryFine(<1°): {np.mean(metrics_agg['a_vf']):.1f} adım vs {np.mean(metrics_agg['o_vf']):.1f} adım\n")
+                f.flush()
+
+        # ==========================================
+        # BÖLÜM 2: GEÇMİŞ CHECKPOINTLERE KARŞI TEST
+        # ==========================================
+        f.write("\n==========================================================\n")
+        f.write("BÖLÜM 2: GEÇMİŞ MODELLERE (RL) KARŞI ÇAPRAZ TEST\n")
+        f.write("==========================================================\n")
+
+        for run_id in run_folders:
+            folder_path = base_dir / run_id
+            if not folder_path.exists(): continue
+            checkpoints = sorted(folder_path.glob("ppo_dogfight_*_steps.zip"), key=lambda x: int(x.stem.split("_")[-2]))
+            
+            f.write(f"\n--- Rakip Havuzu: {run_id} ---\n")
+            
+            for ckpt in checkpoints:
+                model_b_path = str(ckpt)
+                print(f"RL Testi yapılıyor: {ckpt.name}")
+                model_b = PPO.load(model_b_path, device="auto")
+                
+                f.write(f"\n  Rakip Checkpoint: {ckpt.name}\n")
+                
+                for ic in ic_modes:
+                    # RL rakipler için dummy_opponent=False ile 2 ajanlı ortam
+                    env = SelfPlayDogfightEnv(
+                        render_mode="none", reward_weights=cfg["reward_weights"], dummy_opponent=False
+                    )
+                    env.ic_mode = ic
+                    env = ss.black_death_v3(env)
+                    env = ss.frame_stack_v1(env, stack_size=cfg["stack_size"])
+                    env = ss.pettingzoo_env_to_vec_env_v1(env)
+                    env = ss.concat_vec_envs_v1(env, num_vec_envs=1, num_cpus=1, base_class="stable_baselines3")
+                    
+                    outcomes = {"victory": 0, "defeat": 0, "collision": 0, "crash": 0, "out_of_bounds": 0, "opp_crash": 0, "truncation": 0}                    
+                    metrics_agg = {"a_en": [], "o_en": [], "a_wez": [], "o_wez": [], "a_f": [], "o_f": [], "a_vf": [], "o_vf": [], "a_dom": [], "o_dom": []}
+                    total_steps = 0
+                    
+                    for ep in range(episodes_per_test):
+                        obs = env.reset()
+                        done = False
+                        ep_steps = 0
+                        last_infos = None 
+                        
+                        while not done and ep_steps < 3000:
+                            action_a, _ = model_a.predict(obs[0:1], deterministic=True)
+                            action_b, _ = model_b.predict(obs[1:2], deterministic=True)
+                            action = np.concatenate([action_a, action_b], axis=0)
+                            
+                            obs, _, dones, infos = env.step(action)
+                            ep_steps += 1
+                            
+                            if infos[0].get("reward_components"): 
+                                last_infos = infos
+                                
+                            done = any(dones) # Biri ölürse maç biter
+                        
+                        total_steps += ep_steps
+                        rc_b = last_infos[1].get("reward_components") if len(last_infos) > 1 else None
+                        outcomes[classify(last_infos[0]["reward_components"], rc_b)] += 1
+                        
+                        em = last_infos[0]["eval_metrics"]
+                        
+                        # --- GÜVENLİ VERİ ÇEKME BLOĞU ---
+                        metrics_agg["a_en"].append(last_infos[0].get("energy", 0))
+                        
+                        # Ajan 2 de gerçek bir model olduğu için enerjisini doğrudan kendi info'sundan alıyoruz
+                        opp_energy = last_infos[1].get("energy", 0) if len(last_infos) > 1 else 0
+                        metrics_agg["o_en"].append(opp_energy)
+                        
+                        metrics_agg["a_wez"].append(em["agent_1"]["total_wez_time"])
+                        metrics_agg["o_wez"].append(em["agent_2"]["total_wez_time"])
+                        metrics_agg["a_f"].append(em["agent_1"]["fine_aim_time"])
+                        metrics_agg["o_f"].append(em["agent_2"]["fine_aim_time"])
+                        metrics_agg["a_vf"].append(em["agent_1"]["very_fine_aim_time"])
+                        metrics_agg["o_vf"].append(em["agent_2"]["very_fine_aim_time"])
+                        metrics_agg["a_dom"].append(em["agent_1"]["dominance_time"])
+                        metrics_agg["o_dom"].append(em["agent_2"]["dominance_time"])
+                        # --------------------------------
+                    
+                    f.write(f"  Başlangıç: {ic.upper():<10} | Win: {outcomes['victory']:<2} | Defeat: {outcomes['defeat']:<2} | Çarpışma: {outcomes['collision']:<2} | Çakılma: {outcomes['crash']:<2} | M.Kill (Rakip Çak.): {outcomes['opp_crash']:<2} | OOB: {outcomes['out_of_bounds']:<2} | Timeout: {outcomes['truncation']:<2}\n")
+                    f.write(f"      Ort. Adım: {total_steps/episodes_per_test:<4.0f} | Ort. Enerji: {np.mean(metrics_agg['a_en']):.0f} vs {np.mean(metrics_agg['o_en']):.0f} | Ort. Üstünlük: {np.mean(metrics_agg['a_dom']):.1f} adım vs {np.mean(metrics_agg['o_dom']):.1f} adım\n")
+                    f.write(f"      Ort. WEZ: {np.mean(metrics_agg['a_wez']):.1f} adım vs {np.mean(metrics_agg['o_wez']):.1f} adım | Ort. Fine(<3°): {np.mean(metrics_agg['a_f']):.1f} adım vs {np.mean(metrics_agg['o_f']):.1f} adım | Ort. VeryFine(<1°): {np.mean(metrics_agg['a_vf']):.1f} adım vs {np.mean(metrics_agg['o_vf']):.1f} adım\n")
+                    f.flush()
+                
+                # Çakışmaları önlemek ve RAM'i temizlemek için rakip modeli sil
+                del model_b
+                gc.collect()
+                if torch.cuda.is_available():
+                    torch.cuda.empty_cache()
+        
+
+    print(f"\n[BAŞARILI] Tüm testler bitti! Sonuçlar '{output_file}' dosyasına yazıldı.")
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--checkpoint", required=True, help="Test edilecek modelin tam yolu veya adı (örn: tasks/dogfight/models_checkpoints/20260905_230308/ppo_dogfight_99998720_steps)")
+    parser.add_argument("--episodes", type=int, default=10, help="Her senaryo için oynanacak maç sayısı")
+    args = parser.parse_args()
+    
+    evaluate_target(args.checkpoint, args.episodes)

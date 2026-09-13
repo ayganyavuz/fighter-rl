@@ -24,11 +24,22 @@ def classify(rc_a: dict, rc_b: dict = None) -> str:
     if rc_a.get("victory_reward", 0.0) > 0: return "victory"
     if rc_a.get("defeat_penalty", 0.0) < 0: return "defeat"
     if rc_a.get("collision_penalty", 0.0) < 0: return "collision"
-    if rc_a.get("crash_penalty", 0.0) < 0: return "crash"
+
+    # Bug fix: the old version checked rc_a's own crash first and returned
+    # immediately, so a genuine MUTUAL crash (both agents hit the 1000ft floor
+    # in the same episode -- confirmed via telemetry to be common, not rare)
+    # was always attributed as "crash" (our fault only) and never reached the
+    # opp_crash check below. Now both sides are checked before deciding.
+    a_crashed = rc_a.get("crash_penalty", 0.0) < 0
+    b_crashed = (rc_b is not None and rc_b.get("crash_penalty", 0.0) < 0) or rc_a.get("opponent_crash", 0.0) > 0
+    if a_crashed and b_crashed:
+        return "mutual_crash"
+    if a_crashed:
+        return "crash"
     if rc_a.get("out_of_bounds_penalty", 0.0) < 0: return "out_of_bounds"
-    if rc_a.get("opponent_crash", 0.0) > 0: return "opp_crash"
-    if rc_b and rc_b.get("crash_penalty", 0.0) < 0: return "opp_crash"
-    
+    if b_crashed:
+        return "opp_crash"
+
     return "truncation"
 
 def evaluate_target(target_checkpoint, episodes_per_test=10):
@@ -44,7 +55,7 @@ def evaluate_target(target_checkpoint, episodes_per_test=10):
     
     behaviors = ["straight", "weaving", "defensive", "aggressive", "jinking", "break_extend"]
     ic_modes = ["random", "neutral", "offensive", "defensive"]
-    run_folders = ["20260904_144112", "20260905_110356", "20260905_230308"]
+    run_folders = ["20260905_230308", "20260910_131654", "20260911_124430", "20260912_151838"]
     base_dir = Path("tasks/dogfight/models_checkpoints")
 
     # Hedef modeli RAM'e 1 kere yüklüyoruz
@@ -76,7 +87,7 @@ def evaluate_target(target_checkpoint, episodes_per_test=10):
                 env = ss.pettingzoo_env_to_vec_env_v1(env)
                 env = ss.concat_vec_envs_v1(env, num_vec_envs=1, num_cpus=1, base_class="stable_baselines3")
                 
-                outcomes = {"victory": 0, "defeat": 0, "collision": 0, "crash": 0, "out_of_bounds": 0, "opp_crash": 0, "truncation": 0}
+                outcomes = {"victory": 0, "defeat": 0, "collision": 0, "crash": 0, "mutual_crash": 0, "out_of_bounds": 0, "opp_crash": 0, "truncation": 0}
                 metrics_agg = {"a_en": [], "o_en": [], "a_wez": [], "o_wez": [], "a_f": [], "o_f": [], "a_vf": [], "o_vf": [], "a_dom": [], "o_dom": []}
                 total_steps = 0
                 
@@ -108,7 +119,7 @@ def evaluate_target(target_checkpoint, episodes_per_test=10):
                     metrics_agg["a_dom"].append(em["agent_1"]["dominance_time"])
                     metrics_agg["o_dom"].append(em["agent_2"]["dominance_time"])
                 
-                f.write(f"  Başlangıç: {ic.upper():<10} | Win: {outcomes['victory']:<2} | Defeat: {outcomes['defeat']:<2} | Çarpışma: {outcomes['collision']:<2} | Çakılma: {outcomes['crash']:<2} | M.Kill (Rakip Çak.): {outcomes['opp_crash']:<2} | OOB: {outcomes['out_of_bounds']:<2} | Timeout: {outcomes['truncation']:<2}\n")
+                f.write(f"  Başlangıç: {ic.upper():<10} | Win: {outcomes['victory']:<2} | Defeat: {outcomes['defeat']:<2} | Çarpışma: {outcomes['collision']:<2} | Çakılma: {outcomes['crash']:<2} | Karşılıklı Çak.: {outcomes['mutual_crash']:<2} | M.Kill (Rakip Çak.): {outcomes['opp_crash']:<2} | OOB: {outcomes['out_of_bounds']:<2} | Timeout: {outcomes['truncation']:<2}\n")
                 f.write(f"    Ort. Adım: {total_steps/episodes_per_test:<4.0f} | Ort. Enerji: {np.mean(metrics_agg['a_en']):.0f} vs {np.mean(metrics_agg['o_en']):.0f} | Ort. Üstünlük: {np.mean(metrics_agg['a_dom']):.1f} adım vs {np.mean(metrics_agg['o_dom']):.1f} adım\n")
                 f.write(f"    Ort. WEZ: {np.mean(metrics_agg['a_wez']):.1f} adım vs {np.mean(metrics_agg['o_wez']):.1f} adım | Ort. Fine(<3°): {np.mean(metrics_agg['a_f']):.1f} adım vs {np.mean(metrics_agg['o_f']):.1f} adım | Ort. VeryFine(<1°): {np.mean(metrics_agg['a_vf']):.1f} adım vs {np.mean(metrics_agg['o_vf']):.1f} adım\n")
                 f.flush()
@@ -145,7 +156,7 @@ def evaluate_target(target_checkpoint, episodes_per_test=10):
                     env = ss.pettingzoo_env_to_vec_env_v1(env)
                     env = ss.concat_vec_envs_v1(env, num_vec_envs=1, num_cpus=1, base_class="stable_baselines3")
                     
-                    outcomes = {"victory": 0, "defeat": 0, "collision": 0, "crash": 0, "out_of_bounds": 0, "opp_crash": 0, "truncation": 0}                    
+                    outcomes = {"victory": 0, "defeat": 0, "collision": 0, "crash": 0, "mutual_crash": 0, "out_of_bounds": 0, "opp_crash": 0, "truncation": 0}                    
                     metrics_agg = {"a_en": [], "o_en": [], "a_wez": [], "o_wez": [], "a_f": [], "o_f": [], "a_vf": [], "o_vf": [], "a_dom": [], "o_dom": []}
                     total_steps = 0
                     
@@ -191,7 +202,7 @@ def evaluate_target(target_checkpoint, episodes_per_test=10):
                         metrics_agg["o_dom"].append(em["agent_2"]["dominance_time"])
                         # --------------------------------
                     
-                    f.write(f"  Başlangıç: {ic.upper():<10} | Win: {outcomes['victory']:<2} | Defeat: {outcomes['defeat']:<2} | Çarpışma: {outcomes['collision']:<2} | Çakılma: {outcomes['crash']:<2} | M.Kill (Rakip Çak.): {outcomes['opp_crash']:<2} | OOB: {outcomes['out_of_bounds']:<2} | Timeout: {outcomes['truncation']:<2}\n")
+                    f.write(f"  Başlangıç: {ic.upper():<10} | Win: {outcomes['victory']:<2} | Defeat: {outcomes['defeat']:<2} | Çarpışma: {outcomes['collision']:<2} | Çakılma: {outcomes['crash']:<2} | Karşılıklı Çak.: {outcomes['mutual_crash']:<2} | M.Kill (Rakip Çak.): {outcomes['opp_crash']:<2} | OOB: {outcomes['out_of_bounds']:<2} | Timeout: {outcomes['truncation']:<2}\n")
                     f.write(f"      Ort. Adım: {total_steps/episodes_per_test:<4.0f} | Ort. Enerji: {np.mean(metrics_agg['a_en']):.0f} vs {np.mean(metrics_agg['o_en']):.0f} | Ort. Üstünlük: {np.mean(metrics_agg['a_dom']):.1f} adım vs {np.mean(metrics_agg['o_dom']):.1f} adım\n")
                     f.write(f"      Ort. WEZ: {np.mean(metrics_agg['a_wez']):.1f} adım vs {np.mean(metrics_agg['o_wez']):.1f} adım | Ort. Fine(<3°): {np.mean(metrics_agg['a_f']):.1f} adım vs {np.mean(metrics_agg['o_f']):.1f} adım | Ort. VeryFine(<1°): {np.mean(metrics_agg['a_vf']):.1f} adım vs {np.mean(metrics_agg['o_vf']):.1f} adım\n")
                     f.flush()

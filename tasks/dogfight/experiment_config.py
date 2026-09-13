@@ -41,6 +41,10 @@ class DogfightExperimentConfig:
     # One of SelfPlayDogfightEnv.SCRIPTED_BEHAVIORS, or "mixed" to sample a
     # behavior uniformly at each episode reset.
     opponent_behavior: str = "straight"
+    # "random" | "neutral" | "offensive" | "defensive" | "mixed" -- which
+    # _get_initial_conditions geometry each episode starts from. "mixed" (Exp
+    # 11.9+) samples per-reset using SelfPlayDogfightEnv.IC_MIXED_WEIGHTS.
+    ic_mode: str = "random"
     # Checkpoint prefix (no .zip) to warm-start from: model weights + optimizer
     # state are loaded, and the matching VecNormalize .pkl (derived from the
     # prefix) if it exists. Empty = cold start. PPO hyperparameters always come
@@ -80,6 +84,9 @@ class DogfightExperimentConfig:
             raise ValueError(
                 f"opponent_behavior '{self.opponent_behavior}' not in {valid_behaviors}"
             )
+        valid_ic_modes = ("random", "neutral", "offensive", "defensive", "mixed")
+        if self.ic_mode not in valid_ic_modes:
+            raise ValueError(f"ic_mode '{self.ic_mode}' not in {valid_ic_modes}")
         if self.init_from_checkpoint and not Path(f"{self.init_from_checkpoint}.zip").exists():
             raise FileNotFoundError(
                 f"init_from_checkpoint '{self.init_from_checkpoint}.zip' does not exist"

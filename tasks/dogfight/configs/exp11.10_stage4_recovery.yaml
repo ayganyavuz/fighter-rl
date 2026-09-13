@@ -1,0 +1,110 @@
+name: exp11.10_stage4_recovery
+
+reward_weights:
+  survival_reward: 0.0
+  g_limit_penalty: 1.0
+  action_penalty: 1.0
+  offensive_reward: 1.0
+  delta_energy_reward: 0.1
+  distance_reward: 1.0
+  wez_reward: 1.0
+  crash_penalty: 1.0
+  out_of_bounds_penalty: 1.0
+  victory_reward: 1.0
+  defeat_penalty: 1.0
+  danger_penalty: 1.0
+  collision_penalty: 1.0
+  proximity_penalty: 1.0
+  roll_penalty: 1.0
+  low_altitude_penalty: 1.0
+  time_penalty: 1.0
+  energy_trend_penalty: 0.5
+  recovery_reward: 1.0
+
+offensive_gate_outer_ft: 30000.0
+offensive_gate_span_ft: 24000.0
+
+activation_fn: relu
+net_arch:
+  pi: [256, 128, 64]
+  vf: [256, 256, 128]
+
+lr: 0.0003
+n_steps: 1024
+n_epochs: 5
+ent_coef: 0.0
+batch_size: 16384
+gamma: 0.99
+
+total_timesteps: 100000000
+
+dummy_opponent: false
+stack_size: 4
+num_vec_envs: 256
+clip_reward: 10.0
+
+opponent_behavior: straight  # ignored in league mode
+ic_mode: mixed  # 55% random / 10% offensive / 15% neutral / 20% defensive per reset
+init_from_checkpoint: tasks/dogfight/models_checkpoints/stage3_selfplay/ppo_dogfight_99998720_steps
+
+league: true
+league_snapshot_freq: 5000000
+symmetric_wez: true
+reset_log_std: 0.4
+
+notes: >
+  Exp 11.10 (Stage 4): Recovery Reward.
+  Same reward profile as Exp 11.9 (energy_trend_penalty at 0.5, TTC head-on fix,
+  fine aim multiplier, and danger_penalty symmetry all still active -- code
+  changes, always on; ic_mode=mixed kept since 11.9 confirmed it works decisively
+  over pure "random"). Main change: new `recovery_reward` -- see EXPERIMENTS.md
+  for the full hypothesis. IC_MIXED_WEIGHTS also rebalanced 40/15/20/25 ->
+  55/10/15/20 (random/offensive/neutral/defensive), a secondary tweak riding
+  along with the main test, not a fix for anything broken. `low_altitude_penalty`
+  also changed quadratic->linear (same 3000ft onset/-1.0 cap) since the
+  quadratic shape was too weak through the top half of the zone.
+  Warm-started from the Stage 3 checkpoint (same base as 11.6/11.7/11.8/11.9),
+  not from 11.9's own 100M-step result -- same reasoning each prior Stage 4
+  experiment used: don't retrofit a new mechanism onto 100M steps of habits
+  formed without it, give the new signal the whole run to shape behavior
+  cleanly, and keep this an equal-budget A/B against 11.9.
+
+  Motivation, from two independent findings this round:
+  1. A measurement bug was found in eval_advanced.py's `classify()`: it checks
+     the tested agent's own crash_penalty before ever checking the opponent's,
+     so a genuine *mutual* crash (both agents fly into the ground -- confirmed
+     via telemetry in both a pre-11.8 and an 11.9 repro, where the opponent's
+     own crash_penalty was also -100 in the same episode) is always attributed
+     as "our crash," never surfaced as M.Kill. Not yet fixed as of this run, so
+     historical crash-rate numbers (11.6-11.9) likely overstate unilateral
+     failure -- but the underlying physical fact (our agent's own altitude
+     also hits the 1000ft floor) is real regardless of how it's labeled, which
+     is what this experiment targets directly.
+  2. A same-opponent rollout-debug repro (11.9's final checkpoint, OFFENSIVE
+     start, vs an old undertrained 11.6-era checkpoint it never saw in its own
+     self-play lineage) showed the tested agent dominating positionally
+     (offensive_reward peaked near 1.0) but unable to convert to a WEZ lock --
+     falling into a repeated close/overshoot/re-engage cycle (`distance_reward`
+     oscillating +-0.5, two sharp `proximity_penalty` spikes) that bled both
+     aircraft's energy into a mutual crash at ~750 steps. This shows the
+     "unresolved engagement -> energy bleed -> crash" mechanism is not specific
+     to the DEFENSIVE role or fixed by ic_mode alone -- it recurs against any
+     opponent style the agent's own self-play lineage never exposed it to.
+
+  Root cause: every existing altitude/energy mechanism is purely punitive.
+  `energy_trend_penalty` and `low_altitude_penalty` say "this is bad" but never
+  "this correction is good"; `delta_energy_reward` is opponent-relative AND
+  gated to *above* 3000ft -- exactly backwards, since it goes silent right
+  where the agent most needs a positive signal. There has never been an
+  unconditional, unilateral reward for the single most important survival
+  action (climbing back to safety), regardless of the opponent or whether the
+  engagement is resolving.
+
+  Hypothesis: `recovery_reward` -- unconditional credit for positive climb rate
+  whenever below 5000ft (RECOVERY_ALT_THRESHOLD_FT), independent of the
+  opponent's state -- gives the agent an always-available "bail out" incentive
+  that the punitive-only terms never provided. Expect: crash rate (including
+  the mutual-crash cases the classify() bug currently hides) to drop in
+  DEFENSIVE and in cross-lineage OFFENSIVE matchups like the one that surfaced
+  this round, without meaningfully hurting WEZ/victory rates (the reward only
+  fires below 5000ft, so it shouldn't discourage normal high-altitude BFM).

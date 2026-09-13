@@ -1,0 +1,109 @@
+name: exp11.9_stage4_ic_mix
+
+reward_weights:
+  survival_reward: 0.0
+  g_limit_penalty: 1.0
+  action_penalty: 1.0
+  offensive_reward: 1.0
+  delta_energy_reward: 0.1
+  distance_reward: 1.0
+  wez_reward: 1.0
+  crash_penalty: 1.0
+  out_of_bounds_penalty: 1.0
+  victory_reward: 1.0
+  defeat_penalty: 1.0
+  danger_penalty: 1.0
+  collision_penalty: 1.0
+  proximity_penalty: 1.0
+  roll_penalty: 1.0
+  low_altitude_penalty: 1.0
+  time_penalty: 1.0
+  energy_trend_penalty: 0.5
+
+offensive_gate_outer_ft: 30000.0
+offensive_gate_span_ft: 24000.0
+
+activation_fn: relu
+net_arch:
+  pi: [256, 128, 64]
+  vf: [256, 256, 128]
+
+lr: 0.0003
+n_steps: 1024
+n_epochs: 5
+ent_coef: 0.0
+batch_size: 16384
+gamma: 0.99
+
+total_timesteps: 100000000
+
+dummy_opponent: false
+stack_size: 4
+num_vec_envs: 256
+clip_reward: 10.0
+
+opponent_behavior: straight  # ignored in league mode
+ic_mode: mixed  # 40% random / 15% offensive / 20% neutral / 25% defensive per reset
+init_from_checkpoint: tasks/dogfight/models_checkpoints/stage3_selfplay/ppo_dogfight_99998720_steps
+
+league: true
+league_snapshot_freq: 5000000
+symmetric_wez: true
+reset_log_std: 0.4
+
+notes: >
+  Exp 11.9 (Stage 4): IC Mode Mixing + Danger Penalty Symmetry.
+  Same reward profile as Exp 11.8 (energy_trend_penalty + TTC head-on fix + fine
+  aim multiplier all still active -- those are code changes, always on), plus one
+  more code change landed just before launch: danger_penalty (paid while inside
+  the opponent's WEZ) used to be flat -2.0*weight regardless of opp_ata_rad --
+  sitting at the loose 15deg edge of their cone cost the same as being dead
+  center in their sights, so there was no escalating urgency to break the lock
+  before it tightened. Now mirrors the Fine Aim multiplier exactly: ramps
+  1.0x-3.0x quadratically as opp_ata_rad tightens toward 0deg (same
+  FINE_AIM_MAX_MULT). Verified live: a defending agent's danger_penalty varied
+  -4.97 to -2.35 over one WEZ hold instead of a flat -2.0.
+  energy_trend_penalty weight was also lowered 1.0->0.5 just before launch (not
+  part of the original plan to keep this an isolated ic_mode-only test -- noted
+  here so the eventual results reading accounts for it).
+  The other new variable vs 11.8: ic_mode=mixed instead of the implicit "random"
+  every prior Stage 4 run (11.1-11.8) used with no exceptions.
+  Warm-started from the Stage 3 checkpoint (same as 11.6/11.7/11.8), not from
+  11.8's own 100M-step result -- same reasoning as 11.8's own choice: 11.8's
+  final checkpoint has 100M steps of "never practiced defensive recovery" baked
+  in, so retrofitting ic_mode-mixing on top of it risks fighting an already-
+  settled passive-defense habit rather than learning cleanly from step 0.
+
+  Motivation: eval_advanced.py on Exp 11.8's final checkpoint showed DEFENSIVE
+  Fine(<3 deg)/VeryFine(<1 deg) aim time at exactly 0.00 across all 67 cross-play
+  matchups -- the agent never once achieved a tight tracking lock when starting
+  defensive, and DEFENSIVE win rate had collapsed to 11% (from ~30% in 11.6/11.7)
+  while defeat rose to 55%. A same-opponent rollout-debug repro on the new
+  checkpoint showed the *exact same* failure mechanism as pre-11.8 (monotonic
+  altitude bleed over ~700 steps, AoA still 8-13 deg, not a stall) and
+  energy_trend_penalty's accumulated total was statistically identical (~-299)
+  to the pre-fix model -- i.e. the agent had not learned to reduce it at all
+  despite 100M steps of exposure.
+  Root cause found in code, not reward shaping: `ic_mode` is never set anywhere
+  in ppo_training.py/cont_train.py, so `_get_initial_conditions`'s
+  `getattr(self, "ic_mode", "random")` has silently defaulted to "random" for
+  every Stage 4 experiment to date. The "random" IC generator draws each
+  agent's yaw independently and uniformly over 0-360 deg, so the aligned,
+  sustained six-o'clock chase (DEFENSIVE) or head-on (NEUTRAL) geometries
+  eval_advanced.py tests are essentially probability-zero at reset -- the agent
+  has never once practiced starting at a severe, sustained disadvantage and
+  recovering from it. This plausibly explains both the DEFENSIVE win-rate
+  collapse (never-practiced skill, not a bad reward gradient) and why
+  energy_trend_penalty produced ~zero measurable change in that specific
+  repro (state distribution mismatch -- the penalty had almost no relevant
+  training data to act on).
+
+  Hypothesis: training with ic_mode=mixed (40% random / 15% offensive / 20%
+  neutral / 25% defensive, weighted toward DEFENSIVE as the worst-performing
+  and OFFENSIVE light since it is already ~solved) should give the agent actual
+  repeated exposure to, and gradient on, defensive-recovery and head-on
+  decision-making. Expect DEFENSIVE win rate and Fine/VeryFine aim time to rise
+  from Exp 11.8's near-zero, and energy_trend_penalty's per-episode total to
+  actually start shrinking (evidence the agent is learning to act on it, not
+  just carrying it as a fixed background cost). RANDOM/OFFENSIVE eval numbers
+  are expected to stay roughly flat since those were never the problem.

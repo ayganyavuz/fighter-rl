@@ -1,3 +1,5 @@
+from collections import deque
+
 import numpy as np
 from gymnasium import spaces
 from lib.base_env import BaseEnv
@@ -62,7 +64,61 @@ class SelfPlayDogfightEnv(BaseEnv):
         "roll_penalty": 1.0,
         "low_altitude_penalty": 1.0,
         "time_penalty": 1.0,
+        "energy_trend_penalty": 1.0,
+        "recovery_reward": 1.0,
     }
+
+    # Rolling-window specific-energy trend penalty (Exp 11.8): penalizes a
+    # sustained net loss of *own* specific energy (altitude + kinetic, not
+    # altitude alone) over the window, independent of current altitude and of
+    # the opponent's energy. Catches a slow scissors bleed at any altitude,
+    # long before low_altitude_penalty's <3000ft gate would ever see it, while
+    # a clean dive/zoom (altitude traded for airspeed, energy conserved) stays
+    # unpenalized.
+    ENERGY_TREND_WINDOW_STEPS = 100  # ~6.7s of sim time (60Hz / 4 substeps)
+    ENERGY_TREND_NORM_FT = 5000.0
+
+    # Recovery Reward (Exp 11.10): energy_trend_penalty and low_altitude_penalty
+    # are both purely punitive -- they say "this is bad" but never "this
+    # corrective action is good". Unlike delta_energy_reward (opponent-relative,
+    # gated to *above* 3000ft -- exactly backwards for this purpose), this pays
+    # unconditionally for climbing while below the threshold, regardless of the
+    # opponent's state or whether the engagement is resolving. Gives the agent
+    # an always-available, unilateral "bail out" incentive.
+    RECOVERY_ALT_THRESHOLD_FT = 5000.0
+    RECOVERY_CLIMB_NORM_FPS = 200.0
+
+    # Mutual head-on standoff (Exp 11.8): neither side has an angular
+    # advantage (both ATA < gate), so closing further is just racing toward a
+    # collision, not a tactical gain. Gates both the distance_reward cap and
+    # the TTC term folded into proximity_penalty. A real offensive closure (on
+    # someone's tail) never satisfies this -- their opp_ata_rad stays large.
+    HEAD_ON_GATE_RAD = np.radians(60.0)
+    HEAD_ON_CAP_FT = 6000.0
+    TTC_ONSET_S = 3.0  # time-to-collision below which proximity_penalty starts ramping
+
+    # ic_mode="mixed" (Exp 11.9): training with a fully-random IC generator never
+    # produces the aligned, sustained NEUTRAL/OFFENSIVE/DEFENSIVE geometries used
+    # by eval_advanced.py -- independent random headings for both agents make an
+    # exact head-on or six-o'clock chase essentially probability-zero at reset.
+    # DEFENSIVE recovery in particular was never practiced in ~100M steps of any
+    # prior Stage 4 experiment.
+    # Weights (Exp 11.10): 55/10/15/20 (random/offensive/neutral/defensive) --
+    # shifted from 11.9's 40/15/20/25 toward more RANDOM exposure (general-
+    # purpose robustness against varied/unfamiliar opponent behavior, e.g. the
+    # cross-lineage OFFENSIVE failure found in Exp 11.9) now that DEFENSIVE has
+    # already gotten a decisive practice boost (peaked 81% win in 11.9); still
+    # keeps DEFENSIVE the largest of the three structured modes, OFFENSIVE the
+    # lightest (already ~solved).
+    IC_MIXED_MODES = ("random", "offensive", "neutral", "defensive")
+    IC_MIXED_WEIGHTS = (0.55, 0.10, 0.15, 0.20)
+
+    # Fine Aim multiplier (Exp 11.8): wez_reward used to pay the same flat rate
+    # anywhere inside the 15deg WEZ cone, so there was no incentive to tighten
+    # the shot once inside it. Scales wez_reward up (quadratically, so the
+    # marginal gain accelerates as ATA tightens) toward FINE_AIM_MAX_MULT at a
+    # perfect 0deg lock; unchanged (1.0x) at the old 15deg edge.
+    FINE_AIM_MAX_MULT = 3.0
 
     # Every scripted-opponent behavior _drive_scripted_opponent implements.
     # "mixed" (accepted by __init__/configs) is not itself a behavior: it samples
@@ -87,6 +143,7 @@ class SelfPlayDogfightEnv(BaseEnv):
         league_pool_dir="",
         stack_size=4,
         symmetric_wez=False,
+        ic_mode="random",
     ):
         super().__init__(number_of_agents=2, render_mode=render_mode, aircraft="f16")
 
@@ -107,6 +164,11 @@ class SelfPlayDogfightEnv(BaseEnv):
         # defeat and the learner takes defeat_penalty -- making the self-play
         # arms-race two-sided (the learner is pushed to not-lose, not just to win).
         self.symmetric_wez = bool(symmetric_wez)
+        # "random" | "neutral" | "offensive" | "defensive" | "mixed" (Exp 11.9):
+        # samples one of the four per episode reset, see _get_initial_conditions.
+        # External callers (eval_advanced.py, rollout debug scripts) also set
+        # self.ic_mode directly post-construction to force one specific mode.
+        self.ic_mode = ic_mode
         # Opponent policies are cached at module scope (shared across this worker's
         # env instances) -- see _load_opponent_policy. Per-episode handle + obs
         # stack live on the instance.
@@ -173,6 +235,12 @@ class SelfPlayDogfightEnv(BaseEnv):
         self._prev_action = {
             agent: np.zeros(3, dtype=np.float32) for agent in self.possible_agents
         }
+
+        # Rolling window of own specific-energy samples, for energy_trend_penalty.
+        self._energy_history = {
+            agent: deque(maxlen=self.ENERGY_TREND_WINDOW_STEPS)
+            for agent in self.possible_agents
+        }
         self.reward_components = {
             agent: {
                 "survival_reward": 0.0,
@@ -192,6 +260,8 @@ class SelfPlayDogfightEnv(BaseEnv):
                 "roll_penalty": 0.0,
                 "low_altitude_penalty": 0.0,
                 "time_penalty": 0.0,
+                "energy_trend_penalty": 0.0,
+                "recovery_reward": 0.0,
                 # Telemetry-only marker (not a weighted reward, not added to the
                 # returned reward): set to 1.0 on the step the league opponent
                 # flies into the ground, so the metrics callback can classify the
@@ -203,6 +273,11 @@ class SelfPlayDogfightEnv(BaseEnv):
 
     def _get_initial_conditions(self):
         ic_mode = getattr(self, "ic_mode", "random")
+        if ic_mode == "mixed":
+            ic_mode = np.random.choice(self.IC_MIXED_MODES, p=self.IC_MIXED_WEIGHTS)
+        # Resolved per-episode mode (concrete, never "mixed") -- consumed by
+        # _get_info for DogfightMetricsCallback's per-scenario win-rate logging.
+        self._active_ic_mode = ic_mode
         pitch_noise = np.random.uniform(-0.05, 0.05)
         roll_noise = np.random.uniform(-0.05, 0.05)
         if ic_mode == "random":
@@ -261,6 +336,7 @@ class SelfPlayDogfightEnv(BaseEnv):
                 self.reward_components[agent][key] = 0.0
             self._step_cache[agent] = {"ata_rad": 0.0, "aa_rad": 0.0, "dist_ft": 0.0}
             self._prev_action[agent] = np.zeros(3, dtype=np.float32)
+            self._energy_history[agent] = deque(maxlen=self.ENERGY_TREND_WINDOW_STEPS)
 
         # 5% chance in league mode to use a scripted opponent (Anchor Agent) to prevent meta-overfitting
         self._is_mixed_league_scripted = False
@@ -599,6 +675,11 @@ class SelfPlayDogfightEnv(BaseEnv):
         if self.dummy_opponent:
             info["opponent_behavior"] = str(self._active_opponent_behavior)
 
+        # Which _get_initial_conditions geometry this episode started from
+        # (resolved per episode when ic_mode="mixed") -- consumed by
+        # DogfightMetricsCallback for per-scenario win-rate logging.
+        info["ic_mode"] = str(getattr(self, "_active_ic_mode", "random"))
+
         # In dummy mode the scripted opponent is not an RL agent, so it has no info of
         # its own. Attach its debug telemetry here so a viewer can still render it.
         if self.dummy_opponent and self.render_mode == "debug":
@@ -646,6 +727,12 @@ class SelfPlayDogfightEnv(BaseEnv):
         # Yaklaşma ödülü (Pozitif ise yaklaşıyorlar)
         distance_delta = self.prev_dist - current_dist if self.prev_dist > 0 else 0.0
         self.prev_dist = current_dist
+
+        # Closure rate (ft/s), for the TTC-based term folded into proximity_penalty
+        # below. Reuses distance_delta rather than re-deriving from velocity
+        # vectors -- same quantity, no extra JSBSim reads.
+        dt = self.substeps / self.sim_rate_hz
+        closure_fps = distance_delta / dt if dt > 0 else 0.0
 
         for agent_id in self.possible_agents:
             if agent_id not in self.agents:
@@ -781,6 +868,43 @@ class SelfPlayDogfightEnv(BaseEnv):
                 step_reward += g_limit_p
             self.reward_components[agent_id]["g_limit_penalty"] = g_limit_p
 
+            # Energy Trend (Exp 11.8) — sustained loss of *own* specific energy
+            # (altitude + kinetic) over a rolling window, independent of current
+            # altitude and of the opponent. A clean dive/zoom (altitude traded for
+            # airspeed, energy conserved) does not trigger this; only genuine
+            # dissipation (e.g. a sustained-G scissors bleeding energy to drag)
+            # does. Window is filled with pre-step energy before this step's
+            # sample is appended, so the comparison is strictly N steps back.
+            energy_history = self._energy_history[agent_id]
+            trend_p = 0.0
+            if len(energy_history) == energy_history.maxlen:
+                energy_drop = energy_history[0] - specific_energy
+                trend_p = (
+                    -1.0
+                    * float(np.clip(energy_drop / self.ENERGY_TREND_NORM_FT, 0.0, 1.0))
+                    * self.reward_weights.get("energy_trend_penalty", 0.0)
+                )
+                step_reward += trend_p
+            energy_history.append(specific_energy)
+            self.reward_components[agent_id]["energy_trend_penalty"] = trend_p
+
+            # Recovery Reward (Exp 11.10) — unconditional, unilateral "bail out"
+            # incentive: paid for positive climb rate whenever below
+            # RECOVERY_ALT_THRESHOLD_FT, independent of the opponent and of
+            # whether the engagement is resolving. Complements the purely
+            # punitive energy_trend_penalty/low_altitude_penalty (which say
+            # "this is bad" but never "this correction is good") and fills the
+            # gap delta_energy_reward leaves below 3000ft (it only pays above).
+            recovery_reward = 0.0
+            if current_alt < self.RECOVERY_ALT_THRESHOLD_FT:
+                climb_fps = fdm["velocities/h-dot-fps"]
+                recovery_reward = (
+                    np.clip(climb_fps / self.RECOVERY_CLIMB_NORM_FPS, 0.0, 1.0)
+                    * self.reward_weights.get("recovery_reward", 0.0)
+                )
+                step_reward += recovery_reward
+            self.reward_components[agent_id]["recovery_reward"] = recovery_reward
+
             # Stability — penalize control rate (jitter), not sustained deflection, so
             # holding a hard turn is free while rapid aileron/elevator reversals are taxed.
             agent_actions = actions[agent_id]
@@ -835,30 +959,56 @@ class SelfPlayDogfightEnv(BaseEnv):
                 step_reward += en_reward
             self.reward_components[agent_id]["delta_energy_reward"] = en_reward
 
-            # Closing reward — strong, bounded pull toward the merge.
+            opp_ata_rad = np.pi - aa_rad
+            is_mutual_headon = (
+                ata_rad < self.HEAD_ON_GATE_RAD and opp_ata_rad < self.HEAD_ON_GATE_RAD
+            )
+
+            # Closing reward — strong, bounded pull toward the merge. Capped at
+            # zero inside a mutual head-on standoff (Exp 11.9): neither side has
+            # an angle there, so closing further is just racing toward a
+            # collision, not a tactical gain. Opening (negative distance_delta)
+            # still gets its normal (negative) value -- only the positive,
+            # closing side is capped.
             dist_reward = (
                 np.clip(distance_delta / 80.0, -0.5, 0.5)
                 * self.reward_weights["distance_reward"]
             )
+            if is_mutual_headon and current_dist < self.HEAD_ON_CAP_FT:
+                dist_reward = min(dist_reward, 0.0)
             step_reward += dist_reward
             self.reward_components[agent_id]["distance_reward"] = dist_reward
 
-            opp_ata_rad = np.pi - aa_rad
             in_opp_wez = current_dist < 3000.0 and opp_ata_rad < (15.0 * np.pi / 180.0)
 
             in_wez = current_dist < 3000.0 and ata_rad < (15.0 * np.pi / 180.0)
 
-            # Savunma (Danger Zone) Cezası
+            # Savunma (Danger Zone) Cezası -- mirrors the Fine Aim multiplier on
+            # wez_reward: flat regardless of opp_ata_rad used to mean sitting at
+            # the loose 15deg edge of the opponent's cone cost the same as being
+            # dead-center in their sights, so there was no escalating urgency to
+            # break the lock before it tightens. Now ramps 1.0x-3.0x quadratically
+            # as opp_ata_rad tightens toward 0deg, same shape/cap as FINE_AIM_MAX_MULT.
             danger_p = 0.0
             if in_opp_wez:
-                danger_p = -2.0 * self.reward_weights.get("danger_penalty", 0.0)
+                opp_ata_deg = opp_ata_rad * 180.0 / np.pi
+                danger_quality = np.clip(1.0 - opp_ata_deg / 15.0, 0.0, 1.0)
+                danger_mult = 1.0 + (self.FINE_AIM_MAX_MULT - 1.0) * danger_quality ** 2
+                danger_p = -2.0 * danger_mult * self.reward_weights.get("danger_penalty", 0.0)
                 step_reward += danger_p
             self.reward_components[agent_id]["danger_penalty"] = danger_p
 
             wez_reward = 0.0
             # Sadece hedef biz değilsek ödül kazanılabilir (Face shot engelleme)
             if in_wez and not in_opp_wez:
-                wez_reward = 2.0 * self.reward_weights["wez_reward"]
+                # Fine Aim multiplier: 1.0x at the 15deg WEZ edge (old flat
+                # behavior), ramping quadratically to FINE_AIM_MAX_MULT at a
+                # perfect 0deg lock, so tightening the shot inside the cone
+                # keeps paying off instead of being flat once "in".
+                ata_deg = ata_rad * 180.0 / np.pi
+                aim_quality = np.clip(1.0 - ata_deg / 15.0, 0.0, 1.0)
+                fine_aim_mult = 1.0 + (self.FINE_AIM_MAX_MULT - 1.0) * aim_quality ** 2
+                wez_reward = 2.0 * fine_aim_mult * self.reward_weights["wez_reward"]
                 step_reward += wez_reward
                 self.tracking_time[agent_id] += 1
             else:
@@ -873,7 +1023,12 @@ class SelfPlayDogfightEnv(BaseEnv):
             low_alt_p = 0.0
 
             if current_alt >= 1000.0 and current_alt < 3000.0:
-                low_alt_p = -1.0 * ((3000.0 - current_alt) / 2000.0)**2 * self.reward_weights.get("low_altitude_penalty", 0.0)
+                # Linear, not quadratic (Exp 11.10): the quadratic shape was too
+                # weak through the top half of this zone (e.g. only -0.06 at
+                # 2500ft) and only bit hard in the last few hundred feet --
+                # "too late" by the time it mattered. Same 3000ft onset and -1.0
+                # cap at the 1000ft floor, but escalates linearly from the start.
+                low_alt_p = -1.0 * ((3000.0 - current_alt) / 2000.0) * self.reward_weights.get("low_altitude_penalty", 0.0)
                 step_reward += low_alt_p
             self.reward_components[agent_id]["low_altitude_penalty"] = low_alt_p
 
@@ -911,9 +1066,30 @@ class SelfPlayDogfightEnv(BaseEnv):
             self.reward_components[agent_id]["out_of_bounds_penalty"] = out_of_bounds_p
             self.reward_components[agent_id]["victory_reward"] = vic_reward
             
+            # Proximity/collision risk (Exp 11.9): one knob, two triggers blended
+            # by severity (whichever is worse wins) --
+            #  - close_severity: raw closeness backstop, unchanged from before
+            #    (200-500ft, any aspect that isn't clearly behind the opponent).
+            #  - ttc_severity: early warning for a fast mutual head-on closure
+            #    (time-to-collision < TTC_ONSET_S), so a "chicken game" merge
+            #    starts costing well before the old 500ft gate, not just in the
+            #    last fraction of a second before impact.
+            close_severity = 0.0
             if current_dist >= 200.0 and current_dist < 500.0 and opp_ata_rad < (90.0 * np.pi / 180.0):
-                prox_p = -10.0 * ((500.0 - current_dist) / 300.0) * self.reward_weights.get("proximity_penalty", 0.0)
-                step_reward += prox_p
+                close_severity = (500.0 - current_dist) / 300.0
+
+            ttc_severity = 0.0
+            if is_mutual_headon and closure_fps > 0:
+                ttc = current_dist / closure_fps
+                if ttc < self.TTC_ONSET_S:
+                    ttc_severity = ((self.TTC_ONSET_S - ttc) / self.TTC_ONSET_S) ** 2
+
+            prox_p = (
+                -10.0
+                * max(close_severity, ttc_severity)
+                * self.reward_weights.get("proximity_penalty", 0.0)
+            )
+            step_reward += prox_p
             self.reward_components[agent_id]["collision_penalty"] = col_p
             self.reward_components[agent_id]["proximity_penalty"] = prox_p
 

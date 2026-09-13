@@ -11,17 +11,17 @@ def capture_git_state(repo_root: Path) -> dict:
     try:
         state["commit"] = subprocess.run(
             ["git", "rev-parse", "HEAD"],
-            cwd=repo_root, capture_output=True, text=True, check=True,
+            cwd=repo_root, capture_output=True, text=True, encoding="utf-8", check=True,
         ).stdout.strip()
         status = subprocess.run(
             ["git", "status", "--porcelain"],
-            cwd=repo_root, capture_output=True, text=True, check=True,
+            cwd=repo_root, capture_output=True, text=True, encoding="utf-8", check=True,
         ).stdout
         state["dirty"] = bool(status.strip())
         if state["dirty"]:
             state["diff"] = subprocess.run(
                 ["git", "diff", "HEAD"],
-                cwd=repo_root, capture_output=True, text=True, check=True,
+                cwd=repo_root, capture_output=True, text=True, encoding="utf-8", check=True,
             ).stdout
     except Exception as e:
         state["error"] = str(e)

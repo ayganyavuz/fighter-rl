@@ -114,6 +114,8 @@ class DogfightMetricsCallback(BaseCallback):
                         "roll_penalty": [],
                         "low_altitude_penalty": [],
                         "time_penalty": [],
+                        "energy_trend_penalty": [],
+                        "recovery_reward": [],
                     }
                 }
 
@@ -123,6 +125,7 @@ class DogfightMetricsCallback(BaseCallback):
             # behavior remembered from the finished episode's earlier steps.
             if not done:
                 self.env_data[i]["behavior"] = info.get("opponent_behavior")
+                self.env_data[i]["ic_mode"] = info.get("ic_mode")
             self.env_data[i]["dists"].append(np.nan_to_num(info.get('dist_ft', 0)))
             self.env_data[i]["energies"].append(np.nan_to_num(info.get('energy', 0)))
             self.env_data[i]["tracking"].append(np.nan_to_num(info.get('tracking_time', 0)))
@@ -181,6 +184,19 @@ class DogfightMetricsCallback(BaseCallback):
                     for oc in ("crash", "out_of_bounds", "truncation"):
                         self.logger.record_mean(
                             f"outcome/{behavior}_{oc}", float(outcome == oc)
+                        )
+
+                # Per-scenario split by starting geometry (ic_mode="mixed" resolves
+                # to one of these per episode -- see _get_initial_conditions).
+                # Always present (unlike `behavior`, which is dummy-opponent only),
+                # so this is the one that actually tracks DEFENSIVE/NEUTRAL/OFFENSIVE
+                # progress during Stage 4 self-play training.
+                ic_mode = self.env_data[i].get("ic_mode")
+                if ic_mode:
+                    self.logger.record_mean(f"winrate/ic_{ic_mode}", float(victory))
+                    for oc in ("crash", "out_of_bounds", "truncation", "opponent_crash", "defeated"):
+                        self.logger.record_mean(
+                            f"outcome/ic_{ic_mode}_{oc}", float(outcome == oc)
                         )
 
                 self.env_data[i] = {

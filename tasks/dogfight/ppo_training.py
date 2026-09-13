@@ -75,6 +75,7 @@ def train(experiment_name="current", num_cpus=6):
         league_pool_dir=league_pool_dir,
         stack_size=cfg.stack_size,
         symmetric_wez=cfg.symmetric_wez,
+        ic_mode=cfg.ic_mode,
     )
 
     env = ss.black_death_v3(env)

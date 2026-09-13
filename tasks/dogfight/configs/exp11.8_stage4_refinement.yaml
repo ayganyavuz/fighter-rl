@@ -1,0 +1,79 @@
+name: exp11.8_stage4_refinement
+
+reward_weights:
+  survival_reward: 0.0
+  g_limit_penalty: 1.0
+  action_penalty: 1.0
+  offensive_reward: 1.0
+  delta_energy_reward: 0.1
+  distance_reward: 1.0
+  wez_reward: 1.0
+  crash_penalty: 1.0
+  out_of_bounds_penalty: 1.0
+  victory_reward: 1.0
+  defeat_penalty: 1.0
+  danger_penalty: 1.0
+  collision_penalty: 1.0
+  proximity_penalty: 1.0
+  roll_penalty: 1.0
+  low_altitude_penalty: 1.0
+  time_penalty: 1.0
+  energy_trend_penalty: 1.0
+
+offensive_gate_outer_ft: 30000.0
+offensive_gate_span_ft: 24000.0
+
+activation_fn: relu
+net_arch:
+  pi: [256, 128, 64]
+  vf: [256, 256, 128]
+
+lr: 0.0003
+n_steps: 1024
+n_epochs: 5
+ent_coef: 0.0
+batch_size: 16384
+gamma: 0.99
+
+total_timesteps: 100000000
+
+dummy_opponent: false
+stack_size: 4
+num_vec_envs: 256
+clip_reward: 10.0
+
+opponent_behavior: straight  # ignored in league mode
+init_from_checkpoint: tasks/dogfight/models_checkpoints/stage3_selfplay/ppo_dogfight_99998720_steps
+
+league: true
+league_snapshot_freq: 5000000
+symmetric_wez: true
+reset_log_std: 0.4
+
+notes: >
+  Exp 11.8 (Stage 4): Energy Trend Penalty + TTC Head-on Fix + Fine Aim Multiplier.
+  Same reward profile as Exp 11.6 (11.7's more aggressive weights were not kept),
+  warm-started from the Stage 3 checkpoint -- same base as Exp 11.6/11.7, not
+  Exp 11.6's own 100M-step self-play result. That checkpoint already carries the
+  exact pathologies being fixed here (41.5% DEFENSIVE crash, NEUTRAL collision,
+  non-transitive regression against its own recent history), so building 100M
+  more steps on top of it risks compounding baked-in bad habits under the old
+  reward instead of giving the new reward function the whole run to shape
+  behavior. Also keeps this a clean, equal-budget A/B against 11.6/11.7.
+  Three fixes, all from rollout-debug repros of RL-cross-play failures invisible
+  against scripted bots (see EXPERIMENTS.md Exp 11.8 for the full writeup):
+  1. `energy_trend_penalty` (new weight): rolling 100-step (~6.7s) window of own
+     specific energy (altitude + kinetic); a sustained net loss is penalized
+     (capped at 5000ft), independent of current altitude and of the opponent.
+     Targets the DEFENSIVE-start crash rate (a slow sustained-G energy bleed,
+     not a stall -- AoA stayed 8-16 deg throughout the repros).
+  2. TTC head-on fix (no new weight): under a new `is_mutual_headon` gate
+     (neither agent has a tail-aspect advantage), `distance_reward` is capped
+     at 0 inside 6000ft, and `proximity_penalty` now also ramps up under
+     time-to-collision < 3s, not just inside the old 500ft gate. Targets the
+     NEUTRAL/mirror-start "chicken game" collision (100% in a same-checkpoint
+     repro) caused by `distance_reward` rewarding closure all the way to impact.
+  3. Fine Aim multiplier (no new weight): `wez_reward` used to pay a flat rate
+     anywhere inside the 15deg WEZ cone. Now scales 1.0x-3.0x quadratically as
+     ATA tightens toward 0deg, so refining the shot keeps paying off instead of
+     being flat once "in" -- verified live at 2.18-2.42/step vs the old flat 2.0.

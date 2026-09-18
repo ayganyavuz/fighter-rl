@@ -1601,3 +1601,23 @@ Reward/penalty surface (rows = energy change over the window, + lost / - gained;
 | -7000 | -0.200 | +0.048 | +0.105 | +0.400 | +0.486 | +0.657 | +1.000 |
 
 Config: `exp12.2_stage4_energy_trend_reworked.yaml` — `energy_trend_penalty` raised 0.5→1.0 to compensate for the weighted-average formula diluting the raw energy signal vs the old pure-severity one; every other weight unchanged from 12.0/11.11. Warm-started from the Stage 3 checkpoint, same reasoning as every prior Stage 4 experiment.
+
+**Training trajectory (tensorboard, 0-80M):** `energy_trend_penalty` improved sharply 0-34M (-70 → -22), plateaued 34M-55M, then softened again 55M-80M (-22 → -30s), with DEFENSIVE winrate/`offensive_reward`/`ep_rew_mean` softening over the same window — reminiscent of Exp 11.8/11.9's "stops learning after a while" pattern. Verified with a head-to-head checkpoint test instead (actual match outcomes, not the reward signal): the 80M checkpoint beats its own 55M "peak" self 65%-10%, and beats its own 10M self 90%-0% — so **the regression isn't real**, it's self-play non-stationarity (every 5M steps a new, progressively stronger snapshot joins the league pool, making pool-relative metrics look worse even as absolute skill keeps rising). The same test applied to the previous run (12.0+12.1, `20260916_204943`) showed no real regression there either (LATE 75M beats PEAK 50M 75%-25%), but with a clearly smaller absolute margin than 12.2 (LATE-vs-EARLY 70% vs 12.2's 90%) — both runs keep improving in a healthy way, but 12.2's trajectory is stronger.
+
+**Results (`eval_advanced.py`, cross-play tournament against every checkpoint in the project's history):**
+
+| Scenario | 20260911@50M | 20260914_0031@75M | 20260914_2331@144M | 20260914_2331@45M | 20260914_2331@74M | 20260914_2331@99M | 20260916@75M | **20260918(12.2)@90M** |
+|---|---|---|---|---|---|---|---|---|
+| RANDOM Win% | 40.5 | 50.6 | 46.0 | 34.3 | 47.5 | 47.9 | 49.1 | **53.9** |
+| NEUTRAL Win% | 43.2 | **54.0** | 36.5 | 37.1 | 38.9 | 33.9 | 50.5 | 52.7 |
+| OFFENSIVE Win% | 65.4 | 67.4 | 60.3 | 60.0 | 61.9 | 65.1 | 69.2 | **69.9** |
+| DEFENSIVE Win% | 33.0 | 23.8 | 25.1 | 18.2 | 26.9 | 27.5 | 23.5 | **32.1** |
+| **TOTAL Win%** | 45.5 | 49.0 | 42.0 | 37.4 | 43.8 | 43.6 | 48.1 | **52.1** |
+| TOTAL Defeat% | 37.9 | 33.1 | 35.6 | 34.9 | 30.1 | 32.1 | 32.1 | **30.8** |
+
+**Key takeaways:**
+
+- **12.2 has the highest TOTAL Win% (52.1%) of any checkpoint in the project's history** — also the outright best on RANDOM and OFFENSIVE, and essentially tied for best on NEUTRAL with a 75M-old model (54.0).
+- **DEFENSIVE recovered for the first time in months**: the entire Exp 11-12.1 lineage had been stuck in the 18-28% band; 12.2 pushes it to **32.1%** — nearly matching the single best point in the whole lineage, the earliest/rawest model (`20260911_124430@50M`, 33.0%).
+- In the matchup-average metrics (us vs opponent), 12.2's **"advantage" gap (587.3 vs 400.5, +186.8) and WEZ-time gap (12.1 vs 7.2)** are the largest positive margins in the project's history — it isn't just winning more, it's winning more decisively.
+- The same improvement shows up in DEFENSIVE specifically: our own WEZ time (6.9) is the highest in the lineage, and the opponent's WEZ time against us (11.0) is among the lowest — both getting tracked less and tracking back more. Not "solved," but its best state yet.

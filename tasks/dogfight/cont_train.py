@@ -28,6 +28,32 @@ def _patched_torch_load(f, *args, **kwargs):
     return _original_torch_load(f, *args, **kwargs)
 torch.load = _patched_torch_load
 
+# SuperSuit black_death_v3 bug fix: env_is_done uses AND instead of OR between
+# terminations/truncations, so a plain termination (e.g. a crash) never flags
+# done on its own step -- the real terminal reward/info lands one step early
+# (mislabeled as non-terminal), then a zero-reward ghost step follows before
+# reset. Patches the OR; harmless no-op if upstream ever fixes it upstream.
+import numpy as _np
+from supersuit.multiagent_wrappers.black_death import black_death_par as _BlackDeathPar
+
+def _patched_black_death_step(self, actions):
+    active_actions = {agent: actions[agent] for agent in self.env.agents}
+    obss, rews, terms, truncs, infos = self.env.step(active_actions)
+    black_obs = {a: _np.zeros_like(self.observation_space(a).low) for a in self.agents if a not in obss}
+    black_rews = {a: 0.0 for a in self.agents if a not in obss}
+    black_infos = {a: {} for a in self.agents if a not in obss}
+    terminations = _np.fromiter(terms.values(), dtype=bool)
+    truncations = _np.fromiter(truncs.values(), dtype=bool)
+    env_is_done = (terminations | truncations).all()
+    total_obs = {**black_obs, **obss}
+    total_rews = {**black_rews, **rews}
+    total_infos = {**black_infos, **infos}
+    total_dones = {a: env_is_done for a in self.agents}
+    if env_is_done:
+        self.agents.clear()
+    return total_obs, total_rews, total_dones, total_dones, total_infos
+_BlackDeathPar.step = _patched_black_death_step
+
 
 def latest_checkpoint():
     """(run_id, checkpoint_prefix) for the highest-step checkpoint in the most recent run."""
@@ -96,6 +122,7 @@ def train(checkpoint_prefix=None, total_timesteps=None, num_cpus=6):
         dummy_opponent=original["dummy_opponent"],
         offensive_gate_outer_ft=original["offensive_gate_outer_ft"],
         offensive_gate_span_ft=original["offensive_gate_span_ft"],
+        opponent_behavior=original.get("opponent_behavior", "straight"),
         league_pool_dir=league_pool_dir,
         stack_size=original["stack_size"],
         symmetric_wez=original.get("symmetric_wez", False),
@@ -127,7 +154,7 @@ def train(checkpoint_prefix=None, total_timesteps=None, num_cpus=6):
     )
     model.tensorboard_log = tb_log
 
-    global_save_freq = 500_000
+    global_save_freq = 5_000_000
     real_save_freq = max(1, global_save_freq // env.num_envs)
 
     checkpoint_callback = FullStateCheckpointCallback(

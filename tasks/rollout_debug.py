@@ -33,6 +33,19 @@ import supersuit as ss
 from stable_baselines3 import PPO
 from stable_baselines3.common.vec_env import VecNormalize
 
+import torch
+import zipfile
+import io
+
+# PyTorch + SB3 bug fix for Windows (miniz error on ZipExtFile) -- same patch
+# as tasks/dogfight/ppo_training.py and cont_train.py.
+_original_torch_load = torch.load
+def _patched_torch_load(f, *args, **kwargs):
+    if isinstance(f, zipfile.ZipExtFile):
+        f = io.BytesIO(f.read())
+    return _original_torch_load(f, *args, **kwargs)
+torch.load = _patched_torch_load
+
 
 # ---------------------------------------------------------------------------
 # Environment factory
@@ -40,7 +53,7 @@ from stable_baselines3.common.vec_env import VecNormalize
 
 def make_env(task: str, reward_weights=None, dummy_opponent=False,
              offensive_gate_outer_ft=50000.0, offensive_gate_span_ft=44000.0,
-             opponent_behavior="straight"):
+             opponent_behavior="straight", ic_mode="random"):
     if task == "curriculum":
         from tasks.dogfight.dogfight import SelfPlayDogfightEnv
         base = SelfPlayDogfightEnv(render_mode="debug", reward_weights=reward_weights)
@@ -54,6 +67,7 @@ def make_env(task: str, reward_weights=None, dummy_opponent=False,
             offensive_gate_outer_ft=offensive_gate_outer_ft,
             offensive_gate_span_ft=offensive_gate_span_ft,
             opponent_behavior=opponent_behavior,
+            ic_mode=ic_mode,
         )
         stack = 4
 
@@ -85,6 +99,7 @@ def run_episode(model, env, max_steps: int = 10800):
         else:
             action = np.array([env.action_space.sample() for _ in range(env.num_envs)])
 
+        raw_action = np.array(action)
         obs, rewards, dones, infos = env.step(action)
 
         # In dummy-opponent mode agent_2 isn't an RL agent, so `infos` only has one
@@ -93,17 +108,17 @@ def run_episode(model, env, max_steps: int = 10800):
         dummy_mode = len(infos) == 1
         if dummy_mode:
             per_agent = {
-                "agent_1": (infos[0], float(rewards[0])),
-                "agent_2": (infos[0].get("opponent_debug", {}), 0.0),
+                "agent_1": (infos[0], float(rewards[0]), raw_action[0]),
+                "agent_2": (infos[0].get("opponent_debug", {}), 0.0, None),
             }
         else:
             per_agent = {
-                "agent_1": (infos[0], float(rewards[0])),
-                "agent_2": (infos[1], float(rewards[1])),
+                "agent_1": (infos[0], float(rewards[0]), raw_action[0]),
+                "agent_2": (infos[1], float(rewards[1]), raw_action[1] if len(raw_action) > 1 else None),
             }
 
         done_now = bool(dones[0]) if len(dones) else False
-        for agent, (info, reward) in per_agent.items():
+        for agent, (info, reward, raw_a) in per_agent.items():
             rc = info.get("reward_components", {})
             # Never trust reward_components on the done step itself -- it can be
             # present but zeroed (post-auto-reset), not just absent. Copy, don't
@@ -120,6 +135,11 @@ def run_episode(model, env, max_steps: int = 10800):
                 "roll_deg":     info.get("roll_deg", 0.0),
                 "pitch_deg":    info.get("pitch_deg", 0.0),
                 "yaw_deg":      info.get("yaw_deg", 0.0),
+                "alpha_deg":    info.get("alpha_deg", 0.0),
+                "aileron_cmd_actual":  info.get("aileron_cmd", 0.0),
+                "elevator_cmd_actual": info.get("elevator_cmd", 0.0),
+                "aileron_raw":  float(raw_a[0]) if raw_a is not None else None,
+                "elevator_raw": float(raw_a[1]) if raw_a is not None else None,
                 "airspeed_kts": info.get("airspeed_kts", 0.0),
                 "airspeed_ms":  info.get("airspeed_ms", 0.0),
                 "dist_ft":      info.get("dist_ft", 0.0),
@@ -333,6 +353,8 @@ def main():
     parser.add_argument("--opponent",   type=str, default="straight",
                          help="Scripted opponent behavior (with --dummy): one of "
                               "SelfPlayDogfightEnv.SCRIPTED_BEHAVIORS or 'mixed'.")
+    parser.add_argument("--ic-mode",    type=str, default="random",
+                         help="random | neutral | offensive | defensive | mixed")
     args = parser.parse_args()
 
     out_dir = args.out or f"tasks/debug_runs/{datetime.now().strftime('%Y%m%d_%H%M%S')}"
@@ -345,6 +367,7 @@ def main():
         offensive_gate_outer_ft=args.gate_outer,
         offensive_gate_span_ft=args.gate_span,
         opponent_behavior=args.opponent,
+        ic_mode=args.ic_mode,
     )
 
     model = None

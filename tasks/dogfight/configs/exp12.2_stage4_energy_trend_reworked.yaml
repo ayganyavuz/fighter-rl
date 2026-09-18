@@ -1,0 +1,85 @@
+name: exp12.2_stage4_energy_trend_reworked
+
+reward_weights:
+  survival_reward: 0.0
+  g_limit_penalty: 1.0
+  action_penalty: 1.0
+  offensive_reward: 1.0
+  delta_energy_reward: 0.1
+  distance_reward: 1.0
+  wez_reward: 1.0
+  crash_penalty: 1.0
+  out_of_bounds_penalty: 1.0
+  victory_reward: 1.0
+  defeat_penalty: 1.0
+  danger_penalty: 1.0
+  collision_penalty: 1.0
+  proximity_penalty: 1.0
+  roll_penalty: 1.0
+  low_altitude_penalty: 1.0
+  time_penalty: 1.0
+  energy_trend_penalty: 1.0
+  recovery_reward: 1.0
+
+offensive_gate_outer_ft: 30000.0
+offensive_gate_span_ft: 24000.0
+
+activation_fn: relu
+net_arch:
+  pi: [256, 128, 64]
+  vf: [256, 256, 128]
+
+lr: 0.0003
+n_steps: 1024
+n_epochs: 5
+ent_coef: 0.0
+batch_size: 16384
+gamma: 0.99
+
+total_timesteps: 100000000
+
+dummy_opponent: false
+stack_size: 4
+num_vec_envs: 256
+clip_reward: 10.0
+
+opponent_behavior: straight  # ignored in league mode
+ic_mode: mixed  # 55% random / 10% offensive / 15% neutral / 20% defensive per reset
+init_from_checkpoint: tasks/dogfight/models_checkpoints/stage3_selfplay/ppo_dogfight_99998720_steps
+
+league: true
+league_snapshot_freq: 5000000
+symmetric_wez: true
+reset_log_std: 0.4
+
+notes: >
+  Exp 12.2 (Stage 4): Energy Trend Penalty reworked into a context-aware,
+  weighted-average formula (see EXPERIMENTS.md for the full derivation and
+  the reward-surface table). Also carries Exp 12.0's distance_reward
+  advantage-gating + IC randomization and Exp 12.1's HEAD_ON_CAP_FT/
+  HEAD_ON_GATE_RAD narrowing -- all three are code in `dogfight.py`, always
+  active, not gated by this config.
+
+  Problem this round targets: rollout-debug review of the Exp 12.0/12.1
+  checkpoint showed the agent choosing wide, low-commitment turns even in
+  winnable engagements -- a sharper, higher-G turn would have closed the
+  fight faster, but the old energy_trend_penalty taxed *any* sustained
+  energy loss the same way regardless of whether it was buying anything,
+  so the agent learned to just avoid spending energy at all. That's the
+  same passivity this whole Exp 12 track has been fighting.
+
+  Fix: energy_trend_penalty no longer scores energy loss in isolation. Over
+  the same ENERGY_TREND_WINDOW_STEPS (~6.7s) window, it now weighs *both*
+  the agent's own specific-energy change and its offensive_score change,
+  and rewards or penalizes the combination -- gained energy AND gained
+  offense together is the best outcome; lost both together is the worst;
+  spending energy for a real offensive gain is no longer penalized the way
+  it used to be. Weights, norms, and the one deliberate asymmetry (energy
+  gained + offense given up a little is damped 3x, not fully zeroed, to
+  avoid reintroducing a hard cutoff/cliff) were arrived at through several
+  rounds of scenario tables and a 3D reward-surface visualization before
+  settling on this shape -- not a first guess.
+
+  energy_trend_penalty weight raised 0.5 -> 1.0 to compensate for the new
+  formula's weighted-average structure diluting the raw energy signal
+  relative to the old pure-severity formula.

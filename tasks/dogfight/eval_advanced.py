@@ -55,7 +55,7 @@ def evaluate_target(target_checkpoint, episodes_per_test=10):
     
     behaviors = ["straight", "weaving", "defensive", "aggressive", "jinking", "break_extend"]
     ic_modes = ["random", "neutral", "offensive", "defensive"]
-    run_folders = ["20260905_230308", "20260910_131654", "20260911_124430", "20260912_151838"]
+    run_folders = ["20260910_131654", "20260911_124430", "20260912_151838", "20260914_003101", "20260916_204943", "20260918_040439"]
     base_dir = Path("tasks/dogfight/models_checkpoints")
 
     # Hedef modeli RAM'e 1 kere yüklüyoruz
@@ -118,7 +118,9 @@ def evaluate_target(target_checkpoint, episodes_per_test=10):
                     metrics_agg["o_vf"].append(em["agent_2"]["very_fine_aim_time"])
                     metrics_agg["a_dom"].append(em["agent_1"]["dominance_time"])
                     metrics_agg["o_dom"].append(em["agent_2"]["dominance_time"])
-                
+
+                env.close()
+
                 f.write(f"  Başlangıç: {ic.upper():<10} | Win: {outcomes['victory']:<2} | Defeat: {outcomes['defeat']:<2} | Çarpışma: {outcomes['collision']:<2} | Çakılma: {outcomes['crash']:<2} | Karşılıklı Çak.: {outcomes['mutual_crash']:<2} | M.Kill (Rakip Çak.): {outcomes['opp_crash']:<2} | OOB: {outcomes['out_of_bounds']:<2} | Timeout: {outcomes['truncation']:<2}\n")
                 f.write(f"    Ort. Adım: {total_steps/episodes_per_test:<4.0f} | Ort. Enerji: {np.mean(metrics_agg['a_en']):.0f} vs {np.mean(metrics_agg['o_en']):.0f} | Ort. Üstünlük: {np.mean(metrics_agg['a_dom']):.1f} adım vs {np.mean(metrics_agg['o_dom']):.1f} adım\n")
                 f.write(f"    Ort. WEZ: {np.mean(metrics_agg['a_wez']):.1f} adım vs {np.mean(metrics_agg['o_wez']):.1f} adım | Ort. Fine(<3°): {np.mean(metrics_agg['a_f']):.1f} adım vs {np.mean(metrics_agg['o_f']):.1f} adım | Ort. VeryFine(<1°): {np.mean(metrics_agg['a_vf']):.1f} adım vs {np.mean(metrics_agg['o_vf']):.1f} adım\n")
@@ -146,52 +148,67 @@ def evaluate_target(target_checkpoint, episodes_per_test=10):
                 f.write(f"\n  Rakip Checkpoint: {ckpt.name}\n")
                 
                 for ic in ic_modes:
-                    # RL rakipler için dummy_opponent=False ile 2 ajanlı ortam
+                    # RL rakipler icin dummy_opponent=False, 2 ajanli ortam.
+                    # Ham PettingZoo API (SuperSuit sarmalamasi YOK): black_death_v3 ->
+                    # frame_stack_v1 -> vec-env zinciri, bir ajan olunce DIGER ajanin
+                    # info sozlugunu (ozellikle reward_components) kaybediyor -- bu da
+                    # M.Kill/mutual_crash'in hicbir zaman tespit edilememesine yol
+                    # aciyordu. Frame-stack'i _opp_stack ile ayni sira/kaydirma
+                    # kuraliyla elle tutuyoruz, boylece info kaybi olmuyor.
+                    stack_size = cfg["stack_size"]
                     env = SelfPlayDogfightEnv(
-                        render_mode="none", reward_weights=cfg["reward_weights"], dummy_opponent=False
+                        render_mode="debug", reward_weights=cfg["reward_weights"], dummy_opponent=False
                     )
                     env.ic_mode = ic
-                    env = ss.black_death_v3(env)
-                    env = ss.frame_stack_v1(env, stack_size=cfg["stack_size"])
-                    env = ss.pettingzoo_env_to_vec_env_v1(env)
-                    env = ss.concat_vec_envs_v1(env, num_vec_envs=1, num_cpus=1, base_class="stable_baselines3")
-                    
-                    outcomes = {"victory": 0, "defeat": 0, "collision": 0, "crash": 0, "mutual_crash": 0, "out_of_bounds": 0, "opp_crash": 0, "truncation": 0}                    
+
+                    outcomes = {"victory": 0, "defeat": 0, "collision": 0, "crash": 0, "mutual_crash": 0, "out_of_bounds": 0, "opp_crash": 0, "truncation": 0}
                     metrics_agg = {"a_en": [], "o_en": [], "a_wez": [], "o_wez": [], "a_f": [], "o_f": [], "a_vf": [], "o_vf": [], "a_dom": [], "o_dom": []}
                     total_steps = 0
-                    
+
                     for ep in range(episodes_per_test):
-                        obs = env.reset()
+                        obs, _ = env.reset()
+                        stack_a = np.zeros(28 * stack_size, dtype=np.float32)
+                        stack_b = np.zeros(28 * stack_size, dtype=np.float32)
+                        stack_a[-28:] = obs["agent_1"]
+                        stack_b[-28:] = obs["agent_2"]
+
                         done = False
                         ep_steps = 0
-                        last_infos = None 
-                        
+                        last_info_a, last_info_b = None, None
+
                         while not done and ep_steps < 3000:
-                            action_a, _ = model_a.predict(obs[0:1], deterministic=True)
-                            action_b, _ = model_b.predict(obs[1:2], deterministic=True)
-                            action = np.concatenate([action_a, action_b], axis=0)
-                            
-                            obs, _, dones, infos = env.step(action)
+                            action_a, _ = model_a.predict(stack_a[None, :], deterministic=True)
+                            action_b, _ = model_b.predict(stack_b[None, :], deterministic=True)
+
+                            obs, _, terms, truncs, infos = env.step(
+                                {"agent_1": action_a[0], "agent_2": action_b[0]}
+                            )
                             ep_steps += 1
-                            
-                            if infos[0].get("reward_components"): 
-                                last_infos = infos
-                                
-                            done = any(dones) # Biri ölürse maç biter
-                        
+
+                            if infos.get("agent_1", {}).get("reward_components"):
+                                last_info_a = infos["agent_1"]
+                            if infos.get("agent_2", {}).get("reward_components"):
+                                last_info_b = infos["agent_2"]
+
+                            if "agent_1" in obs:
+                                stack_a[:-28] = stack_a[28:]
+                                stack_a[-28:] = obs["agent_1"]
+                            if "agent_2" in obs:
+                                stack_b[:-28] = stack_b[28:]
+                                stack_b[-28:] = obs["agent_2"]
+
+                            done = any(terms.values()) or any(truncs.values())  # Biri ölürse maç biter
+
                         total_steps += ep_steps
-                        rc_b = last_infos[1].get("reward_components") if len(last_infos) > 1 else None
-                        outcomes[classify(last_infos[0]["reward_components"], rc_b)] += 1
-                        
-                        em = last_infos[0]["eval_metrics"]
-                        
+                        rc_b = last_info_b.get("reward_components") if last_info_b else None
+                        outcomes[classify(last_info_a["reward_components"], rc_b)] += 1
+
+                        em = last_info_a["eval_metrics"]
+
                         # --- GÜVENLİ VERİ ÇEKME BLOĞU ---
-                        metrics_agg["a_en"].append(last_infos[0].get("energy", 0))
-                        
-                        # Ajan 2 de gerçek bir model olduğu için enerjisini doğrudan kendi info'sundan alıyoruz
-                        opp_energy = last_infos[1].get("energy", 0) if len(last_infos) > 1 else 0
-                        metrics_agg["o_en"].append(opp_energy)
-                        
+                        metrics_agg["a_en"].append(last_info_a.get("energy", 0))
+                        metrics_agg["o_en"].append(last_info_b.get("energy", 0) if last_info_b else 0)
+
                         metrics_agg["a_wez"].append(em["agent_1"]["total_wez_time"])
                         metrics_agg["o_wez"].append(em["agent_2"]["total_wez_time"])
                         metrics_agg["a_f"].append(em["agent_1"]["fine_aim_time"])
@@ -201,6 +218,7 @@ def evaluate_target(target_checkpoint, episodes_per_test=10):
                         metrics_agg["a_dom"].append(em["agent_1"]["dominance_time"])
                         metrics_agg["o_dom"].append(em["agent_2"]["dominance_time"])
                         # --------------------------------
+                    env.close()
                     
                     f.write(f"  Başlangıç: {ic.upper():<10} | Win: {outcomes['victory']:<2} | Defeat: {outcomes['defeat']:<2} | Çarpışma: {outcomes['collision']:<2} | Çakılma: {outcomes['crash']:<2} | Karşılıklı Çak.: {outcomes['mutual_crash']:<2} | M.Kill (Rakip Çak.): {outcomes['opp_crash']:<2} | OOB: {outcomes['out_of_bounds']:<2} | Timeout: {outcomes['truncation']:<2}\n")
                     f.write(f"      Ort. Adım: {total_steps/episodes_per_test:<4.0f} | Ort. Enerji: {np.mean(metrics_agg['a_en']):.0f} vs {np.mean(metrics_agg['o_en']):.0f} | Ort. Üstünlük: {np.mean(metrics_agg['a_dom']):.1f} adım vs {np.mean(metrics_agg['o_dom']):.1f} adım\n")

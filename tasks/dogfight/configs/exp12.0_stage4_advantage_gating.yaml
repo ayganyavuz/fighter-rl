@@ -1,0 +1,83 @@
+name: exp12.0_stage4_advantage_gating
+
+reward_weights:
+  survival_reward: 0.0
+  g_limit_penalty: 1.0
+  action_penalty: 1.0
+  offensive_reward: 1.0
+  delta_energy_reward: 0.1
+  distance_reward: 1.0
+  wez_reward: 1.0
+  crash_penalty: 1.0
+  out_of_bounds_penalty: 1.0
+  victory_reward: 1.0
+  defeat_penalty: 1.0
+  danger_penalty: 1.0
+  collision_penalty: 1.0
+  proximity_penalty: 1.0
+  roll_penalty: 1.0
+  low_altitude_penalty: 1.0
+  time_penalty: 1.0
+  energy_trend_penalty: 0.5
+  recovery_reward: 1.0
+
+offensive_gate_outer_ft: 30000.0
+offensive_gate_span_ft: 24000.0
+
+activation_fn: relu
+net_arch:
+  pi: [256, 128, 64]
+  vf: [256, 256, 128]
+
+lr: 0.0003
+n_steps: 1024
+n_epochs: 5
+ent_coef: 0.0
+batch_size: 16384
+gamma: 0.99
+
+total_timesteps: 100000000
+
+dummy_opponent: false
+stack_size: 4
+num_vec_envs: 256
+clip_reward: 10.0
+
+opponent_behavior: straight  # ignored in league mode
+ic_mode: mixed  # 55% random / 10% offensive / 15% neutral / 20% defensive per reset
+init_from_checkpoint: tasks/dogfight/models_checkpoints/stage3_selfplay/ppo_dogfight_99998720_steps
+
+league: true
+league_snapshot_freq: 5000000
+symmetric_wez: true
+reset_log_std: 0.4
+
+notes: >
+  Exp 12.0 (Stage 4): Distance Reward Advantage-Gating + NEUTRAL/OFFENSIVE/
+  DEFENSIVE IC randomization.
+  Same reward profile as Exp 11.11 (all weights unchanged, energy_trend_penalty
+  at 0.5, recovery_reward at 1.0, reversal bonus on offensive_reward still
+  active from 11.11 -- code, always on). Two changes this round, both in
+  `tasks/dogfight/dogfight.py`, see EXPERIMENTS.md for full hypothesis/
+  verification of each:
+  1. `distance_reward` formula: replaces 11.11's binary disengage gate with a
+     single continuous advantage_frac^2 scaling (angle-gated, energy averaged
+     in only while angle is still bad) -- fixes the exploit that collapsed
+     DEFENSIVE in 11.11 (agent rushing a bad-angle merge for free distance_reward).
+  2. `_get_initial_conditions`: NEUTRAL/OFFENSIVE/DEFENSIVE were near-fixed
+     single-point scenarios (only shared +-0.05rad pitch/roll noise); now get
+     a shared random altitude/speed base with independent +-25% per-agent
+     spread, independent per-agent pitch/roll noise, and independent +-15deg
+     yaw noise -- verified via 100 draws/scenario that category identity
+     (offensive_score) never crosses into a different scenario's range.
+  Warm-started from the Stage 3 checkpoint, same reasoning as every prior
+  Stage 4 experiment: don't retrofit new mechanisms onto 100M steps of habits
+  formed without them, equal-budget A/B against 11.11.
+
+  Caveat: eval_advanced.py results from this run are not directly comparable
+  to pre-Exp-12 results -- NEUTRAL/OFFENSIVE/DEFENSIVE themselves now represent
+  a wider scenario distribution, not the same fixed point (see EXPERIMENTS.md
+  Exp 12 note). eval_advanced.py itself was also fixed this round (M.Kill/
+  mutual_crash were silently miscounted as Timeout due to a SuperSuit info-loss
+  bug on agent termination, unrelated to training) -- Win/Defeat/Crash/Collision
+  numbers were always correct, only Timeout/M.Kill were affected.

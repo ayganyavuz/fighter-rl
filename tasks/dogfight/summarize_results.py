@@ -26,7 +26,7 @@ IC_MODES = ["RANDOM", "NEUTRAL", "OFFENSIVE", "DEFENSIVE"]
 OUTCOME_KEYS = ["win", "defeat", "collision", "crash", "mutual_crash", "mkill", "oob", "timeout"]
 OUTCOME_LABELS = {
     "win": "Win%", "defeat": "Defeat%", "collision": "Çarp%", "crash": "Çak%",
-    "mutual_crash": "KarşÇak%", "mkill": "MKill%", "oob": "OOB%", "timeout": "TO%",
+    "mutual_crash": "KarşÇak%", "mkill": "RakipÇak%", "oob": "OOB%", "timeout": "TimeOut%",
 }
 
 OUTCOME_RE = re.compile(

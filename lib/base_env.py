@@ -192,7 +192,10 @@ class BaseEnv(ParallelEnv):
                 "pitch_deg": fdm['attitude/theta-deg'],
                 "yaw_deg": fdm['attitude/psi-deg'],
                 "airspeed_kts": fdm['velocities/vc-kts'],
-                "airspeed_ms": fdm['velocities/vc-kts'] * 0.514444
+                "airspeed_ms": fdm['velocities/vc-kts'] * 0.514444,
+                "alpha_deg": fdm['aero/alpha-deg'],
+                "aileron_cmd": fdm['fcs/aileron-cmd-norm'],
+                "elevator_cmd": fdm['fcs/elevator-cmd-norm'],
             }
         else:
             # Debug modunda değilsek FPS'i korumak için boş sözlük dön

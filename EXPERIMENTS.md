@@ -1479,3 +1479,125 @@ Config: `exp11.9_stage4_ic_mix.yaml`. Warm-started from the Stage 3 checkpoint (
 3. `low_altitude_penalty` changed quadratic → linear (same 3000ft onset, same -1.0 cap at 1000ft) since the quadratic shape was too weak through the top half of the zone (e.g. only -0.06 at 2500ft) — the same "too late" problem `recovery_reward` targets from the other direction.
 
 Config: `exp11.10_stage4_recovery.yaml`. Same profile as Exp 11.9 (`energy_trend_penalty: 0.5`) plus `recovery_reward: 1.0` and the rebalanced `ic_mode` weights above. Warm-started from the Stage 3 checkpoint, not from 11.9's own 100M-step result, for the same reason each prior Stage 4 experiment made that choice.
+
+**Results (eval, 90M steps so far — `20260912_151838@90M` vs 78 historical checkpoints):**
+1. Crash rate (Çak%) dropped sharply vs both 11.8 and 11.9 in every scenario except NEUTRAL (already fixed in 11.8): DEFENSIVE 33.9→34.3→**5.6**, OFFENSIVE 19.4→34.4→**10.4**, RANDOM 20.9→33.8→**18.6**. Confirms `recovery_reward`, not 11.9's `ic_mode` mixing, was the fix that actually worked — 11.9 alone left DEFENSIVE crash unchanged and made RANDOM/OFFENSIVE *worse*.
+2. Traded for Defeat, not Win: TOPLAM Defeat 34.9→30.3→**41.0**; DEFENSIVE Win only 11.0→19.4→**14.4** despite crash collapsing. Rollout-debug confirmed why: a DEFENSIVE repro denies the opponent's shot for 725/741 steps and ends with *more* energy than the attacker (+2765 to +2777 across 3 runs), but `offensive_reward` never turns positive once in the whole episode — good survival, no conversion capability. Motivates Exp 11.11.
+3. Caveat: `n` differs per model (`eval_advanced.py`'s `run_folders` opponent pool grew 47→81 checkpoints across when each eval file was generated) — cross-experiment comparisons aren't against an identical opponent set.
+
+Çak% (çakılma) — senaryo bazında 11.8 → 11.9 → 11.10:
+Senaryo	11.8	11.9	11.10
+RANDOM	20.9	33.8	18.6*
+NEUTRAL	16.1*	17.2	17.7
+OFFENSIVE	19.4	34.4	10.4*
+DEFENSIVE	33.9	34.3	5.6**
+
+Ama bedelsiz değil — TOPLAM'a bakınca:
+Senaryo	11.8	11.9	11.10
+Win%  	38.5	35.9	40.3 (en iyi)
+Defeat%	34.9	30.3	41.0 (en yüksek -)
+Çak%  	22.6	29.9	13.1 (en iyi)
+
+
+### Exp 11.11: Reversal Bonus + Disengage Gate
+
+**Goal:** Close the conversion gap found in 11.10 (Results point 2) — the agent survives now but never turns a bad angle into a good one, and is penalized for extending out of a fight it isn't winning.
+
+**Hypothesis:** Two structural gaps, both confirmed in the same 11.10 DEFENSIVE-defeat repro (`offensive_score <= 1.0` and `distance_reward < 0` for nearly the entire 741-step episode): (1) `offensive_reward` only pays for the *current* angle, never for the act of improving one, so a 700+-step disadvantage gets zero distinct credit for narrowing. (2) `distance_reward` penalizes opening range unconditionally — the defender attempted to extend 200 times and was taxed -0.432 average (near the -0.5 cap) every single time, even though disengaging from a fight it was never winning was the correct move. A reversal bonus on `offensive_reward` and a disengage gate on `distance_reward`, both activating only at-or-below neutral, should let the agent get credit for clawing back and actually afford bailing out — without softening the "press your advantage" pressure OFFENSIVE's win rate depends on.
+
+**Changes (`tasks/dogfight/dogfight.py`, formula edits to existing terms — no new `reward_weights` key):**
+1. `offensive_reward`: added a reversal bonus, `delta_off * REVERSAL_SCALE(50.0)`, on top of the existing `(offensive_score - 1.0)` level term (same weight), whenever `offensive_score <= 1.0` and improving step-over-step. New `_prev_offensive_score` state (mirrors `_prev_action`). Verified live on the 11.10 repro: episode total went -265.60 → -193.20 (a real, non-swamping ~27% shift).
+2. `distance_reward`: opening-range penalty relieved to 0.0 (never rewarded, only relieved) when `current_dist < offensive_gate_outer_ft` and (`norm_delta_energy < 0` or `offensive_score <= 1.0`) — mirrors the existing head-on cap's style. Verified live on the same repro: episode total went +62.58 → +160.47.
+
+Config: `exp11.11_stage4_reversal.yaml`. Same reward profile as Exp 11.10 (no weight changes). Warm-started from the Stage 3 checkpoint, same reasoning as every prior Stage 4 experiment.
+
+**Results (eval, 75M steps — final, `20260914_003101@75M`):**
+1. RANDOM/NEUTRAL improved clearly over 11.10 (Win 40.1→**52.7** / 33.1→**59.6**, Çak 18.6→**8.5** / 17.7→**7.1**), OFFENSIVE flat (73.7→73.2).
+2. DEFENSIVE collapsed instead (Win 14.4→**4.7**, Defeat 73.2→**90.6**). Repro-traced cause: `distance_reward`'s closing side has no angle awareness — the agent walked straight into a bad-angle merge (offensive_score plateaus ~0.5 the whole approach) while `distance_reward` stayed capped at +0.5 the entire way in, then got WEZ-locked within ~150 steps. Splitting the episode in half showed `offensive_reward` (the reversal bonus) contributes almost nothing during this dangerous phase — `distance_reward` alone drives it. See Exp 12.
+
+### Exp 12: IC randomization for NEUTRAL/OFFENSIVE/DEFENSIVE
+
+**Why:** `_get_initial_conditions` left NEUTRAL/OFFENSIVE/DEFENSIVE almost completely fixed (identical altitude/speed/heading every episode, only a tiny ±0.05rad attitude noise *shared* between both agents) — self-play only ever drilled one exact point per geometry. That's exactly the kind of setup a narrow, non-generalizing shortcut can latch onto (see the `distance_reward` exploit that collapsed DEFENSIVE in Exp 11.11 — a strategy that only had to work at one fixed geometry, not across a distribution). RANDOM, which was already fully varied, never showed that kind of collapse.
+
+More generally: **training and evaluating on a single fixed scenario is not methodologically sound for RL.** On the training side, a fixed IC gives self-play a single point to overfit/memorize rather than a distribution to generalize over — any shortcut that happens to work at that one geometry gets reinforced with nothing to make it fail elsewhere, since elsewhere never occurs. On the evaluation side, deterministic policy + deterministic IC means every one of the "10 episodes" per (checkpoint, scenario) pair in `eval_advanced.py` was literally the same trajectory repeated, not 10 independent samples — which is exactly why we saw two checkpoints only 5M steps apart in the same lineage swing from 10/10 wins to 10/10 losses on NEUTRAL and DEFENSIVE: not real variance, just which side of one knife-edge point that specific checkpoint happened to land on. Neither the training exposure nor the eval statistics were trustworthy under a single fixed scenario.
+
+**Change:** A shared random altitude/speed base (`shared_alt`∈[10000,20000], `shared_vc`∈[350,450] — same range as RANDOM) plus an independent ±25% per-agent deviation; independent per-agent pitch/roll noise (previously both agents shared one draw); and independent ±15° per-agent yaw noise (sized to match the WEZ cone so it can't blur a scenario's identity). The geometry itself (the angular/positional relationship that defines "which scenario") stays fixed — only energy state and attitude vary.
+
+**Verification (100 draws × 3 scenarios, `offensive_score` read from the real physics engine):**
+
+| Scenario | offensive_score (0=worst, 1=neutral, 2=best) | Reading |
+|---|---|---|
+| NEUTRAL | min=0.96, median=1.00, max=1.07 | Tight band around neutral — clean |
+| OFFENSIVE | min=1.45, median=1.79, max=1.96 | Always clearly advantaged, a strong edge even in the worst draw |
+| DEFENSIVE | min=0.02, median=0.20, max=0.57 | Always clearly disadvantaged, still below neutral even in the best draw |
+
+None of the 300 draws crossed into a different category (OFFENSIVE never dropped to neutral-or-worse, DEFENSIVE never rose to neutral-or-better), and none started already inside WEZ range at reset.
+
+**Note — comparability:** eval results from before this change (11.6-11.11) and after (12+) are no longer directly comparable — NEUTRAL/OFFENSIVE/DEFENSIVE themselves now represent a wider scenario distribution, not the same fixed point. Same caveat as the `run_folders` composition drift already noted (see Exp 11.10 Results, point 3) — read cross-experiment comparisons with that in mind. (Additionally, a minor bug regarding the opponent's number of collisions was identified and fixed in the eval advanced code.)
+
+### Exp 12.0: Distance Reward Advantage-Gating
+
+**Goal:** Fix the `distance_reward` exploit that collapsed DEFENSIVE in 11.11. See Exp 12 above for the related IC-randomization change, implemented alongside this. (20260914_233128)
+
+**Hypothesis:** `distance_reward`'s closing side pays the same +0.5 cap regardless of angle — closing while badly-angled is rewarded identically to closing while advantaged. Scaling `distance_reward` (both closing and the existing opening-penalty relief) by how disadvantaged the agent currently is, in both angle and energy, should remove the incentive to rush into a bad merge without touching the term once actually advantaged.
+
+**Changes:**
+1. `tasks/dogfight/dogfight.py`, formula edit to `distance_reward`
+```python
+angle_frac = clip(offensive_score, 0, 1)
+energy_frac = clip(1.0 + norm_delta_energy / 0.2, 0, 1)
+advantage_frac = 1.0 if angle_frac >= 1.0 else (angle_frac + energy_frac) / 2.0
+if current_dist < HEAD_ON_CAP_FT:
+    dist_reward *= advantage_frac ** 2
+```
+Quadratic, not linear: cuts hardest exactly at the mediocre "half-improved" plateau where the exploit sat (~75% cut at offensive_score=0.5) while barely touching near-neutral states. Angle-gated (skipped once offensive_score>=1.0) so OFFENSIVE's press-the-advantage pressure is untouched. Energy only matters while angle is still bad, and is *averaged* (not min'd) with angle — a strong energy edge can partially offset a still-recovering angle, instead of one bad factor alone zeroing everything. Replaces 11.11's binary disengage gate (hard 0/1) with one continuous formula covering both directions. K=0.2 taken from the worst `norm_delta_energy` actually observed in the 11.11 DEFENSIVE repros (~-0.15 to -0.2). Verified live: the same repro's dangerous-phase (step 80-160) `distance_reward` total went +39.26 → +4.92.
+2. NEUTRAL/OFFENSIVE/DEFENSIVE IC randomization also implemented this round (`_get_initial_conditions`) — see Exp 12 above for the full rationale/verification.
+
+### Exp 12.1: Shrink HEAD_ON_CAP_FT (6000 -> 3500 ft) (20260916_204943)
+
+**Goal:** Reduce NEUTRAL's win-rate drop under Exp 12.0 (11.11@75M: 51.6% -> 12.0@144M: ~34-40%).
+
+**Hypothesis:** `HEAD_ON_CAP_FT` gates both the mutual-headon zero-cap and the advantage-gating over a wide 6000ft band. Measured offensive_score distribution in NEUTRAL (144M ckpt, self-play mirror, 20 episodes) shows the policy compressing toward a "safe near-neutral" zone instead of committing to press an advantage: `[1.05,1.10)` bucket at 8.1% vs 3.4% (11.11) / 5.9% (11.9) -- elevated, new behavior, not present pre-Exp-12. Rollout footage also shows the aircraft don't actually close head-on/straight at each other during these merges, so the full 6000ft gating range is wider than the geometry needs. Shrinking the range should leave the gates active near the real danger zone (WEZ starts at 3000ft) while giving the policy more room to commit to an advantage further out.
+
+**Changes:** 
+1- `HEAD_ON_CAP_FT = 6000.0` -> `3500.0` (`tasks/dogfight/dogfight.py`). Same constant drives both gates, so both narrow together; kept a 500ft buffer above the 3000ft WEZ boundary rather than setting it flush.
+2- `HEAD_ON_GATE_RAD` 60° -> 30° (same file). 60° was catching moderately-angled merges as "mutual head-on" and zero-capping their closing reward too, not just true nose-to-nose racing -- narrower cone should leave angled merges to the (already existing) continuous advantage-gating instead of the harsher hard zero-cap. 60 is too large.
+
+**Risk to watch:** narrows the range where bad-angle closing is suppressed, so DEFENSIVE Çak% (crash rate) needs to be checked post-run — if it climbs back up, 3500 was too aggressive a cut from 6000.
+
+**Results** (`eval_advanced.py`, fixed shared opponent pool, step-matched: 12.0@74M vs 12.1@75M):
+
+| Senaryo | Model | Win% | Defeat% | Çarp% | Çak% | KarşÇak% | RakipÇak% | TimeOut% | n |
+|---|---|---|---|---|---|---|---|---|---|
+| RANDOM | 12.0@74M | 47.5 | 27.3 | 3.3 | 6.8 | 0.0 | 10.8 | 4.4 | 1020 |
+| RANDOM | **12.1@75M** | **49.1** | 30.1 | 3.1 | 7.1 | 0.2 | 9.2 | 1.3 | 1170 |
+| NEUTRAL | 12.0@74M | 38.9 | 31.2 | 1.6 | 10.0 | 0.3 | 15.5 | 2.5 | 1020 |
+| NEUTRAL | **12.1@75M** | **50.5** | 31.3 | 4.1 | **6.1** | 0.1 | **7.4** | 0.5 | 1170 |
+| OFFENSIVE | 12.0@74M | 61.9 | 13.5 | 1.1 | 7.3 | 0.1 | 14.5 | 1.7 | 1020 |
+| OFFENSIVE | **12.1@75M** | **69.2** | 12.8 | 2.4 | 6.9 | 0.0 | 7.8 | 0.9 | 1170 |
+| DEFENSIVE | --12.0@74M-- | **26.9** | 48.5 | 2.3 | 8.9 | 0.1 | 11.1 | 2.3 | 1020 |
+| DEFENSIVE | 12.1@75M | 23.5 | 54.3 | 2.2 | 9.8 | 0.0 | 9.8 | 0.3 | 1170 |
+| TOPLAM | 12.0@74M | 43.8 | 30.1 | 2.1 | 8.2 | 0.1 | 13.0 | 2.7 | 4080 |
+| TOPLAM | **12.1@75M** | **48.1** | 32.1 | 2.9 | 7.5 | 0.1 | 8.6 | 0.7 | 4680 |
+
+Net: NEUTRAL +11.6 Win / OFFENSIVE +7.3 Win / RANDOM +1.6 Win / TOPLAM +4.3 Win, DEFENSIVE -3.4 Win (-5.8 Defeat, within existing noise band — see risk note above, not a clear regression). NEUTRAL RakipÇak% also normalized (15.5→7.4, back to the pre-Exp-12 range). Hypothesis confirmed for NEUTRAL/OFFENSIVE/RANDOM/TOPLAM; DEFENSIVE flat-to-slightly-worse, not improved.
+
+### Exp 12.2: Energy Trend Penalty reworked  (20260918_040439)
+
+**Problem:** rollout-debug review of the Exp 12.0/12.1 checkpoint showed the agent choosing wide, low-commitment turns even in winnable engagements — a sharper, harder-G turn would have closed the fight faster, but the old `energy_trend_penalty` taxed *any* sustained energy loss identically regardless of whether it bought anything, so the agent learned to just not spend energy. Same passivity this whole Exp 12 track has been fighting, just from a different reward term.
+
+**Fix:** `energy_trend_penalty` no longer scores energy loss alone. Over the same ~6.7s window it now weighs both the agent's own specific-energy change and its `offensive_score` change together — gaining both is the best outcome, losing both is the worst, and spending energy for a real offensive gain is no longer penalized like before. This shape wasn't a first guess — several rounds of scenario tables and a 3D reward-surface visualization were used to find and fix two real issues before settling here: a hard 0/full cutoff at the boundary (replaced with a continuous weighted average), and an asymmetry where either "spent energy for a real win" or "banked energy while giving up ground" would net-penalize a case that shouldn't be, depending on which signal was weighted higher (offense ended up weighted higher — punishing a committed, decisive win was worse than the smaller reverse leak). That remaining leak (energy gained, offense given up a little, still net positive) is damped 3x rather than cut to a hard 0, since a hard cutoff right at the boundary reintroduces the same cliff problem from scratch.
+
+* Formula (`tasks/dogfight/dogfight.py`): `e = clip(-energy_drop/7000, -1, 1)`, `o = clip(offensive_score_delta/0.7, -1, 1)` (both over the same 100-step window), `combined = 0.4*e + 0.6*o`, damped ÷3 when `e>0 and o<0 and combined>0`, `trend_p = combined * weight`. -> We don't want it to converge there.
+
+Reward/penalty surface (rows = energy change over the window, + lost / - gained; columns = offensive_score change):
+
+| Enerji \ Off | -0.7 | -0.3 | -0.1 | 0 | +0.1 | +0.3 | +0.7 |
+|---|---|---|---|---|---|---|---|
+| +7000 | -1.000 | -0.657 | -0.486 | -0.400 | -0.314 | -0.143 | +0.200 |
+| +3500 | -0.800 | -0.457 | -0.286 | -0.200 | -0.114 | +0.057 | +0.400 |
+| 0 | -0.600 | -0.257 | -0.086 | 0 | +0.086 | +0.257 | +0.600 |
+| -3500 | -0.400 | -0.057 | +0.038 | +0.200 | +0.286 | +0.457 | +0.800 |
+| -7000 | -0.200 | +0.048 | +0.105 | +0.400 | +0.486 | +0.657 | +1.000 |
+
+Config: `exp12.2_stage4_energy_trend_reworked.yaml` — `energy_trend_penalty` raised 0.5→1.0 to compensate for the weighted-average formula diluting the raw energy signal vs the old pure-severity one; every other weight unchanged from 12.0/11.11. Warm-started from the Stage 3 checkpoint, same reasoning as every prior Stage 4 experiment.

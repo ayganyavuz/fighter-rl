@@ -35,8 +35,8 @@ def _load_opponent_policy(path):
             # Drop the oldest cached policy (insertion-ordered dict).
             _OPP_POLICY_CACHE.pop(next(iter(_OPP_POLICY_CACHE)))
         # Policy net only; the full PPO (optimizer, buffers) isn't needed for
-        # inference and would multiply memory across workers.
-        _OPP_POLICY_CACHE[path] = PPO.load(path, device="cpu").policy
+        # inference and would multiply memory across workers. n_envs=1
+        _OPP_POLICY_CACHE[path] = PPO.load(path, device="cpu", n_envs=1).policy
     return _OPP_POLICY_CACHE[path]
 
 
@@ -76,7 +76,32 @@ class SelfPlayDogfightEnv(BaseEnv):
     # a clean dive/zoom (altitude traded for airspeed, energy conserved) stays
     # unpenalized.
     ENERGY_TREND_WINDOW_STEPS = 100  # ~6.7s of sim time (60Hz / 4 substeps)
-    ENERGY_TREND_NORM_FT = 5000.0
+    # Exp 12.2: energy_trend_penalty became a weighted average of two signals
+    # over the same window -- energy change and offensive_score change -- so a
+    # hard sustained-G scissors that's actually winning isn't taxed the same as
+    # one going nowhere. Norms are each signal's own "full scale" (clip point,
+    # not a hard cutoff): ENERGY_TREND_NORM_FT calibrated a notch above the
+    # real ~3000-4300ft/window average measured in DEFENSIVE repros (leaves
+    # room above the typical case instead of saturating on it);
+    # OFFENSIVE_TREND_NORM similarly above the typical ~0.2-0.3 recovery swing
+    # measured over the same window. Offense weighted 0.6 vs energy 0.4 (not
+    # the other way -- tried energy-heavier first, but with two signed inputs
+    # summed, whichever side is heavier always wins one of the two "mixed"
+    # corners: energy-heavier meant spending your whole energy budget for a
+    # full offensive win still net-penalized, which punishes exactly the
+    # committed, decisive play this whole exp track is trying to encourage.
+    # Offense-heavier flips that corner to net-positive and instead leaves a
+    # smaller, opposite leak -- gaining energy while giving up a little
+    # offense can still land slightly positive.
+    ENERGY_TREND_NORM_FT = 7000.0
+    OFFENSIVE_TREND_NORM = 0.7
+    ENERGY_TREND_ENERGY_WEIGHT = 0.4
+    ENERGY_TREND_OFFENSE_WEIGHT = 0.6
+    # That remaining leak (energy gained, offense given up a little, still
+    # net positive) is real but small and only bites in a narrow corner --
+    # dampened 3x rather than patched to exactly 0/full, since a hard cutoff
+    # right at offense_delta=0 would just move the same cliff problem here.
+    ENERGY_TREND_LEAK_DAMPING = 3.0
 
     # Recovery Reward (Exp 11.10): energy_trend_penalty and low_altitude_penalty
     # are both purely punitive -- they say "this is bad" but never "this
@@ -93,8 +118,8 @@ class SelfPlayDogfightEnv(BaseEnv):
     # collision, not a tactical gain. Gates both the distance_reward cap and
     # the TTC term folded into proximity_penalty. A real offensive closure (on
     # someone's tail) never satisfies this -- their opp_ata_rad stays large.
-    HEAD_ON_GATE_RAD = np.radians(60.0)
-    HEAD_ON_CAP_FT = 6000.0
+    HEAD_ON_GATE_RAD = np.radians(30.0)
+    HEAD_ON_CAP_FT = 3500.0
     TTC_ONSET_S = 3.0  # time-to-collision below which proximity_penalty starts ramping
 
     # ic_mode="mixed" (Exp 11.9): training with a fully-random IC generator never
@@ -113,12 +138,31 @@ class SelfPlayDogfightEnv(BaseEnv):
     IC_MIXED_MODES = ("random", "offensive", "neutral", "defensive")
     IC_MIXED_WEIGHTS = (0.55, 0.10, 0.15, 0.20)
 
+    # NEUTRAL/OFFENSIVE/DEFENSIVE energy variety (Exp 12): these three were
+    # near-fixed (same alt/vc every episode), so self-play only ever drilled
+    # one exact energy state per geometry. +-25% per-agent spread around a
+    # shared random base reproduces the real energy-delta range seen in
+    # repros (~5000-10000) while keeping both aircraft in the same rough band.
+    IC_ENERGY_SPREAD = 0.25
+
     # Fine Aim multiplier (Exp 11.8): wez_reward used to pay the same flat rate
     # anywhere inside the 15deg WEZ cone, so there was no incentive to tighten
     # the shot once inside it. Scales wez_reward up (quadratically, so the
     # marginal gain accelerates as ATA tightens) toward FINE_AIM_MAX_MULT at a
     # perfect 0deg lock; unchanged (1.0x) at the old 15deg edge.
     FINE_AIM_MAX_MULT = 3.0
+
+    # Reversal bonus (Exp 11.11): offensive_reward only ever paid for the
+    # current angle, never for the act of improving a bad one -- a DEFENSIVE-
+    # start repro showed offensive_score staying below neutral for 700+ steps
+    # straight with zero distinct credit for narrowing the gap. Adds a bonus
+    # on top of the existing level term, scaled by the same weight, whenever
+    # offensive_score is improving from a not-ahead position.
+    REVERSAL_SCALE = 50.0
+
+    # distance_reward advantage-gating (Exp 12): -0.2 norm_delta_energy is
+    # about the worst seen in real repros, so that's where energy_frac hits 0.
+    ENERGY_ADVANTAGE_K = 0.2
 
     # Every scripted-opponent behavior _drive_scripted_opponent implements.
     # "mixed" (accepted by __init__/configs) is not itself a behavior: it samples
@@ -236,8 +280,19 @@ class SelfPlayDogfightEnv(BaseEnv):
             agent: np.zeros(3, dtype=np.float32) for agent in self.possible_agents
         }
 
+        # Previous offensive_score per agent, for the reversal bonus (Exp
+        # 11.11). None on the first step of an episode so no spurious delta
+        # is computed before there is a real prior value.
+        self._prev_offensive_score = {agent: None for agent in self.possible_agents}
+
         # Rolling window of own specific-energy samples, for energy_trend_penalty.
         self._energy_history = {
+            agent: deque(maxlen=self.ENERGY_TREND_WINDOW_STEPS)
+            for agent in self.possible_agents
+        }
+        # Same window, but of offensive_score -- Exp 12.2's "was the energy
+        # spent worth it" signal (see ENERGY_TREND_NORM_FT comment).
+        self._offensive_score_history = {
             agent: deque(maxlen=self.ENERGY_TREND_WINDOW_STEPS)
             for agent in self.possible_agents
         }
@@ -295,26 +350,43 @@ class SelfPlayDogfightEnv(BaseEnv):
         # Sabit başlangıç koordinatları (Kuzey-Güney ekseninde)
         lat_base, long_base = 37.6190, -122.3749
         offset_deg = 0.02  # Yaklaşık 6000-7000 fit mesafe
-        
+
+        # Ortak taban + ajan başına bağımsız sapma (Exp 12) -- geometri (açı/
+        # pozisyon) sabit kalıyor, enerji durumu çeşitleniyor.
+        shared_alt = np.random.uniform(10000.0, 20000.0)
+        shared_vc = np.random.uniform(350.0, 450.0)
+        lo, hi = 1.0 - self.IC_ENERGY_SPREAD, 1.0 + self.IC_ENERGY_SPREAD
+        alt_1 = shared_alt * np.random.uniform(lo, hi)
+        alt_2 = shared_alt * np.random.uniform(lo, hi)
+        vc_1 = shared_vc * np.random.uniform(lo, hi)
+        vc_2 = shared_vc * np.random.uniform(lo, hi)
+
+        # Ajan başına bağımsız tutum gürültüsü (eskiden ikisi aynı değeri
+        # paylaşıyordu) + yaw gürültüsü (+-15deg -- WEZ sınırıyla aynı, en
+        # kötü durumda bile OFFENSIVE'in gerçek avantajını WEZ dışına taşırmıyor).
+        p1, p2 = np.random.uniform(-0.05, 0.05), np.random.uniform(-0.05, 0.05)
+        r1, r2 = np.random.uniform(-0.05, 0.05), np.random.uniform(-0.05, 0.05)
+        y1, y2 = np.random.uniform(-15.0, 15.0), np.random.uniform(-15.0, 15.0)
+
         ics = {}
         if ic_mode == "neutral":
             # Kafa kafaya (Head-on)
-            ics["agent_1"] = {"alt": 15000.0, "vc": 400.0, "pitch": 0.0 + pitch_noise, "roll": 0.0 + roll_noise, "yaw": 0.0, "lat": lat_base - offset_deg, "long": long_base}
+            ics["agent_1"] = {"alt": alt_1, "vc": vc_1, "pitch": p1, "roll": r1, "yaw": 0.0 + y1, "lat": lat_base - offset_deg, "long": long_base}
             if "agent_2" in self.sim_agents:
-                ics["agent_2"] = {"alt": 15000.0, "vc": 400.0, "pitch": 0.0 + pitch_noise, "roll": 0.0 + roll_noise, "yaw": 180.0, "lat": lat_base + offset_deg, "long": long_base}
-        
+                ics["agent_2"] = {"alt": alt_2, "vc": vc_2, "pitch": p2, "roll": r2, "yaw": 180.0 + y2, "lat": lat_base + offset_deg, "long": long_base}
+
         elif ic_mode == "offensive":
             # Ajan 1, Rakibin arkasında (Avantajlı)
-            ics["agent_1"] = {"alt": 15000.0, "vc": 400.0, "pitch": 0.0 + pitch_noise, "roll": 0.0 + roll_noise, "yaw": 0.0, "lat": lat_base - offset_deg, "long": long_base}
+            ics["agent_1"] = {"alt": alt_1, "vc": vc_1, "pitch": p1, "roll": r1, "yaw": 0.0 + y1, "lat": lat_base - offset_deg, "long": long_base}
             if "agent_2" in self.sim_agents:
-                ics["agent_2"] = {"alt": 15000.0, "vc": 400.0, "pitch": 0.0 + pitch_noise, "roll": 0.0 + roll_noise, "yaw": 0.0, "lat": lat_base, "long": long_base}
-        
+                ics["agent_2"] = {"alt": alt_2, "vc": vc_2, "pitch": p2, "roll": r2, "yaw": 0.0 + y2, "lat": lat_base, "long": long_base}
+
         elif ic_mode == "defensive":
             # Ajan 1, Rakibin önünde (Dezavantajlı)
-            ics["agent_1"] = {"alt": 15000.0, "vc": 400.0, "pitch": 0.0 + pitch_noise, "roll": 0.0 + roll_noise, "yaw": 0.0, "lat": lat_base, "long": long_base}
+            ics["agent_1"] = {"alt": alt_1, "vc": vc_1, "pitch": p1, "roll": r1, "yaw": 0.0 + y1, "lat": lat_base, "long": long_base}
             if "agent_2" in self.sim_agents:
-                ics["agent_2"] = {"alt": 15000.0, "vc": 400.0, "pitch": 0.0 + pitch_noise, "roll": 0.0 + roll_noise, "yaw": 0.0, "lat": lat_base - offset_deg, "long": long_base}
-        
+                ics["agent_2"] = {"alt": alt_2, "vc": vc_2, "pitch": p2, "roll": r2, "yaw": 0.0 + y2, "lat": lat_base - offset_deg, "long": long_base}
+
         return ics
 
     def _task_reset(self):
@@ -337,6 +409,8 @@ class SelfPlayDogfightEnv(BaseEnv):
             self._step_cache[agent] = {"ata_rad": 0.0, "aa_rad": 0.0, "dist_ft": 0.0}
             self._prev_action[agent] = np.zeros(3, dtype=np.float32)
             self._energy_history[agent] = deque(maxlen=self.ENERGY_TREND_WINDOW_STEPS)
+            self._offensive_score_history[agent] = deque(maxlen=self.ENERGY_TREND_WINDOW_STEPS)
+            self._prev_offensive_score[agent] = None
 
         # 5% chance in league mode to use a scripted opponent (Anchor Agent) to prevent meta-overfitting
         self._is_mixed_league_scripted = False
@@ -868,24 +942,35 @@ class SelfPlayDogfightEnv(BaseEnv):
                 step_reward += g_limit_p
             self.reward_components[agent_id]["g_limit_penalty"] = g_limit_p
 
-            # Energy Trend (Exp 11.8) — sustained loss of *own* specific energy
-            # (altitude + kinetic) over a rolling window, independent of current
-            # altitude and of the opponent. A clean dive/zoom (altitude traded for
-            # airspeed, energy conserved) does not trigger this; only genuine
-            # dissipation (e.g. a sustained-G scissors bleeding energy to drag)
-            # does. Window is filled with pre-step energy before this step's
-            # sample is appended, so the comparison is strictly N steps back.
+            # Energy Trend (Exp 11.8, reworked Exp 12.2) — was the last
+            # ENERGY_TREND_WINDOW_STEPS' worth of own energy spending "worth
+            # it"? Weighted average of two signals over the same window: how
+            # much specific energy changed, and how much offensive_score
+            # changed. Both gained -> reward (best outcome); both lost ->
+            # penalty (worst outcome); one up one down -> partial, energy
+            # weighted higher (ENERGY_TREND_ENERGY_WEIGHT > _OFFENSE_WEIGHT --
+            # a bit more scared of losing energy than of losing angle). Each
+            # signal is its own clip(-1,1), so neither can dominate by going
+            # further past its own "full scale" than the other.
+            offensive_score = (1.0 - norm_ata) + (1.0 - norm_aa)
             energy_history = self._energy_history[agent_id]
+            off_history = self._offensive_score_history[agent_id]
             trend_p = 0.0
             if len(energy_history) == energy_history.maxlen:
                 energy_drop = energy_history[0] - specific_energy
-                trend_p = (
-                    -1.0
-                    * float(np.clip(energy_drop / self.ENERGY_TREND_NORM_FT, 0.0, 1.0))
-                    * self.reward_weights.get("energy_trend_penalty", 0.0)
+                off_delta = offensive_score - off_history[0]
+                e = float(np.clip(-energy_drop / self.ENERGY_TREND_NORM_FT, -1.0, 1.0))
+                o = float(np.clip(off_delta / self.OFFENSIVE_TREND_NORM, -1.0, 1.0))
+                combined = (
+                    self.ENERGY_TREND_ENERGY_WEIGHT * e
+                    + self.ENERGY_TREND_OFFENSE_WEIGHT * o
                 )
+                if e > 0.0 and o < 0.0 and combined > 0.0:
+                    combined /= self.ENERGY_TREND_LEAK_DAMPING
+                trend_p = combined * self.reward_weights.get("energy_trend_penalty", 0.0)
                 step_reward += trend_p
             energy_history.append(specific_energy)
+            off_history.append(offensive_score)
             self.reward_components[agent_id]["energy_trend_penalty"] = trend_p
 
             # Recovery Reward (Exp 11.10) — unconditional, unilateral "bail out"
@@ -942,9 +1027,20 @@ class SelfPlayDogfightEnv(BaseEnv):
             
             self._prev_action[agent_id] = np.array(agent_actions, dtype=np.float32)
 
-            offensive_score = (1.0 - norm_ata) + (1.0 - norm_aa)
+            # Reversal bonus (Exp 11.11): credit narrowing the gap from a
+            # not-ahead position, on top of the existing level term -- see
+            # REVERSAL_SCALE for why. No bonus once already ahead (>1.0),
+            # so it can't be farmed by oscillating around a winning position.
+            prev_score = self._prev_offensive_score[agent_id]
+            reversal_bonus = 0.0
+            if prev_score is not None and offensive_score <= 1.0:
+                delta_off = offensive_score - prev_score
+                if delta_off > 0:
+                    reversal_bonus = delta_off * self.REVERSAL_SCALE
+            self._prev_offensive_score[agent_id] = offensive_score
+
             off_reward = (
-                (offensive_score - 1.0)
+                (offensive_score - 1.0 + reversal_bonus)
                 * closeness
                 * self.reward_weights["offensive_reward"]
             )
@@ -976,6 +1072,27 @@ class SelfPlayDogfightEnv(BaseEnv):
             )
             if is_mutual_headon and current_dist < self.HEAD_ON_CAP_FT:
                 dist_reward = min(dist_reward, 0.0)
+
+            # Advantage-gating (Exp 12, replaces 11.11's binary disengage
+            # gate): distance_reward used to pay the same +-0.5 cap regardless
+            # of angle, so closing on a bad angle was rewarded identically to
+            # closing on a good one -- a repro showed the agent rushing a
+            # DEFENSIVE start straight into a bad-angle merge on exactly this
+            # incentive, getting WEZ-locked in ~150 steps. Scale dist_reward
+            # (both directions) by how disadvantaged the agent currently is;
+            # quadratic so it bites hardest at a mediocre "half-improved"
+            # angle, not just the extremes; skipped entirely once angle is
+            # neutral-or-better so OFFENSIVE's press-the-advantage pressure is
+            # untouched; energy only matters while angle is still bad, and is
+            # averaged (not min'd) with angle so a strong energy edge can
+            # offset a still-recovering angle instead of one bad factor
+            # zeroing everything.
+            if offensive_score < 1.0 and current_dist < self.HEAD_ON_CAP_FT:
+                angle_frac = np.clip(offensive_score, 0.0, 1.0)
+                energy_frac = np.clip(1.0 + norm_delta_energy / self.ENERGY_ADVANTAGE_K, 0.0, 1.0)
+                advantage_frac = (angle_frac + energy_frac) / 2.0
+                dist_reward *= advantage_frac ** 2
+
             step_reward += dist_reward
             self.reward_components[agent_id]["distance_reward"] = dist_reward
 

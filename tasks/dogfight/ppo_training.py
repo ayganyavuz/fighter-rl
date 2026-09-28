@@ -1,5 +1,6 @@
 import argparse
 import os
+import pickle
 import shutil
 from datetime import datetime
 import supersuit as ss
@@ -102,6 +103,8 @@ def train(experiment_name="current", num_cpus=6):
         stack_size=cfg.stack_size,
         symmetric_wez=cfg.symmetric_wez,
         ic_mode=cfg.ic_mode,
+        use_temporal_stack=cfg.use_temporal_stack,
+        temporal_stack_lags=cfg.temporal_stack_lags,
     )
 
     env = ss.black_death_v3(env)
@@ -117,7 +120,18 @@ def train(experiment_name="current", num_cpus=6):
         # loaded value function sees rewards on the scale it was trained against.
         # VecNormalize.load re-binds to the new venv (num_vec_envs may differ).
         vecnorm_path = _vecnormalize_path(cfg.init_from_checkpoint)
-        env = VecNormalize.load(vecnorm_path, env)
+        try:
+            env = VecNormalize.load(vecnorm_path, env)
+        except AssertionError:
+            # Observation width differs from the source run's (e.g. widening
+            # the stack for a new temporal_stack_lags) -- VecNormalize.load's
+            # shape check fails, but the reward-normalization stats it stores
+            # (ret_rms) don't depend on observation width (norm_obs=False
+            # throughout this pipeline). Build fresh and port just those over.
+            with open(vecnorm_path, "rb") as f:
+                old_vecnorm = pickle.load(f)
+            env = VecNormalize(env, norm_obs=False, norm_reward=True, clip_reward=cfg.clip_reward)
+            env.ret_rms = old_vecnorm.ret_rms
         env.training = True
         env.clip_reward = cfg.clip_reward
     else:

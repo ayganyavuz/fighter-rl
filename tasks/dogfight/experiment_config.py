@@ -69,6 +69,17 @@ class DogfightExperimentConfig:
     # this is a single kick, not a sustained bonus). None = leave the loaded std
     # untouched. Requires init_from_checkpoint.
     reset_log_std: float | None = None
+    # Exp 12.3: swap the 4-frame observation stack's composition from the
+    # uniform [t-3,t-2,t-1,t] to [t-100,t-2,t-1,t] -- see
+    # SelfPlayDogfightEnv.TEMPORAL_STACK_LAGS. When True, stack_size should be
+    # 1 (the env itself returns the composed 112-dim vector; the outer
+    # SuperSuit frame_stack_v1 becomes a no-op passthrough).
+    use_temporal_stack: bool = False
+    # Overrides SelfPlayDogfightEnv.TEMPORAL_STACK_LAGS -- which lags to
+    # concatenate, and how many (28 dims each). None = the class default
+    # (Exp 12.3's 4-frame replace, [100,2,1,0]). Exp 12.3.2 passes a 5-frame
+    # additive set ([100,3,2,1,0], 140-dim) instead.
+    temporal_stack_lags: list[int] | None = None
     notes: str = ""
 
     def __post_init__(self):
@@ -101,6 +112,15 @@ class DogfightExperimentConfig:
                 )
         if self.symmetric_wez and not self.league:
             raise ValueError("symmetric_wez requires league mode")
+        if self.use_temporal_stack and self.stack_size != 1:
+            raise ValueError(
+                "use_temporal_stack composes its own observation stack "
+                "internally; stack_size must be 1 so the outer SuperSuit "
+                "frame_stack_v1 wrapper stays a no-op (got "
+                f"stack_size={self.stack_size})"
+            )
+        if self.temporal_stack_lags is not None and not self.use_temporal_stack:
+            raise ValueError("temporal_stack_lags requires use_temporal_stack: true")
         if self.reset_log_std is not None:
             if not self.init_from_checkpoint:
                 raise ValueError(

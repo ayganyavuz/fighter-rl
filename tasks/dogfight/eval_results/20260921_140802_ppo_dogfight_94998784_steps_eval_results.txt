@@ -1,0 +1,1305 @@
+=== TEST EDİLEN MODEL: 20260921_140802/ppo_dogfight_94998784_steps ===
+
+==========================================================
+BÖLÜM 1: KURAL TABANLI BOTLARA (DUMMY) KARŞI PERFORMANS
+==========================================================
+
+
+--- Rakip Bot: STRAIGHT ---
+  Başlangıç: RANDOM     | Win: 6  | Defeat: 0  | Çarpışma: 0  | Çakılma: 1  | Karşılıklı Çak.: 0  | M.Kill (Rakip Çak.): 0  | OOB: 0  | Timeout: 3 
+    Ort. Adım: 1773 | Ort. Enerji: 26879 vs 21860 | Ort. Üstünlük: 1644.2 adım vs 127.5 adım
+    Ort. WEZ: 11.1 adım vs 0.0 adım | Ort. Fine(<3°): 0.8 adım vs 0.0 adım | Ort. VeryFine(<1°): 0.0 adım vs 0.0 adım
+  Başlangıç: NEUTRAL    | Win: 10 | Defeat: 0  | Çarpışma: 0  | Çakılma: 0  | Karşılıklı Çak.: 0  | M.Kill (Rakip Çak.): 0  | OOB: 0  | Timeout: 0 
+    Ort. Adım: 1267 | Ort. Enerji: 30421 vs 22303 | Ort. Üstünlük: 1206.2 adım vs 59.6 adım
+    Ort. WEZ: 17.3 adım vs 0.0 adım | Ort. Fine(<3°): 1.2 adım vs 0.0 adım | Ort. VeryFine(<1°): 0.0 adım vs 0.0 adım
+  Başlangıç: OFFENSIVE  | Win: 9  | Defeat: 0  | Çarpışma: 0  | Çakılma: 0  | Karşılıklı Çak.: 0  | M.Kill (Rakip Çak.): 0  | OOB: 0  | Timeout: 1 
+    Ort. Adım: 883  | Ort. Enerji: 29528 vs 22750 | Ort. Üstünlük: 871.1 adım vs 11.0 adım
+    Ort. WEZ: 17.1 adım vs 0.0 adım | Ort. Fine(<3°): 0.0 adım vs 0.0 adım | Ort. VeryFine(<1°): 0.0 adım vs 0.0 adım
+  Başlangıç: DEFENSIVE  | Win: 7  | Defeat: 0  | Çarpışma: 0  | Çakılma: 0  | Karşılıklı Çak.: 0  | M.Kill (Rakip Çak.): 0  | OOB: 0  | Timeout: 3 
+    Ort. Adım: 1728 | Ort. Enerji: 29803 vs 22140 | Ort. Üstünlük: 1518.8 adım vs 208.6 adım
+    Ort. WEZ: 13.6 adım vs 2.4 adım | Ort. Fine(<3°): 2.9 adım vs 0.0 adım | Ort. VeryFine(<1°): 1.6 adım vs 0.0 adım
+
+--- Rakip Bot: WEAVING ---
+  Başlangıç: RANDOM     | Win: 7  | Defeat: 0  | Çarpışma: 0  | Çakılma: 0  | Karşılıklı Çak.: 0  | M.Kill (Rakip Çak.): 0  | OOB: 0  | Timeout: 3 
+    Ort. Adım: 1679 | Ort. Enerji: 29209 vs 22755 | Ort. Üstünlük: 1593.7 adım vs 84.2 adım
+    Ort. WEZ: 12.6 adım vs 0.0 adım | Ort. Fine(<3°): 2.1 adım vs 0.0 adım | Ort. VeryFine(<1°): 0.0 adım vs 0.0 adım
+  Başlangıç: NEUTRAL    | Win: 9  | Defeat: 0  | Çarpışma: 0  | Çakılma: 0  | Karşılıklı Çak.: 0  | M.Kill (Rakip Çak.): 0  | OOB: 0  | Timeout: 1 
+    Ort. Adım: 1379 | Ort. Enerji: 30772 vs 22841 | Ort. Üstünlük: 1324.6 adım vs 53.1 adım
+    Ort. WEZ: 15.9 adım vs 1.1 adım | Ort. Fine(<3°): 2.3 adım vs 0.0 adım | Ort. VeryFine(<1°): 1.5 adım vs 0.0 adım
+  Başlangıç: OFFENSIVE  | Win: 7  | Defeat: 0  | Çarpışma: 0  | Çakılma: 0  | Karşılıklı Çak.: 0  | M.Kill (Rakip Çak.): 0  | OOB: 0  | Timeout: 3 
+    Ort. Adım: 1142 | Ort. Enerji: 29425 vs 22982 | Ort. Üstünlük: 1098.6 adım vs 42.2 adım
+    Ort. WEZ: 11.2 adım vs 0.0 adım | Ort. Fine(<3°): 0.2 adım vs 0.0 adım | Ort. VeryFine(<1°): 0.0 adım vs 0.0 adım
+  Başlangıç: DEFENSIVE  | Win: 8  | Defeat: 0  | Çarpışma: 0  | Çakılma: 0  | Karşılıklı Çak.: 0  | M.Kill (Rakip Çak.): 0  | OOB: 0  | Timeout: 2 
+    Ort. Adım: 1552 | Ort. Enerji: 29705 vs 24299 | Ort. Üstünlük: 1321.4 adım vs 229.2 adım
+    Ort. WEZ: 13.5 adım vs 0.0 adım | Ort. Fine(<3°): 2.1 adım vs 0.0 adım | Ort. VeryFine(<1°): 1.1 adım vs 0.0 adım
+
+--- Rakip Bot: DEFENSIVE ---
+  Başlangıç: RANDOM     | Win: 4  | Defeat: 0  | Çarpışma: 0  | Çakılma: 0  | Karşılıklı Çak.: 0  | M.Kill (Rakip Çak.): 0  | OOB: 0  | Timeout: 6 
+    Ort. Adım: 2168 | Ort. Enerji: 27091 vs 22299 | Ort. Üstünlük: 1986.7 adım vs 180.4 adım
+    Ort. WEZ: 10.7 adım vs 0.0 adım | Ort. Fine(<3°): 0.4 adım vs 0.0 adım | Ort. VeryFine(<1°): 0.0 adım vs 0.0 adım
+  Başlangıç: NEUTRAL    | Win: 6  | Defeat: 0  | Çarpışma: 0  | Çakılma: 0  | Karşılıklı Çak.: 0  | M.Kill (Rakip Çak.): 0  | OOB: 0  | Timeout: 4 
+    Ort. Adım: 1847 | Ort. Enerji: 26594 vs 23102 | Ort. Üstünlük: 1752.9 adım vs 92.7 adım
+    Ort. WEZ: 10.7 adım vs 0.0 adım | Ort. Fine(<3°): 0.4 adım vs 0.0 adım | Ort. VeryFine(<1°): 0.0 adım vs 0.0 adım
+  Başlangıç: OFFENSIVE  | Win: 9  | Defeat: 0  | Çarpışma: 0  | Çakılma: 0  | Karşılıklı Çak.: 0  | M.Kill (Rakip Çak.): 0  | OOB: 0  | Timeout: 1 
+    Ort. Adım: 953  | Ort. Enerji: 26718 vs 21613 | Ort. Üstünlük: 935.4 adım vs 17.0 adım
+    Ort. WEZ: 17.9 adım vs 0.0 adım | Ort. Fine(<3°): 1.4 adım vs 0.0 adım | Ort. VeryFine(<1°): 0.0 adım vs 0.0 adım
+  Başlangıç: DEFENSIVE  | Win: 3  | Defeat: 0  | Çarpışma: 0  | Çakılma: 0  | Karşılıklı Çak.: 0  | M.Kill (Rakip Çak.): 0  | OOB: 0  | Timeout: 7 
+    Ort. Adım: 2224 | Ort. Enerji: 25251 vs 21160 | Ort. Üstünlük: 2017.3 adım vs 205.4 adım
+    Ort. WEZ: 5.4 adım vs 0.0 adım | Ort. Fine(<3°): 0.0 adım vs 0.0 adım | Ort. VeryFine(<1°): 0.0 adım vs 0.0 adım
+
+--- Rakip Bot: AGGRESSIVE ---
+  Başlangıç: RANDOM     | Win: 7  | Defeat: 0  | Çarpışma: 0  | Çakılma: 0  | Karşılıklı Çak.: 0  | M.Kill (Rakip Çak.): 0  | OOB: 0  | Timeout: 3 
+    Ort. Adım: 1721 | Ort. Enerji: 23292 vs 19063 | Ort. Üstünlük: 1490.4 adım vs 229.6 adım
+    Ort. WEZ: 14.5 adım vs 0.0 adım | Ort. Fine(<3°): 1.2 adım vs 0.0 adım | Ort. VeryFine(<1°): 0.0 adım vs 0.0 adım
+  Başlangıç: NEUTRAL    | Win: 8  | Defeat: 0  | Çarpışma: 0  | Çakılma: 0  | Karşılıklı Çak.: 0  | M.Kill (Rakip Çak.): 0  | OOB: 0  | Timeout: 2 
+    Ort. Adım: 1535 | Ort. Enerji: 25197 vs 21002 | Ort. Üstünlük: 1434.3 adım vs 100.1 adım
+    Ort. WEZ: 13.8 adım vs 0.0 adım | Ort. Fine(<3°): 0.2 adım vs 0.0 adım | Ort. VeryFine(<1°): 0.0 adım vs 0.0 adım
+  Başlangıç: OFFENSIVE  | Win: 6  | Defeat: 0  | Çarpışma: 0  | Çakılma: 0  | Karşılıklı Çak.: 0  | M.Kill (Rakip Çak.): 0  | OOB: 0  | Timeout: 4 
+    Ort. Adım: 1478 | Ort. Enerji: 25414 vs 20973 | Ort. Üstünlük: 1450.0 adım vs 26.7 adım
+    Ort. WEZ: 10.8 adım vs 0.0 adım | Ort. Fine(<3°): 0.0 adım vs 0.0 adım | Ort. VeryFine(<1°): 0.0 adım vs 0.0 adım
+  Başlangıç: DEFENSIVE  | Win: 7  | Defeat: 0  | Çarpışma: 1  | Çakılma: 0  | Karşılıklı Çak.: 0  | M.Kill (Rakip Çak.): 0  | OOB: 0  | Timeout: 2 
+    Ort. Adım: 1668 | Ort. Enerji: 24028 vs 20617 | Ort. Üstünlük: 1398.5 adım vs 268.5 adım
+    Ort. WEZ: 12.6 adım vs 1.4 adım | Ort. Fine(<3°): 0.0 adım vs 0.0 adım | Ort. VeryFine(<1°): 0.0 adım vs 0.0 adım
+
+--- Rakip Bot: JINKING ---
+  Başlangıç: RANDOM     | Win: 6  | Defeat: 0  | Çarpışma: 0  | Çakılma: 0  | Karşılıklı Çak.: 0  | M.Kill (Rakip Çak.): 0  | OOB: 0  | Timeout: 4 
+    Ort. Adım: 2174 | Ort. Enerji: 29831 vs 23906 | Ort. Üstünlük: 2038.2 adım vs 134.7 adım
+    Ort. WEZ: 10.4 adım vs 0.0 adım | Ort. Fine(<3°): 2.3 adım vs 0.0 adım | Ort. VeryFine(<1°): 0.0 adım vs 0.0 adım
+  Başlangıç: NEUTRAL    | Win: 4  | Defeat: 0  | Çarpışma: 0  | Çakılma: 0  | Karşılıklı Çak.: 0  | M.Kill (Rakip Çak.): 0  | OOB: 0  | Timeout: 6 
+    Ort. Adım: 2033 | Ort. Enerji: 26060 vs 23130 | Ort. Üstünlük: 1958.4 adım vs 73.6 adım
+    Ort. WEZ: 14.1 adım vs 0.0 adım | Ort. Fine(<3°): 1.1 adım vs 0.0 adım | Ort. VeryFine(<1°): 0.5 adım vs 0.0 adım
+  Başlangıç: OFFENSIVE  | Win: 8  | Defeat: 0  | Çarpışma: 0  | Çakılma: 0  | Karşılıklı Çak.: 0  | M.Kill (Rakip Çak.): 0  | OOB: 0  | Timeout: 2 
+    Ort. Adım: 978  | Ort. Enerji: 29715 vs 23605 | Ort. Üstünlük: 977.1 adım vs 0.0 adım
+    Ort. WEZ: 14.0 adım vs 0.0 adım | Ort. Fine(<3°): 2.0 adım vs 0.0 adım | Ort. VeryFine(<1°): 0.7 adım vs 0.0 adım
+  Başlangıç: DEFENSIVE  | Win: 6  | Defeat: 0  | Çarpışma: 0  | Çakılma: 0  | Karşılıklı Çak.: 0  | M.Kill (Rakip Çak.): 0  | OOB: 0  | Timeout: 4 
+    Ort. Adım: 2100 | Ort. Enerji: 31091 vs 25944 | Ort. Üstünlük: 1817.5 adım vs 281.0 adım
+    Ort. WEZ: 11.4 adım vs 0.0 adım | Ort. Fine(<3°): 0.0 adım vs 0.0 adım | Ort. VeryFine(<1°): 0.0 adım vs 0.0 adım
+
+--- Rakip Bot: BREAK_EXTEND ---
+  Başlangıç: RANDOM     | Win: 7  | Defeat: 0  | Çarpışma: 0  | Çakılma: 0  | Karşılıklı Çak.: 0  | M.Kill (Rakip Çak.): 0  | OOB: 0  | Timeout: 3 
+    Ort. Adım: 1892 | Ort. Enerji: 28827 vs 23105 | Ort. Üstünlük: 1812.9 adım vs 77.6 adım
+    Ort. WEZ: 14.7 adım vs 1.5 adım | Ort. Fine(<3°): 0.7 adım vs 0.0 adım | Ort. VeryFine(<1°): 0.0 adım vs 0.0 adım
+  Başlangıç: NEUTRAL    | Win: 5  | Defeat: 0  | Çarpışma: 0  | Çakılma: 1  | Karşılıklı Çak.: 0  | M.Kill (Rakip Çak.): 1  | OOB: 0  | Timeout: 3 
+    Ort. Adım: 2008 | Ort. Enerji: 24733 vs 18709 | Ort. Üstünlük: 1920.5 adım vs 86.0 adım
+    Ort. WEZ: 12.3 adım vs 0.0 adım | Ort. Fine(<3°): 1.6 adım vs 0.0 adım | Ort. VeryFine(<1°): 1.1 adım vs 0.0 adım
+  Başlangıç: OFFENSIVE  | Win: 7  | Defeat: 0  | Çarpışma: 0  | Çakılma: 0  | Karşılıklı Çak.: 0  | M.Kill (Rakip Çak.): 0  | OOB: 0  | Timeout: 3 
+    Ort. Adım: 1422 | Ort. Enerji: 26639 vs 21542 | Ort. Üstünlük: 1373.7 adım vs 47.2 adım
+    Ort. WEZ: 15.4 adım vs 0.0 adım | Ort. Fine(<3°): 0.0 adım vs 0.0 adım | Ort. VeryFine(<1°): 0.0 adım vs 0.0 adım
+  Başlangıç: DEFENSIVE  | Win: 2  | Defeat: 0  | Çarpışma: 2  | Çakılma: 0  | Karşılıklı Çak.: 0  | M.Kill (Rakip Çak.): 0  | OOB: 0  | Timeout: 6 
+    Ort. Adım: 1994 | Ort. Enerji: 23854 vs 24778 | Ort. Üstünlük: 1767.2 adım vs 225.8 adım
+    Ort. WEZ: 3.9 adım vs 1.0 adım | Ort. Fine(<3°): 0.0 adım vs 0.1 adım | Ort. VeryFine(<1°): 0.0 adım vs 0.0 adım
+
+==========================================================
+BÖLÜM 2: GEÇMİŞ MODELLERE (RL) KARŞI ÇAPRAZ TEST
+==========================================================
+
+--- Rakip Havuzu: 20260912_151838 ---
+
+  Rakip Checkpoint: ppo_dogfight_4999936_steps.zip
+  Başlangıç: RANDOM     | Win: 7  | Defeat: 3  | Çarpışma: 0  | Çakılma: 0  | Karşılıklı Çak.: 0  | M.Kill (Rakip Çak.): 0  | OOB: 0  | Timeout: 0 
+      Ort. Adım: 1165 | Ort. Enerji: 16284 vs 13265 | Ort. Üstünlük: 787.3 adım vs 378.1 adım
+      Ort. WEZ: 12.6 adım vs 6.9 adım | Ort. Fine(<3°): 0.4 adım vs 1.0 adım | Ort. VeryFine(<1°): 0.0 adım vs 0.1 adım
+  Başlangıç: NEUTRAL    | Win: 4  | Defeat: 2  | Çarpışma: 1  | Çakılma: 1  | Karşılıklı Çak.: 0  | M.Kill (Rakip Çak.): 2  | OOB: 0  | Timeout: 0 
+      Ort. Adım: 1107 | Ort. Enerji: 10423 vs 9437 | Ort. Üstünlük: 565.5 adım vs 541.6 adım
+      Ort. WEZ: 12.6 adım vs 8.3 adım | Ort. Fine(<3°): 2.1 adım vs 0.0 adım | Ort. VeryFine(<1°): 0.9 adım vs 0.0 adım
+  Başlangıç: OFFENSIVE  | Win: 8  | Defeat: 2  | Çarpışma: 0  | Çakılma: 0  | Karşılıklı Çak.: 0  | M.Kill (Rakip Çak.): 0  | OOB: 0  | Timeout: 0 
+      Ort. Adım: 1226 | Ort. Enerji: 14863 vs 10750 | Ort. Üstünlük: 912.4 adım vs 313.3 adım
+      Ort. WEZ: 13.9 adım vs 5.9 adım | Ort. Fine(<3°): 0.4 adım vs 0.0 adım | Ort. VeryFine(<1°): 0.0 adım vs 0.0 adım
+  Başlangıç: DEFENSIVE  | Win: 2  | Defeat: 4  | Çarpışma: 0  | Çakılma: 3  | Karşılıklı Çak.: 0  | M.Kill (Rakip Çak.): 0  | OOB: 0  | Timeout: 1 
+      Ort. Adım: 1366 | Ort. Enerji: 9944 vs 10221 | Ort. Üstünlük: 546.4 adım vs 819.5 adım
+      Ort. WEZ: 3.2 adım vs 14.9 adım | Ort. Fine(<3°): 0.0 adım vs 1.4 adım | Ort. VeryFine(<1°): 0.0 adım vs 0.0 adım
+
+  Rakip Checkpoint: ppo_dogfight_9999872_steps.zip
+  Başlangıç: RANDOM     | Win: 2  | Defeat: 2  | Çarpışma: 2  | Çakılma: 1  | Karşılıklı Çak.: 0  | M.Kill (Rakip Çak.): 1  | OOB: 0  | Timeout: 2 
+      Ort. Adım: 1724 | Ort. Enerji: 10634 vs 9603 | Ort. Üstünlük: 945.4 adım vs 778.5 adım
+      Ort. WEZ: 8.0 adım vs 10.9 adım | Ort. Fine(<3°): 0.0 adım vs 0.7 adım | Ort. VeryFine(<1°): 0.0 adım vs 0.0 adım
+  Başlangıç: NEUTRAL    | Win: 4  | Defeat: 3  | Çarpışma: 0  | Çakılma: 2  | Karşılıklı Çak.: 0  | M.Kill (Rakip Çak.): 1  | OOB: 0  | Timeout: 0 
+      Ort. Adım: 1242 | Ort. Enerji: 11044 vs 10598 | Ort. Üstünlük: 631.8 adım vs 610.6 adım
+      Ort. WEZ: 7.6 adım vs 6.2 adım | Ort. Fine(<3°): 0.4 adım vs 0.5 adım | Ort. VeryFine(<1°): 0.0 adım vs 0.0 adım
+  Başlangıç: OFFENSIVE  | Win: 9  | Defeat: 1  | Çarpışma: 0  | Çakılma: 0  | Karşılıklı Çak.: 0  | M.Kill (Rakip Çak.): 0  | OOB: 0  | Timeout: 0 
+      Ort. Adım: 948  | Ort. Enerji: 16086 vs 12411 | Ort. Üstünlük: 720.3 adım vs 227.4 adım
+      Ort. WEZ: 18.1 adım vs 5.4 adım | Ort. Fine(<3°): 0.7 adım vs 0.0 adım | Ort. VeryFine(<1°): 0.0 adım vs 0.0 adım
+  Başlangıç: DEFENSIVE  | Win: 6  | Defeat: 3  | Çarpışma: 0  | Çakılma: 1  | Karşılıklı Çak.: 0  | M.Kill (Rakip Çak.): 0  | OOB: 0  | Timeout: 0 
+      Ort. Adım: 876  | Ort. Enerji: 12133 vs 10667 | Ort. Üstünlük: 368.1 adım vs 507.9 adım
+      Ort. WEZ: 12.9 adım vs 10.3 adım | Ort. Fine(<3°): 0.1 adım vs 0.3 adım | Ort. VeryFine(<1°): 0.0 adım vs 0.0 adım
+
+  Rakip Checkpoint: ppo_dogfight_14999808_steps.zip
+  Başlangıç: RANDOM     | Win: 5  | Defeat: 0  | Çarpışma: 0  | Çakılma: 2  | Karşılıklı Çak.: 0  | M.Kill (Rakip Çak.): 2  | OOB: 0  | Timeout: 1 
+      Ort. Adım: 1828 | Ort. Enerji: 8992 vs 7059 | Ort. Üstünlük: 1168.1 adım vs 659.9 adım
+      Ort. WEZ: 9.2 adım vs 2.2 adım | Ort. Fine(<3°): 0.5 adım vs 0.0 adım | Ort. VeryFine(<1°): 0.2 adım vs 0.0 adım
+  Başlangıç: NEUTRAL    | Win: 3  | Defeat: 3  | Çarpışma: 3  | Çakılma: 0  | Karşılıklı Çak.: 0  | M.Kill (Rakip Çak.): 1  | OOB: 0  | Timeout: 0 
+      Ort. Adım: 1141 | Ort. Enerji: 13327 vs 12793 | Ort. Üstünlük: 584.0 adım vs 556.8 adım
+      Ort. WEZ: 17.9 adım vs 12.2 adım | Ort. Fine(<3°): 2.7 adım vs 1.6 adım | Ort. VeryFine(<1°): 0.0 adım vs 0.2 adım
+  Başlangıç: OFFENSIVE  | Win: 7  | Defeat: 2  | Çarpışma: 0  | Çakılma: 1  | Karşılıklı Çak.: 0  | M.Kill (Rakip Çak.): 0  | OOB: 0  | Timeout: 0 
+      Ort. Adım: 1068 | Ort. Enerji: 16348 vs 14444 | Ort. Üstünlük: 699.7 adım vs 368.7 adım
+      Ort. WEZ: 15.4 adım vs 5.2 adım | Ort. Fine(<3°): 0.2 adım vs 0.6 adım | Ort. VeryFine(<1°): 0.0 adım vs 0.0 adım
+  Başlangıç: DEFENSIVE  | Win: 4  | Defeat: 4  | Çarpışma: 0  | Çakılma: 2  | Karşılıklı Çak.: 0  | M.Kill (Rakip Çak.): 0  | OOB: 0  | Timeout: 0 
+      Ort. Adım: 1344 | Ort. Enerji: 10953 vs 11587 | Ort. Üstünlük: 480.7 adım vs 863.6 adım
+      Ort. WEZ: 6.4 adım vs 8.7 adım | Ort. Fine(<3°): 0.2 adım vs 0.6 adım | Ort. VeryFine(<1°): 0.0 adım vs 0.0 adım
+
+  Rakip Checkpoint: ppo_dogfight_19999744_steps.zip
+  Başlangıç: RANDOM     | Win: 5  | Defeat: 2  | Çarpışma: 1  | Çakılma: 1  | Karşılıklı Çak.: 0  | M.Kill (Rakip Çak.): 1  | OOB: 0  | Timeout: 0 
+      Ort. Adım: 1050 | Ort. Enerji: 14290 vs 13086 | Ort. Üstünlük: 604.8 adım vs 445.8 adım
+      Ort. WEZ: 11.4 adım vs 8.6 adım | Ort. Fine(<3°): 0.5 adım vs 0.0 adım | Ort. VeryFine(<1°): 0.2 adım vs 0.0 adım
+  Başlangıç: NEUTRAL    | Win: 4  | Defeat: 3  | Çarpışma: 0  | Çakılma: 2  | Karşılıklı Çak.: 0  | M.Kill (Rakip Çak.): 1  | OOB: 0  | Timeout: 0 
+      Ort. Adım: 1278 | Ort. Enerji: 11855 vs 11910 | Ort. Üstünlük: 838.5 adım vs 439.2 adım
+      Ort. WEZ: 11.1 adım vs 9.0 adım | Ort. Fine(<3°): 0.0 adım vs 0.2 adım | Ort. VeryFine(<1°): 0.0 adım vs 0.0 adım
+  Başlangıç: OFFENSIVE  | Win: 7  | Defeat: 1  | Çarpışma: 0  | Çakılma: 0  | Karşılıklı Çak.: 0  | M.Kill (Rakip Çak.): 2  | OOB: 0  | Timeout: 0 
+      Ort. Adım: 1078 | Ort. Enerji: 14833 vs 11861 | Ort. Üstünlük: 786.2 adım vs 291.6 adım
+      Ort. WEZ: 13.0 adım vs 3.5 adım | Ort. Fine(<3°): 0.3 adım vs 0.3 adım | Ort. VeryFine(<1°): 0.1 adım vs 0.0 adım
+  Başlangıç: DEFENSIVE  | Win: 4  | Defeat: 2  | Çarpışma: 1  | Çakılma: 3  | Karşılıklı Çak.: 0  | M.Kill (Rakip Çak.): 0  | OOB: 0  | Timeout: 0 
+      Ort. Adım: 824  | Ort. Enerji: 10352 vs 11079 | Ort. Üstünlük: 296.8 adım vs 527.3 adım
+      Ort. WEZ: 10.4 adım vs 11.3 adım | Ort. Fine(<3°): 0.2 adım vs 1.1 adım | Ort. VeryFine(<1°): 0.0 adım vs 0.0 adım
+
+  Rakip Checkpoint: ppo_dogfight_24999680_steps.zip
+  Başlangıç: RANDOM     | Win: 3  | Defeat: 1  | Çarpışma: 0  | Çakılma: 5  | Karşılıklı Çak.: 0  | M.Kill (Rakip Çak.): 1  | OOB: 0  | Timeout: 0 
+      Ort. Adım: 1273 | Ort. Enerji: 12423 vs 9723 | Ort. Üstünlük: 870.7 adım vs 401.9 adım
+      Ort. WEZ: 7.8 adım vs 2.6 adım | Ort. Fine(<3°): 0.0 adım vs 0.0 adım | Ort. VeryFine(<1°): 0.0 adım vs 0.0 adım
+  Başlangıç: NEUTRAL    | Win: 5  | Defeat: 1  | Çarpışma: 0  | Çakılma: 3  | Karşılıklı Çak.: 0  | M.Kill (Rakip Çak.): 1  | OOB: 0  | Timeout: 0 
+      Ort. Adım: 1336 | Ort. Enerji: 9506 vs 9024 | Ort. Üstünlük: 883.6 adım vs 452.7 adım
+      Ort. WEZ: 12.4 adım vs 4.0 adım | Ort. Fine(<3°): 0.3 adım vs 0.0 adım | Ort. VeryFine(<1°): 0.0 adım vs 0.0 adım
+  Başlangıç: OFFENSIVE  | Win: 7  | Defeat: 2  | Çarpışma: 1  | Çakılma: 0  | Karşılıklı Çak.: 0  | M.Kill (Rakip Çak.): 0  | OOB: 0  | Timeout: 0 
+      Ort. Adım: 547  | Ort. Enerji: 19840 vs 16480 | Ort. Üstünlük: 436.3 adım vs 110.3 adım
+      Ort. WEZ: 13.3 adım vs 3.2 adım | Ort. Fine(<3°): 0.0 adım vs 0.0 adım | Ort. VeryFine(<1°): 0.0 adım vs 0.0 adım
+  Başlangıç: DEFENSIVE  | Win: 0  | Defeat: 4  | Çarpışma: 0  | Çakılma: 1  | Karşılıklı Çak.: 0  | M.Kill (Rakip Çak.): 5  | OOB: 0  | Timeout: 0 
+      Ort. Adım: 1006 | Ort. Enerji: 10026 vs 10921 | Ort. Üstünlük: 310.7 adım vs 695.4 adım
+      Ort. WEZ: 3.3 adım vs 9.7 adım | Ort. Fine(<3°): 0.0 adım vs 0.1 adım | Ort. VeryFine(<1°): 0.0 adım vs 0.0 adım
+
+  Rakip Checkpoint: ppo_dogfight_29999616_steps.zip
+  Başlangıç: RANDOM     | Win: 1  | Defeat: 4  | Çarpışma: 1  | Çakılma: 3  | Karşılıklı Çak.: 0  | M.Kill (Rakip Çak.): 1  | OOB: 0  | Timeout: 0 
+      Ort. Adım: 1157 | Ort. Enerji: 9439 vs 10803 | Ort. Üstünlük: 713.3 adım vs 443.7 adım
+      Ort. WEZ: 5.1 adım vs 11.6 adım | Ort. Fine(<3°): 1.4 adım vs 0.5 adım | Ort. VeryFine(<1°): 0.0 adım vs 0.1 adım
+  Başlangıç: NEUTRAL    | Win: 2  | Defeat: 2  | Çarpışma: 2  | Çakılma: 2  | Karşılıklı Çak.: 0  | M.Kill (Rakip Çak.): 2  | OOB: 0  | Timeout: 0 
+      Ort. Adım: 1087 | Ort. Enerji: 12461 vs 13329 | Ort. Üstünlük: 468.8 adım vs 618.0 adım
+      Ort. WEZ: 6.5 adım vs 11.4 adım | Ort. Fine(<3°): 0.0 adım vs 0.0 adım | Ort. VeryFine(<1°): 0.0 adım vs 0.0 adım
+  Başlangıç: OFFENSIVE  | Win: 5  | Defeat: 3  | Çarpışma: 1  | Çakılma: 1  | Karşılıklı Çak.: 0  | M.Kill (Rakip Çak.): 0  | OOB: 0  | Timeout: 0 
+      Ort. Adım: 897  | Ort. Enerji: 15581 vs 14555 | Ort. Üstünlük: 526.2 adım vs 370.5 adım
+      Ort. WEZ: 12.5 adım vs 6.9 adım | Ort. Fine(<3°): 0.6 adım vs 0.6 adım | Ort. VeryFine(<1°): 0.0 adım vs 0.1 adım
+  Başlangıç: DEFENSIVE  | Win: 2  | Defeat: 4  | Çarpışma: 0  | Çakılma: 1  | Karşılıklı Çak.: 0  | M.Kill (Rakip Çak.): 3  | OOB: 0  | Timeout: 0 
+      Ort. Adım: 735  | Ort. Enerji: 12336 vs 14572 | Ort. Üstünlük: 246.1 adım vs 489.3 adım
+      Ort. WEZ: 3.6 adım vs 10.3 adım | Ort. Fine(<3°): 0.0 adım vs 0.0 adım | Ort. VeryFine(<1°): 0.0 adım vs 0.0 adım
+
+  Rakip Checkpoint: ppo_dogfight_34999552_steps.zip
+  Başlangıç: RANDOM     | Win: 4  | Defeat: 1  | Çarpışma: 0  | Çakılma: 4  | Karşılıklı Çak.: 0  | M.Kill (Rakip Çak.): 1  | OOB: 0  | Timeout: 0 
+      Ort. Adım: 1254 | Ort. Enerji: 10940 vs 9856 | Ort. Üstünlük: 880.4 adım vs 373.6 adım
+      Ort. WEZ: 8.6 adım vs 4.2 adım | Ort. Fine(<3°): 1.8 adım vs 0.0 adım | Ort. VeryFine(<1°): 0.0 adım vs 0.0 adım
+  Başlangıç: NEUTRAL    | Win: 3  | Defeat: 2  | Çarpışma: 0  | Çakılma: 1  | Karşılıklı Çak.: 0  | M.Kill (Rakip Çak.): 4  | OOB: 0  | Timeout: 0 
+      Ort. Adım: 1194 | Ort. Enerji: 10402 vs 10635 | Ort. Üstünlük: 668.6 adım vs 525.9 adım
+      Ort. WEZ: 16.9 adım vs 9.1 adım | Ort. Fine(<3°): 0.8 adım vs 0.9 adım | Ort. VeryFine(<1°): 0.0 adım vs 0.2 adım
+  Başlangıç: OFFENSIVE  | Win: 6  | Defeat: 0  | Çarpışma: 0  | Çakılma: 2  | Karşılıklı Çak.: 1  | M.Kill (Rakip Çak.): 1  | OOB: 0  | Timeout: 0 
+      Ort. Adım: 889  | Ort. Enerji: 13092 vs 11514 | Ort. Üstünlük: 587.7 adım vs 301.3 adım
+      Ort. WEZ: 11.7 adım vs 3.4 adım | Ort. Fine(<3°): 1.6 adım vs 0.0 adım | Ort. VeryFine(<1°): 0.3 adım vs 0.0 adım
+  Başlangıç: DEFENSIVE  | Win: 2  | Defeat: 3  | Çarpışma: 0  | Çakılma: 2  | Karşılıklı Çak.: 0  | M.Kill (Rakip Çak.): 3  | OOB: 0  | Timeout: 0 
+      Ort. Adım: 824  | Ort. Enerji: 10811 vs 13334 | Ort. Üstünlük: 250.1 adım vs 574.1 adım
+      Ort. WEZ: 5.0 adım vs 8.0 adım | Ort. Fine(<3°): 0.8 adım vs 1.5 adım | Ort. VeryFine(<1°): 0.0 adım vs 0.0 adım
+
+  Rakip Checkpoint: ppo_dogfight_39999488_steps.zip
+  Başlangıç: RANDOM     | Win: 3  | Defeat: 0  | Çarpışma: 0  | Çakılma: 4  | Karşılıklı Çak.: 0  | M.Kill (Rakip Çak.): 1  | OOB: 0  | Timeout: 2 
+      Ort. Adım: 1758 | Ort. Enerji: 11028 vs 10384 | Ort. Üstünlük: 1010.6 adım vs 747.5 adım
+      Ort. WEZ: 7.4 adım vs 5.7 adım | Ort. Fine(<3°): 0.0 adım vs 0.3 adım | Ort. VeryFine(<1°): 0.0 adım vs 0.0 adım
+  Başlangıç: NEUTRAL    | Win: 3  | Defeat: 2  | Çarpışma: 0  | Çakılma: 3  | Karşılıklı Çak.: 0  | M.Kill (Rakip Çak.): 2  | OOB: 0  | Timeout: 0 
+      Ort. Adım: 1493 | Ort. Enerji: 8905 vs 9299 | Ort. Üstünlük: 741.9 adım vs 750.9 adım
+      Ort. WEZ: 11.8 adım vs 5.2 adım | Ort. Fine(<3°): 0.0 adım vs 0.1 adım | Ort. VeryFine(<1°): 0.0 adım vs 0.0 adım
+  Başlangıç: OFFENSIVE  | Win: 5  | Defeat: 1  | Çarpışma: 1  | Çakılma: 2  | Karşılıklı Çak.: 0  | M.Kill (Rakip Çak.): 1  | OOB: 0  | Timeout: 0 
+      Ort. Adım: 898  | Ort. Enerji: 13415 vs 12751 | Ort. Üstünlük: 644.4 adım vs 253.4 adım
+      Ort. WEZ: 12.8 adım vs 4.3 adım | Ort. Fine(<3°): 1.1 adım vs 0.1 adım | Ort. VeryFine(<1°): 0.1 adım vs 0.0 adım
+  Başlangıç: DEFENSIVE  | Win: 4  | Defeat: 3  | Çarpışma: 1  | Çakılma: 1  | Karşılıklı Çak.: 0  | M.Kill (Rakip Çak.): 1  | OOB: 0  | Timeout: 0 
+      Ort. Adım: 516  | Ort. Enerji: 14129 vs 17039 | Ort. Üstünlük: 256.1 adım vs 260.2 adım
+      Ort. WEZ: 7.6 adım vs 5.1 adım | Ort. Fine(<3°): 0.0 adım vs 0.0 adım | Ort. VeryFine(<1°): 0.0 adım vs 0.0 adım
+
+  Rakip Checkpoint: ppo_dogfight_44999424_steps.zip
+  Başlangıç: RANDOM     | Win: 6  | Defeat: 0  | Çarpışma: 0  | Çakılma: 1  | Karşılıklı Çak.: 0  | M.Kill (Rakip Çak.): 3  | OOB: 0  | Timeout: 0 
+      Ort. Adım: 1182 | Ort. Enerji: 13372 vs 11801 | Ort. Üstünlük: 814.4 adım vs 367.1 adım
+      Ort. WEZ: 11.4 adım vs 0.4 adım | Ort. Fine(<3°): 0.9 adım vs 0.0 adım | Ort. VeryFine(<1°): 0.1 adım vs 0.0 adım
+  Başlangıç: NEUTRAL    | Win: 7  | Defeat: 0  | Çarpışma: 0  | Çakılma: 0  | Karşılıklı Çak.: 0  | M.Kill (Rakip Çak.): 2  | OOB: 0  | Timeout: 1 
+      Ort. Adım: 1293 | Ort. Enerji: 13716 vs 12258 | Ort. Üstünlük: 802.9 adım vs 489.9 adım
+      Ort. WEZ: 14.1 adım vs 0.0 adım | Ort. Fine(<3°): 0.0 adım vs 0.0 adım | Ort. VeryFine(<1°): 0.0 adım vs 0.0 adım
+  Başlangıç: OFFENSIVE  | Win: 7  | Defeat: 1  | Çarpışma: 1  | Çakılma: 1  | Karşılıklı Çak.: 0  | M.Kill (Rakip Çak.): 0  | OOB: 0  | Timeout: 0 
+      Ort. Adım: 606  | Ort. Enerji: 16240 vs 13889 | Ort. Üstünlük: 468.6 adım vs 137.1 adım
+      Ort. WEZ: 12.5 adım vs 2.9 adım | Ort. Fine(<3°): 1.1 adım vs 0.0 adım | Ort. VeryFine(<1°): 0.3 adım vs 0.0 adım
+  Başlangıç: DEFENSIVE  | Win: 4  | Defeat: 3  | Çarpışma: 0  | Çakılma: 2  | Karşılıklı Çak.: 0  | M.Kill (Rakip Çak.): 1  | OOB: 0  | Timeout: 0 
+      Ort. Adım: 915  | Ort. Enerji: 10073 vs 12257 | Ort. Üstünlük: 294.6 adım vs 620.3 adım
+      Ort. WEZ: 9.9 adım vs 7.6 adım | Ort. Fine(<3°): 0.9 adım vs 0.0 adım | Ort. VeryFine(<1°): 0.0 adım vs 0.0 adım
+
+  Rakip Checkpoint: ppo_dogfight_49999360_steps.zip
+  Başlangıç: RANDOM     | Win: 3  | Defeat: 1  | Çarpışma: 0  | Çakılma: 2  | Karşılıklı Çak.: 0  | M.Kill (Rakip Çak.): 2  | OOB: 0  | Timeout: 2 
+      Ort. Adım: 1660 | Ort. Enerji: 11397 vs 11084 | Ort. Üstünlük: 927.7 adım vs 732.6 adım
+      Ort. WEZ: 7.1 adım vs 6.4 adım | Ort. Fine(<3°): 0.0 adım vs 0.3 adım | Ort. VeryFine(<1°): 0.0 adım vs 0.1 adım
+  Başlangıç: NEUTRAL    | Win: 5  | Defeat: 3  | Çarpışma: 0  | Çakılma: 0  | Karşılıklı Çak.: 0  | M.Kill (Rakip Çak.): 2  | OOB: 0  | Timeout: 0 
+      Ort. Adım: 811  | Ort. Enerji: 15447 vs 15178 | Ort. Üstünlük: 504.5 adım vs 306.6 adım
+      Ort. WEZ: 13.1 adım vs 6.8 adım | Ort. Fine(<3°): 0.9 adım vs 0.5 adım | Ort. VeryFine(<1°): 0.0 adım vs 0.0 adım
+  Başlangıç: OFFENSIVE  | Win: 4  | Defeat: 1  | Çarpışma: 0  | Çakılma: 3  | Karşılıklı Çak.: 0  | M.Kill (Rakip Çak.): 2  | OOB: 0  | Timeout: 0 
+      Ort. Adım: 1021 | Ort. Enerji: 13424 vs 10772 | Ort. Üstünlük: 837.8 adım vs 183.3 adım
+      Ort. WEZ: 11.8 adım vs 1.6 adım | Ort. Fine(<3°): 0.0 adım vs 0.0 adım | Ort. VeryFine(<1°): 0.0 adım vs 0.0 adım
+  Başlangıç: DEFENSIVE  | Win: 4  | Defeat: 3  | Çarpışma: 0  | Çakılma: 3  | Karşılıklı Çak.: 0  | M.Kill (Rakip Çak.): 0  | OOB: 0  | Timeout: 0 
+      Ort. Adım: 639  | Ort. Enerji: 12490 vs 14839 | Ort. Üstünlük: 223.1 adım vs 416.3 adım
+      Ort. WEZ: 6.9 adım vs 6.2 adım | Ort. Fine(<3°): 0.0 adım vs 1.3 adım | Ort. VeryFine(<1°): 0.0 adım vs 0.0 adım
+
+  Rakip Checkpoint: ppo_dogfight_54999296_steps.zip
+  Başlangıç: RANDOM     | Win: 6  | Defeat: 1  | Çarpışma: 0  | Çakılma: 3  | Karşılıklı Çak.: 0  | M.Kill (Rakip Çak.): 0  | OOB: 0  | Timeout: 0 
+      Ort. Adım: 1560 | Ort. Enerji: 10009 vs 9354 | Ort. Üstünlük: 985.3 adım vs 575.1 adım
+      Ort. WEZ: 14.8 adım vs 5.1 adım | Ort. Fine(<3°): 1.4 adım vs 0.3 adım | Ort. VeryFine(<1°): 0.4 adım vs 0.0 adım
+  Başlangıç: NEUTRAL    | Win: 4  | Defeat: 2  | Çarpışma: 0  | Çakılma: 3  | Karşılıklı Çak.: 0  | M.Kill (Rakip Çak.): 0  | OOB: 0  | Timeout: 1 
+      Ort. Adım: 1249 | Ort. Enerji: 13318 vs 13027 | Ort. Üstünlük: 838.3 adım vs 410.4 adım
+      Ort. WEZ: 11.9 adım vs 6.3 adım | Ort. Fine(<3°): 1.2 adım vs 0.3 adım | Ort. VeryFine(<1°): 0.2 adım vs 0.0 adım
+  Başlangıç: OFFENSIVE  | Win: 7  | Defeat: 0  | Çarpışma: 0  | Çakılma: 1  | Karşılıklı Çak.: 0  | M.Kill (Rakip Çak.): 2  | OOB: 0  | Timeout: 0 
+      Ort. Adım: 1237 | Ort. Enerji: 13147 vs 11468 | Ort. Üstünlük: 953.6 adım vs 283.5 adım
+      Ort. WEZ: 17.2 adım vs 1.5 adım | Ort. Fine(<3°): 1.9 adım vs 0.0 adım | Ort. VeryFine(<1°): 0.0 adım vs 0.0 adım
+  Başlangıç: DEFENSIVE  | Win: 1  | Defeat: 7  | Çarpışma: 1  | Çakılma: 0  | Karşılıklı Çak.: 0  | M.Kill (Rakip Çak.): 1  | OOB: 0  | Timeout: 0 
+      Ort. Adım: 459  | Ort. Enerji: 16369 vs 20920 | Ort. Üstünlük: 69.9 adım vs 389.3 adım
+      Ort. WEZ: 1.6 adım vs 11.9 adım | Ort. Fine(<3°): 0.0 adım vs 1.1 adım | Ort. VeryFine(<1°): 0.0 adım vs 0.0 adım
+
+  Rakip Checkpoint: ppo_dogfight_59999232_steps.zip
+  Başlangıç: RANDOM     | Win: 3  | Defeat: 4  | Çarpışma: 0  | Çakılma: 2  | Karşılıklı Çak.: 0  | M.Kill (Rakip Çak.): 1  | OOB: 0  | Timeout: 0 
+      Ort. Adım: 1344 | Ort. Enerji: 11012 vs 11523 | Ort. Üstünlük: 716.7 adım vs 627.4 adım
+      Ort. WEZ: 9.3 adım vs 8.1 adım | Ort. Fine(<3°): 0.0 adım vs 0.0 adım | Ort. VeryFine(<1°): 0.0 adım vs 0.0 adım
+  Başlangıç: NEUTRAL    | Win: 6  | Defeat: 3  | Çarpışma: 0  | Çakılma: 1  | Karşılıklı Çak.: 0  | M.Kill (Rakip Çak.): 0  | OOB: 0  | Timeout: 0 
+      Ort. Adım: 1157 | Ort. Enerji: 12327 vs 12021 | Ort. Üstünlük: 731.0 adım vs 425.8 adım
+      Ort. WEZ: 14.3 adım vs 9.7 adım | Ort. Fine(<3°): 0.0 adım vs 0.5 adım | Ort. VeryFine(<1°): 0.0 adım vs 0.0 adım
+  Başlangıç: OFFENSIVE  | Win: 5  | Defeat: 2  | Çarpışma: 0  | Çakılma: 2  | Karşılıklı Çak.: 0  | M.Kill (Rakip Çak.): 1  | OOB: 0  | Timeout: 0 
+      Ort. Adım: 1019 | Ort. Enerji: 10966 vs 9970 | Ort. Üstünlük: 779.7 adım vs 239.4 adım
+      Ort. WEZ: 13.9 adım vs 3.7 adım | Ort. Fine(<3°): 0.0 adım vs 0.3 adım | Ort. VeryFine(<1°): 0.0 adım vs 0.0 adım
+  Başlangıç: DEFENSIVE  | Win: 0  | Defeat: 8  | Çarpışma: 0  | Çakılma: 0  | Karşılıklı Çak.: 0  | M.Kill (Rakip Çak.): 2  | OOB: 0  | Timeout: 0 
+      Ort. Adım: 735  | Ort. Enerji: 11880 vs 17498 | Ort. Üstünlük: 214.4 adım vs 520.6 adım
+      Ort. WEZ: 3.0 adım vs 15.1 adım | Ort. Fine(<3°): 0.0 adım vs 2.0 adım | Ort. VeryFine(<1°): 0.0 adım vs 0.0 adım
+
+  Rakip Checkpoint: ppo_dogfight_64999168_steps.zip
+  Başlangıç: RANDOM     | Win: 3  | Defeat: 2  | Çarpışma: 1  | Çakılma: 1  | Karşılıklı Çak.: 0  | M.Kill (Rakip Çak.): 2  | OOB: 0  | Timeout: 1 
+      Ort. Adım: 1261 | Ort. Enerji: 12862 vs 12009 | Ort. Üstünlük: 847.0 adım vs 413.7 adım
+      Ort. WEZ: 13.3 adım vs 9.6 adım | Ort. Fine(<3°): 0.8 adım vs 0.0 adım | Ort. VeryFine(<1°): 0.0 adım vs 0.0 adım
+  Başlangıç: NEUTRAL    | Win: 3  | Defeat: 2  | Çarpışma: 0  | Çakılma: 2  | Karşılıklı Çak.: 0  | M.Kill (Rakip Çak.): 1  | OOB: 0  | Timeout: 2 
+      Ort. Adım: 1542 | Ort. Enerji: 11969 vs 11081 | Ort. Üstünlük: 1052.6 adım vs 489.3 adım
+      Ort. WEZ: 11.3 adım vs 4.2 adım | Ort. Fine(<3°): 0.4 adım vs 0.3 adım | Ort. VeryFine(<1°): 0.1 adım vs 0.0 adım
+  Başlangıç: OFFENSIVE  | Win: 6  | Defeat: 1  | Çarpışma: 0  | Çakılma: 2  | Karşılıklı Çak.: 0  | M.Kill (Rakip Çak.): 1  | OOB: 0  | Timeout: 0 
+      Ort. Adım: 763  | Ort. Enerji: 12967 vs 12019 | Ort. Üstünlük: 671.1 adım vs 92.0 adım
+      Ort. WEZ: 17.8 adım vs 1.6 adım | Ort. Fine(<3°): 0.0 adım vs 0.5 adım | Ort. VeryFine(<1°): 0.0 adım vs 0.1 adım
+  Başlangıç: DEFENSIVE  | Win: 1  | Defeat: 5  | Çarpışma: 0  | Çakılma: 1  | Karşılıklı Çak.: 0  | M.Kill (Rakip Çak.): 3  | OOB: 0  | Timeout: 0 
+      Ort. Adım: 910  | Ort. Enerji: 11716 vs 15055 | Ort. Üstünlük: 413.1 adım vs 496.4 adım
+      Ort. WEZ: 4.0 adım vs 10.4 adım | Ort. Fine(<3°): 0.2 adım vs 2.1 adım | Ort. VeryFine(<1°): 0.0 adım vs 0.0 adım
+
+  Rakip Checkpoint: ppo_dogfight_69999104_steps.zip
+  Başlangıç: RANDOM     | Win: 2  | Defeat: 3  | Çarpışma: 0  | Çakılma: 1  | Karşılıklı Çak.: 0  | M.Kill (Rakip Çak.): 2  | OOB: 0  | Timeout: 2 
+      Ort. Adım: 1601 | Ort. Enerji: 9264 vs 11349 | Ort. Üstünlük: 625.7 adım vs 975.4 adım
+      Ort. WEZ: 5.9 adım vs 8.8 adım | Ort. Fine(<3°): 0.0 adım vs 0.0 adım | Ort. VeryFine(<1°): 0.0 adım vs 0.0 adım
+  Başlangıç: NEUTRAL    | Win: 3  | Defeat: 5  | Çarpışma: 0  | Çakılma: 2  | Karşılıklı Çak.: 0  | M.Kill (Rakip Çak.): 0  | OOB: 0  | Timeout: 0 
+      Ort. Adım: 888  | Ort. Enerji: 13049 vs 13835 | Ort. Üstünlük: 469.2 adım vs 419.0 adım
+      Ort. WEZ: 7.3 adım vs 14.2 adım | Ort. Fine(<3°): 0.0 adım vs 0.5 adım | Ort. VeryFine(<1°): 0.0 adım vs 0.0 adım
+  Başlangıç: OFFENSIVE  | Win: 3  | Defeat: 3  | Çarpışma: 1  | Çakılma: 3  | Karşılıklı Çak.: 0  | M.Kill (Rakip Çak.): 0  | OOB: 0  | Timeout: 0 
+      Ort. Adım: 882  | Ort. Enerji: 15471 vs 14265 | Ort. Üstünlük: 670.4 adım vs 211.7 adım
+      Ort. WEZ: 6.8 adım vs 4.8 adım | Ort. Fine(<3°): 1.9 adım vs 0.9 adım | Ort. VeryFine(<1°): 0.6 adım vs 0.0 adım
+  Başlangıç: DEFENSIVE  | Win: 0  | Defeat: 6  | Çarpışma: 0  | Çakılma: 2  | Karşılıklı Çak.: 0  | M.Kill (Rakip Çak.): 2  | OOB: 0  | Timeout: 0 
+      Ort. Adım: 628  | Ort. Enerji: 13609 vs 18492 | Ort. Üstünlük: 235.4 adım vs 393.0 adım
+      Ort. WEZ: 2.5 adım vs 11.3 adım | Ort. Fine(<3°): 0.3 adım vs 1.1 adım | Ort. VeryFine(<1°): 0.0 adım vs 0.0 adım
+
+  Rakip Checkpoint: ppo_dogfight_74999040_steps.zip
+  Başlangıç: RANDOM     | Win: 4  | Defeat: 1  | Çarpışma: 0  | Çakılma: 2  | Karşılıklı Çak.: 0  | M.Kill (Rakip Çak.): 3  | OOB: 0  | Timeout: 0 
+      Ort. Adım: 1284 | Ort. Enerji: 13967 vs 13011 | Ort. Üstünlük: 890.3 adım vs 393.8 adım
+      Ort. WEZ: 14.2 adım vs 4.3 adım | Ort. Fine(<3°): 0.6 adım vs 0.3 adım | Ort. VeryFine(<1°): 0.0 adım vs 0.0 adım
+  Başlangıç: NEUTRAL    | Win: 5  | Defeat: 2  | Çarpışma: 0  | Çakılma: 1  | Karşılıklı Çak.: 0  | M.Kill (Rakip Çak.): 1  | OOB: 0  | Timeout: 1 
+      Ort. Adım: 1473 | Ort. Enerji: 11933 vs 11989 | Ort. Üstünlük: 644.6 adım vs 828.1 adım
+      Ort. WEZ: 10.2 adım vs 7.3 adım | Ort. Fine(<3°): 0.7 adım vs 0.4 adım | Ort. VeryFine(<1°): 0.3 adım vs 0.0 adım
+  Başlangıç: OFFENSIVE  | Win: 3  | Defeat: 0  | Çarpışma: 1  | Çakılma: 1  | Karşılıklı Çak.: 0  | M.Kill (Rakip Çak.): 5  | OOB: 0  | Timeout: 0 
+      Ort. Adım: 1093 | Ort. Enerji: 12752 vs 11083 | Ort. Üstünlük: 762.9 adım vs 330.3 adım
+      Ort. WEZ: 9.9 adım vs 4.4 adım | Ort. Fine(<3°): 0.0 adım vs 0.0 adım | Ort. VeryFine(<1°): 0.0 adım vs 0.0 adım
+  Başlangıç: DEFENSIVE  | Win: 3  | Defeat: 4  | Çarpışma: 0  | Çakılma: 3  | Karşılıklı Çak.: 0  | M.Kill (Rakip Çak.): 0  | OOB: 0  | Timeout: 0 
+      Ort. Adım: 1256 | Ort. Enerji: 10245 vs 10847 | Ort. Üstünlük: 642.7 adım vs 612.9 adım
+      Ort. WEZ: 7.9 adım vs 8.7 adım | Ort. Fine(<3°): 0.0 adım vs 1.6 adım | Ort. VeryFine(<1°): 0.0 adım vs 0.0 adım
+
+  Rakip Checkpoint: ppo_dogfight_79998976_steps.zip
+  Başlangıç: RANDOM     | Win: 5  | Defeat: 3  | Çarpışma: 1  | Çakılma: 0  | Karşılıklı Çak.: 0  | M.Kill (Rakip Çak.): 1  | OOB: 0  | Timeout: 0 
+      Ort. Adım: 1012 | Ort. Enerji: 16760 vs 15067 | Ort. Üstünlük: 692.1 adım vs 320.2 adım
+      Ort. WEZ: 11.7 adım vs 7.5 adım | Ort. Fine(<3°): 1.2 adım vs 0.0 adım | Ort. VeryFine(<1°): 0.1 adım vs 0.0 adım
+  Başlangıç: NEUTRAL    | Win: 1  | Defeat: 5  | Çarpışma: 0  | Çakılma: 3  | Karşılıklı Çak.: 0  | M.Kill (Rakip Çak.): 1  | OOB: 0  | Timeout: 0 
+      Ort. Adım: 1197 | Ort. Enerji: 9818 vs 11913 | Ort. Üstünlük: 683.9 adım vs 512.7 adım
+      Ort. WEZ: 8.4 adım vs 11.4 adım | Ort. Fine(<3°): 0.6 adım vs 0.0 adım | Ort. VeryFine(<1°): 0.0 adım vs 0.0 adım
+  Başlangıç: OFFENSIVE  | Win: 5  | Defeat: 1  | Çarpışma: 0  | Çakılma: 2  | Karşılıklı Çak.: 0  | M.Kill (Rakip Çak.): 1  | OOB: 0  | Timeout: 1 
+      Ort. Adım: 878  | Ort. Enerji: 13825 vs 12638 | Ort. Üstünlük: 662.5 adım vs 215.4 adım
+      Ort. WEZ: 10.2 adım vs 4.9 adım | Ort. Fine(<3°): 0.2 adım vs 0.0 adım | Ort. VeryFine(<1°): 0.0 adım vs 0.0 adım
+  Başlangıç: DEFENSIVE  | Win: 2  | Defeat: 5  | Çarpışma: 0  | Çakılma: 1  | Karşılıklı Çak.: 0  | M.Kill (Rakip Çak.): 2  | OOB: 0  | Timeout: 0 
+      Ort. Adım: 482  | Ort. Enerji: 12468 vs 19330 | Ort. Üstünlük: 76.3 adım vs 406.0 adım
+      Ort. WEZ: 3.8 adım vs 9.2 adım | Ort. Fine(<3°): 0.1 adım vs 0.7 adım | Ort. VeryFine(<1°): 0.0 adım vs 0.0 adım
+
+  Rakip Checkpoint: ppo_dogfight_84998912_steps.zip
+  Başlangıç: RANDOM     | Win: 2  | Defeat: 2  | Çarpışma: 1  | Çakılma: 3  | Karşılıklı Çak.: 0  | M.Kill (Rakip Çak.): 2  | OOB: 0  | Timeout: 0 
+      Ort. Adım: 1286 | Ort. Enerji: 10862 vs 11701 | Ort. Üstünlük: 955.4 adım vs 330.2 adım
+      Ort. WEZ: 7.9 adım vs 5.9 adım | Ort. Fine(<3°): 0.0 adım vs 0.0 adım | Ort. VeryFine(<1°): 0.0 adım vs 0.0 adım
+  Başlangıç: NEUTRAL    | Win: 8  | Defeat: 0  | Çarpışma: 0  | Çakılma: 0  | Karşılıklı Çak.: 0  | M.Kill (Rakip Çak.): 2  | OOB: 0  | Timeout: 0 
+      Ort. Adım: 857  | Ort. Enerji: 15161 vs 14672 | Ort. Üstünlük: 511.1 adım vs 345.7 adım
+      Ort. WEZ: 15.9 adım vs 1.9 adım | Ort. Fine(<3°): 0.9 adım vs 0.0 adım | Ort. VeryFine(<1°): 0.1 adım vs 0.0 adım
+  Başlangıç: OFFENSIVE  | Win: 6  | Defeat: 1  | Çarpışma: 0  | Çakılma: 2  | Karşılıklı Çak.: 0  | M.Kill (Rakip Çak.): 1  | OOB: 0  | Timeout: 0 
+      Ort. Adım: 1020 | Ort. Enerji: 14666 vs 14096 | Ort. Üstünlük: 606.1 adım vs 413.5 adım
+      Ort. WEZ: 9.6 adım vs 2.8 adım | Ort. Fine(<3°): 0.1 adım vs 0.5 adım | Ort. VeryFine(<1°): 0.0 adım vs 0.1 adım
+  Başlangıç: DEFENSIVE  | Win: 3  | Defeat: 5  | Çarpışma: 0  | Çakılma: 2  | Karşılıklı Çak.: 0  | M.Kill (Rakip Çak.): 0  | OOB: 0  | Timeout: 0 
+      Ort. Adım: 894  | Ort. Enerji: 11791 vs 15269 | Ort. Üstünlük: 365.4 adım vs 529.0 adım
+      Ort. WEZ: 7.4 adım vs 8.3 adım | Ort. Fine(<3°): 0.4 adım vs 1.6 adım | Ort. VeryFine(<1°): 0.1 adım vs 0.0 adım
+
+  Rakip Checkpoint: ppo_dogfight_89998848_steps.zip
+  Başlangıç: RANDOM     | Win: 5  | Defeat: 1  | Çarpışma: 1  | Çakılma: 2  | Karşılıklı Çak.: 0  | M.Kill (Rakip Çak.): 1  | OOB: 0  | Timeout: 0 
+      Ort. Adım: 1179 | Ort. Enerji: 12965 vs 13399 | Ort. Üstünlük: 852.3 adım vs 326.5 adım
+      Ort. WEZ: 16.2 adım vs 3.5 adım | Ort. Fine(<3°): 0.9 adım vs 0.0 adım | Ort. VeryFine(<1°): 0.0 adım vs 0.0 adım
+  Başlangıç: NEUTRAL    | Win: 6  | Defeat: 1  | Çarpışma: 0  | Çakılma: 2  | Karşılıklı Çak.: 0  | M.Kill (Rakip Çak.): 1  | OOB: 0  | Timeout: 0 
+      Ort. Adım: 1084 | Ort. Enerji: 12639 vs 12739 | Ort. Üstünlük: 651.6 adım vs 432.3 adım
+      Ort. WEZ: 14.3 adım vs 4.6 adım | Ort. Fine(<3°): 0.2 adım vs 0.0 adım | Ort. VeryFine(<1°): 0.0 adım vs 0.0 adım
+  Başlangıç: OFFENSIVE  | Win: 5  | Defeat: 2  | Çarpışma: 0  | Çakılma: 3  | Karşılıklı Çak.: 0  | M.Kill (Rakip Çak.): 0  | OOB: 0  | Timeout: 0 
+      Ort. Adım: 1083 | Ort. Enerji: 11426 vs 10714 | Ort. Üstünlük: 702.8 adım vs 380.4 adım
+      Ort. WEZ: 10.3 adım vs 4.5 adım | Ort. Fine(<3°): 0.5 adım vs 0.5 adım | Ort. VeryFine(<1°): 0.0 adım vs 0.2 adım
+  Başlangıç: DEFENSIVE  | Win: 2  | Defeat: 6  | Çarpışma: 0  | Çakılma: 1  | Karşılıklı Çak.: 0  | M.Kill (Rakip Çak.): 1  | OOB: 0  | Timeout: 0 
+      Ort. Adım: 884  | Ort. Enerji: 13122 vs 16776 | Ort. Üstünlük: 241.5 adım vs 642.6 adım
+      Ort. WEZ: 3.8 adım vs 13.5 adım | Ort. Fine(<3°): 1.1 adım vs 0.9 adım | Ort. VeryFine(<1°): 0.0 adım vs 0.3 adım
+
+--- Rakip Havuzu: 20260914_003101 ---
+
+  Rakip Checkpoint: ppo_dogfight_4999936_steps.zip
+  Başlangıç: RANDOM     | Win: 2  | Defeat: 2  | Çarpışma: 2  | Çakılma: 2  | Karşılıklı Çak.: 0  | M.Kill (Rakip Çak.): 0  | OOB: 0  | Timeout: 2 
+      Ort. Adım: 1688 | Ort. Enerji: 9242 vs 8705 | Ort. Üstünlük: 986.3 adım vs 702.1 adım
+      Ort. WEZ: 8.5 adım vs 10.5 adım | Ort. Fine(<3°): 0.8 adım vs 0.0 adım | Ort. VeryFine(<1°): 0.2 adım vs 0.0 adım
+  Başlangıç: NEUTRAL    | Win: 8  | Defeat: 1  | Çarpışma: 0  | Çakılma: 1  | Karşılıklı Çak.: 0  | M.Kill (Rakip Çak.): 0  | OOB: 0  | Timeout: 0 
+      Ort. Adım: 1280 | Ort. Enerji: 12058 vs 10111 | Ort. Üstünlük: 871.2 adım vs 409.2 adım
+      Ort. WEZ: 22.4 adım vs 7.0 adım | Ort. Fine(<3°): 1.6 adım vs 0.4 adım | Ort. VeryFine(<1°): 0.0 adım vs 0.0 adım
+  Başlangıç: OFFENSIVE  | Win: 10 | Defeat: 0  | Çarpışma: 0  | Çakılma: 0  | Karşılıklı Çak.: 0  | M.Kill (Rakip Çak.): 0  | OOB: 0  | Timeout: 0 
+      Ort. Adım: 836  | Ort. Enerji: 17132 vs 11462 | Ort. Üstünlük: 756.3 adım vs 79.2 adım
+      Ort. WEZ: 19.4 adım vs 0.6 adım | Ort. Fine(<3°): 0.3 adım vs 0.0 adım | Ort. VeryFine(<1°): 0.0 adım vs 0.0 adım
+  Başlangıç: DEFENSIVE  | Win: 1  | Defeat: 5  | Çarpışma: 1  | Çakılma: 3  | Karşılıklı Çak.: 0  | M.Kill (Rakip Çak.): 0  | OOB: 0  | Timeout: 0 
+      Ort. Adım: 699  | Ort. Enerji: 13290 vs 16164 | Ort. Üstünlük: 316.1 adım vs 382.8 adım
+      Ort. WEZ: 2.2 adım vs 12.0 adım | Ort. Fine(<3°): 1.6 adım vs 0.1 adım | Ort. VeryFine(<1°): 0.0 adım vs 0.0 adım
+
+  Rakip Checkpoint: ppo_dogfight_9999872_steps.zip
+  Başlangıç: RANDOM     | Win: 5  | Defeat: 2  | Çarpışma: 1  | Çakılma: 0  | Karşılıklı Çak.: 0  | M.Kill (Rakip Çak.): 1  | OOB: 0  | Timeout: 1 
+      Ort. Adım: 1340 | Ort. Enerji: 15072 vs 12247 | Ort. Üstünlük: 827.4 adım vs 512.2 adım
+      Ort. WEZ: 13.1 adım vs 7.6 adım | Ort. Fine(<3°): 1.9 adım vs 0.4 adım | Ort. VeryFine(<1°): 0.2 adım vs 0.0 adım
+  Başlangıç: NEUTRAL    | Win: 4  | Defeat: 2  | Çarpışma: 0  | Çakılma: 2  | Karşılıklı Çak.: 0  | M.Kill (Rakip Çak.): 1  | OOB: 0  | Timeout: 1 
+      Ort. Adım: 1382 | Ort. Enerji: 11066 vs 9311 | Ort. Üstünlük: 736.1 adım vs 645.7 adım
+      Ort. WEZ: 11.8 adım vs 7.4 adım | Ort. Fine(<3°): 1.4 adım vs 0.7 adım | Ort. VeryFine(<1°): 0.2 adım vs 0.0 adım
+  Başlangıç: OFFENSIVE  | Win: 8  | Defeat: 1  | Çarpışma: 0  | Çakılma: 0  | Karşılıklı Çak.: 0  | M.Kill (Rakip Çak.): 1  | OOB: 0  | Timeout: 0 
+      Ort. Adım: 728  | Ort. Enerji: 16857 vs 12861 | Ort. Üstünlük: 638.3 adım vs 89.8 adım
+      Ort. WEZ: 14.0 adım vs 1.6 adım | Ort. Fine(<3°): 0.0 adım vs 0.1 adım | Ort. VeryFine(<1°): 0.0 adım vs 0.0 adım
+  Başlangıç: DEFENSIVE  | Win: 4  | Defeat: 4  | Çarpışma: 1  | Çakılma: 1  | Karşılıklı Çak.: 0  | M.Kill (Rakip Çak.): 0  | OOB: 0  | Timeout: 0 
+      Ort. Adım: 860  | Ort. Enerji: 12124 vs 12853 | Ort. Üstünlük: 415.5 adım vs 444.1 adım
+      Ort. WEZ: 11.5 adım vs 10.3 adım | Ort. Fine(<3°): 1.2 adım vs 1.0 adım | Ort. VeryFine(<1°): 0.0 adım vs 0.4 adım
+
+  Rakip Checkpoint: ppo_dogfight_14999808_steps.zip
+  Başlangıç: RANDOM     | Win: 7  | Defeat: 2  | Çarpışma: 0  | Çakılma: 1  | Karşılıklı Çak.: 0  | M.Kill (Rakip Çak.): 0  | OOB: 0  | Timeout: 0 
+      Ort. Adım: 1327 | Ort. Enerji: 14279 vs 10606 | Ort. Üstünlük: 848.5 adım vs 478.6 adım
+      Ort. WEZ: 18.9 adım vs 5.0 adım | Ort. Fine(<3°): 2.1 adım vs 0.0 adım | Ort. VeryFine(<1°): 0.1 adım vs 0.0 adım
+  Başlangıç: NEUTRAL    | Win: 4  | Defeat: 4  | Çarpışma: 0  | Çakılma: 2  | Karşılıklı Çak.: 0  | M.Kill (Rakip Çak.): 0  | OOB: 0  | Timeout: 0 
+      Ort. Adım: 1223 | Ort. Enerji: 12777 vs 10960 | Ort. Üstünlük: 704.0 adım vs 519.3 adım
+      Ort. WEZ: 12.7 adım vs 13.8 adım | Ort. Fine(<3°): 1.8 adım vs 0.4 adım | Ort. VeryFine(<1°): 0.0 adım vs 0.0 adım
+  Başlangıç: OFFENSIVE  | Win: 6  | Defeat: 2  | Çarpışma: 1  | Çakılma: 0  | Karşılıklı Çak.: 0  | M.Kill (Rakip Çak.): 1  | OOB: 0  | Timeout: 0 
+      Ort. Adım: 749  | Ort. Enerji: 11892 vs 9610 | Ort. Üstünlük: 659.6 adım vs 89.0 adım
+      Ort. WEZ: 15.1 adım vs 4.5 adım | Ort. Fine(<3°): 0.0 adım vs 0.0 adım | Ort. VeryFine(<1°): 0.0 adım vs 0.0 adım
+  Başlangıç: DEFENSIVE  | Win: 4  | Defeat: 5  | Çarpışma: 0  | Çakılma: 1  | Karşılıklı Çak.: 0  | M.Kill (Rakip Çak.): 0  | OOB: 0  | Timeout: 0 
+      Ort. Adım: 666  | Ort. Enerji: 12118 vs 14579 | Ort. Üstünlük: 193.4 adım vs 472.2 adım
+      Ort. WEZ: 7.2 adım vs 10.0 adım | Ort. Fine(<3°): 2.0 adım vs 0.0 adım | Ort. VeryFine(<1°): 0.0 adım vs 0.0 adım
+
+  Rakip Checkpoint: ppo_dogfight_19999744_steps.zip
+  Başlangıç: RANDOM     | Win: 6  | Defeat: 3  | Çarpışma: 0  | Çakılma: 1  | Karşılıklı Çak.: 0  | M.Kill (Rakip Çak.): 0  | OOB: 0  | Timeout: 0 
+      Ort. Adım: 1033 | Ort. Enerji: 17873 vs 14470 | Ort. Üstünlük: 740.3 adım vs 292.7 adım
+      Ort. WEZ: 14.0 adım vs 6.5 adım | Ort. Fine(<3°): 0.6 adım vs 0.4 adım | Ort. VeryFine(<1°): 0.0 adım vs 0.1 adım
+  Başlangıç: NEUTRAL    | Win: 4  | Defeat: 3  | Çarpışma: 0  | Çakılma: 1  | Karşılıklı Çak.: 0  | M.Kill (Rakip Çak.): 1  | OOB: 0  | Timeout: 1 
+      Ort. Adım: 1334 | Ort. Enerji: 10049 vs 9711 | Ort. Üstünlük: 702.4 adım vs 632.1 adım
+      Ort. WEZ: 8.6 adım vs 11.5 adım | Ort. Fine(<3°): 0.0 adım vs 0.6 adım | Ort. VeryFine(<1°): 0.0 adım vs 0.1 adım
+  Başlangıç: OFFENSIVE  | Win: 4  | Defeat: 1  | Çarpışma: 0  | Çakılma: 2  | Karşılıklı Çak.: 0  | M.Kill (Rakip Çak.): 3  | OOB: 0  | Timeout: 0 
+      Ort. Adım: 1077 | Ort. Enerji: 10351 vs 8517 | Ort. Üstünlük: 803.3 adım vs 273.6 adım
+      Ort. WEZ: 7.3 adım vs 2.9 adım | Ort. Fine(<3°): 0.0 adım vs 0.0 adım | Ort. VeryFine(<1°): 0.0 adım vs 0.0 adım
+  Başlangıç: DEFENSIVE  | Win: 3  | Defeat: 3  | Çarpışma: 0  | Çakılma: 1  | Karşılıklı Çak.: 0  | M.Kill (Rakip Çak.): 3  | OOB: 0  | Timeout: 0 
+      Ort. Adım: 1267 | Ort. Enerji: 10695 vs 10070 | Ort. Üstünlük: 572.3 adım vs 694.7 adım
+      Ort. WEZ: 6.0 adım vs 7.8 adım | Ort. Fine(<3°): 0.4 adım vs 0.3 adım | Ort. VeryFine(<1°): 0.1 adım vs 0.0 adım
+
+  Rakip Checkpoint: ppo_dogfight_24999680_steps.zip
+  Başlangıç: RANDOM     | Win: 3  | Defeat: 5  | Çarpışma: 0  | Çakılma: 0  | Karşılıklı Çak.: 0  | M.Kill (Rakip Çak.): 1  | OOB: 0  | Timeout: 1 
+      Ort. Adım: 1423 | Ort. Enerji: 13123 vs 12020 | Ort. Üstünlük: 959.2 adım vs 463.9 adım
+      Ort. WEZ: 6.3 adım vs 9.4 adım | Ort. Fine(<3°): 0.0 adım vs 1.0 adım | Ort. VeryFine(<1°): 0.0 adım vs 0.1 adım
+  Başlangıç: NEUTRAL    | Win: 6  | Defeat: 1  | Çarpışma: 1  | Çakılma: 1  | Karşılıklı Çak.: 0  | M.Kill (Rakip Çak.): 0  | OOB: 0  | Timeout: 1 
+      Ort. Adım: 1118 | Ort. Enerji: 16036 vs 14780 | Ort. Üstünlük: 600.7 adım vs 517.1 adım
+      Ort. WEZ: 10.2 adım vs 2.7 adım | Ort. Fine(<3°): 0.0 adım vs 0.0 adım | Ort. VeryFine(<1°): 0.0 adım vs 0.0 adım
+  Başlangıç: OFFENSIVE  | Win: 6  | Defeat: 2  | Çarpışma: 1  | Çakılma: 1  | Karşılıklı Çak.: 0  | M.Kill (Rakip Çak.): 0  | OOB: 0  | Timeout: 0 
+      Ort. Adım: 919  | Ort. Enerji: 11262 vs 9423 | Ort. Üstünlük: 786.5 adım vs 132.5 adım
+      Ort. WEZ: 15.1 adım vs 5.7 adım | Ort. Fine(<3°): 0.2 adım vs 0.0 adım | Ort. VeryFine(<1°): 0.0 adım vs 0.0 adım
+  Başlangıç: DEFENSIVE  | Win: 4  | Defeat: 6  | Çarpışma: 0  | Çakılma: 0  | Karşılıklı Çak.: 0  | M.Kill (Rakip Çak.): 0  | OOB: 0  | Timeout: 0 
+      Ort. Adım: 478  | Ort. Enerji: 15009 vs 19060 | Ort. Üstünlük: 120.3 adım vs 357.7 adım
+      Ort. WEZ: 6.4 adım vs 13.9 adım | Ort. Fine(<3°): 0.1 adım vs 1.6 adım | Ort. VeryFine(<1°): 0.0 adım vs 0.7 adım
+
+  Rakip Checkpoint: ppo_dogfight_29999616_steps.zip
+  Başlangıç: RANDOM     | Win: 4  | Defeat: 3  | Çarpışma: 1  | Çakılma: 2  | Karşılıklı Çak.: 0  | M.Kill (Rakip Çak.): 0  | OOB: 0  | Timeout: 0 
+      Ort. Adım: 1026 | Ort. Enerji: 16438 vs 14558 | Ort. Üstünlük: 602.0 adım vs 424.0 adım
+      Ort. WEZ: 10.9 adım vs 9.4 adım | Ort. Fine(<3°): 0.1 adım vs 0.3 adım | Ort. VeryFine(<1°): 0.0 adım vs 0.0 adım
+  Başlangıç: NEUTRAL    | Win: 6  | Defeat: 2  | Çarpışma: 0  | Çakılma: 1  | Karşılıklı Çak.: 0  | M.Kill (Rakip Çak.): 1  | OOB: 0  | Timeout: 0 
+      Ort. Adım: 902  | Ort. Enerji: 14613 vs 13021 | Ort. Üstünlük: 672.1 adım vs 230.1 adım
+      Ort. WEZ: 14.6 adım vs 3.9 adım | Ort. Fine(<3°): 0.0 adım vs 0.0 adım | Ort. VeryFine(<1°): 0.0 adım vs 0.0 adım
+  Başlangıç: OFFENSIVE  | Win: 7  | Defeat: 1  | Çarpışma: 1  | Çakılma: 1  | Karşılıklı Çak.: 0  | M.Kill (Rakip Çak.): 0  | OOB: 0  | Timeout: 0 
+      Ort. Adım: 753  | Ort. Enerji: 14363 vs 11946 | Ort. Üstünlük: 598.2 adım vs 155.0 adım
+      Ort. WEZ: 13.2 adım vs 2.6 adım | Ort. Fine(<3°): 0.0 adım vs 0.0 adım | Ort. VeryFine(<1°): 0.0 adım vs 0.0 adım
+  Başlangıç: DEFENSIVE  | Win: 4  | Defeat: 4  | Çarpışma: 0  | Çakılma: 1  | Karşılıklı Çak.: 0  | M.Kill (Rakip Çak.): 1  | OOB: 0  | Timeout: 0 
+      Ort. Adım: 686  | Ort. Enerji: 11794 vs 13280 | Ort. Üstünlük: 246.2 adım vs 439.6 adım
+      Ort. WEZ: 6.4 adım vs 8.9 adım | Ort. Fine(<3°): 0.6 adım vs 0.4 adım | Ort. VeryFine(<1°): 0.1 adım vs 0.0 adım
+
+  Rakip Checkpoint: ppo_dogfight_34999552_steps.zip
+  Başlangıç: RANDOM     | Win: 7  | Defeat: 0  | Çarpışma: 0  | Çakılma: 2  | Karşılıklı Çak.: 0  | M.Kill (Rakip Çak.): 1  | OOB: 0  | Timeout: 0 
+      Ort. Adım: 1220 | Ort. Enerji: 12039 vs 9890 | Ort. Üstünlük: 867.6 adım vs 352.0 adım
+      Ort. WEZ: 16.7 adım vs 3.4 adım | Ort. Fine(<3°): 0.0 adım vs 0.0 adım | Ort. VeryFine(<1°): 0.0 adım vs 0.0 adım
+  Başlangıç: NEUTRAL    | Win: 4  | Defeat: 4  | Çarpışma: 0  | Çakılma: 2  | Karşılıklı Çak.: 0  | M.Kill (Rakip Çak.): 0  | OOB: 0  | Timeout: 0 
+      Ort. Adım: 1325 | Ort. Enerji: 12526 vs 10286 | Ort. Üstünlük: 776.5 adım vs 548.1 adım
+      Ort. WEZ: 13.0 adım vs 9.8 adım | Ort. Fine(<3°): 0.0 adım vs 0.6 adım | Ort. VeryFine(<1°): 0.0 adım vs 0.1 adım
+  Başlangıç: OFFENSIVE  | Win: 4  | Defeat: 2  | Çarpışma: 1  | Çakılma: 2  | Karşılıklı Çak.: 0  | M.Kill (Rakip Çak.): 0  | OOB: 0  | Timeout: 1 
+      Ort. Adım: 1306 | Ort. Enerji: 12290 vs 10910 | Ort. Üstünlük: 940.0 adım vs 365.8 adım
+      Ort. WEZ: 9.5 adım vs 6.9 adım | Ort. Fine(<3°): 0.0 adım vs 0.5 adım | Ort. VeryFine(<1°): 0.0 adım vs 0.1 adım
+  Başlangıç: DEFENSIVE  | Win: 6  | Defeat: 3  | Çarpışma: 0  | Çakılma: 1  | Karşılıklı Çak.: 0  | M.Kill (Rakip Çak.): 0  | OOB: 0  | Timeout: 0 
+      Ort. Adım: 675  | Ort. Enerji: 12840 vs 15706 | Ort. Üstünlük: 279.1 adım vs 395.9 adım
+      Ort. WEZ: 11.9 adım vs 6.6 adım | Ort. Fine(<3°): 0.0 adım vs 0.0 adım | Ort. VeryFine(<1°): 0.0 adım vs 0.0 adım
+
+  Rakip Checkpoint: ppo_dogfight_39999488_steps.zip
+  Başlangıç: RANDOM     | Win: 7  | Defeat: 0  | Çarpışma: 0  | Çakılma: 0  | Karşılıklı Çak.: 0  | M.Kill (Rakip Çak.): 3  | OOB: 0  | Timeout: 0 
+      Ort. Adım: 1320 | Ort. Enerji: 12836 vs 11209 | Ort. Üstünlük: 932.0 adım vs 387.5 adım
+      Ort. WEZ: 13.8 adım vs 1.4 adım | Ort. Fine(<3°): 0.3 adım vs 0.2 adım | Ort. VeryFine(<1°): 0.0 adım vs 0.0 adım
+  Başlangıç: NEUTRAL    | Win: 6  | Defeat: 3  | Çarpışma: 0  | Çakılma: 1  | Karşılıklı Çak.: 0  | M.Kill (Rakip Çak.): 0  | OOB: 0  | Timeout: 0 
+      Ort. Adım: 1140 | Ort. Enerji: 12981 vs 11705 | Ort. Üstünlük: 802.3 adım vs 337.8 adım
+      Ort. WEZ: 14.4 adım vs 5.5 adım | Ort. Fine(<3°): 0.4 adım vs 0.7 adım | Ort. VeryFine(<1°): 0.0 adım vs 0.1 adım
+  Başlangıç: OFFENSIVE  | Win: 6  | Defeat: 3  | Çarpışma: 1  | Çakılma: 0  | Karşılıklı Çak.: 0  | M.Kill (Rakip Çak.): 0  | OOB: 0  | Timeout: 0 
+      Ort. Adım: 597  | Ort. Enerji: 18956 vs 16405 | Ort. Üstünlük: 462.6 adım vs 134.6 adım
+      Ort. WEZ: 10.3 adım vs 7.3 adım | Ort. Fine(<3°): 0.0 adım vs 0.0 adım | Ort. VeryFine(<1°): 0.0 adım vs 0.0 adım
+  Başlangıç: DEFENSIVE  | Win: 5  | Defeat: 1  | Çarpışma: 0  | Çakılma: 3  | Karşılıklı Çak.: 0  | M.Kill (Rakip Çak.): 1  | OOB: 0  | Timeout: 0 
+      Ort. Adım: 1207 | Ort. Enerji: 10511 vs 9561 | Ort. Üstünlük: 513.6 adım vs 693.1 adım
+      Ort. WEZ: 9.9 adım vs 4.1 adım | Ort. Fine(<3°): 2.0 adım vs 0.0 adım | Ort. VeryFine(<1°): 0.1 adım vs 0.0 adım
+
+  Rakip Checkpoint: ppo_dogfight_44999424_steps.zip
+  Başlangıç: RANDOM     | Win: 4  | Defeat: 2  | Çarpışma: 0  | Çakılma: 2  | Karşılıklı Çak.: 0  | M.Kill (Rakip Çak.): 0  | OOB: 0  | Timeout: 2 
+      Ort. Adım: 1414 | Ort. Enerji: 13282 vs 13508 | Ort. Üstünlük: 892.6 adım vs 521.3 adım
+      Ort. WEZ: 7.9 adım vs 7.5 adım | Ort. Fine(<3°): 0.4 adım vs 0.5 adım | Ort. VeryFine(<1°): 0.1 adım vs 0.1 adım
+  Başlangıç: NEUTRAL    | Win: 5  | Defeat: 3  | Çarpışma: 0  | Çakılma: 0  | Karşılıklı Çak.: 0  | M.Kill (Rakip Çak.): 1  | OOB: 0  | Timeout: 1 
+      Ort. Adım: 1089 | Ort. Enerji: 14024 vs 13629 | Ort. Üstünlük: 784.4 adım vs 304.3 adım
+      Ort. WEZ: 10.7 adım vs 6.7 adım | Ort. Fine(<3°): 0.6 adım vs 0.7 adım | Ort. VeryFine(<1°): 0.2 adım vs 0.0 adım
+  Başlangıç: OFFENSIVE  | Win: 5  | Defeat: 1  | Çarpışma: 1  | Çakılma: 2  | Karşılıklı Çak.: 0  | M.Kill (Rakip Çak.): 1  | OOB: 0  | Timeout: 0 
+      Ort. Adım: 992  | Ort. Enerji: 12459 vs 11532 | Ort. Üstünlük: 780.7 adım vs 210.8 adım
+      Ort. WEZ: 15.2 adım vs 5.7 adım | Ort. Fine(<3°): 0.2 adım vs 0.8 adım | Ort. VeryFine(<1°): 0.0 adım vs 0.2 adım
+  Başlangıç: DEFENSIVE  | Win: 0  | Defeat: 5  | Çarpışma: 1  | Çakılma: 1  | Karşılıklı Çak.: 0  | M.Kill (Rakip Çak.): 3  | OOB: 0  | Timeout: 0 
+      Ort. Adım: 572  | Ort. Enerji: 13715 vs 19650 | Ort. Üstünlük: 113.2 adım vs 459.1 adım
+      Ort. WEZ: 2.7 adım vs 13.5 adım | Ort. Fine(<3°): 0.0 adım vs 0.8 adım | Ort. VeryFine(<1°): 0.0 adım vs 0.0 adım
+
+  Rakip Checkpoint: ppo_dogfight_49999360_steps.zip
+  Başlangıç: RANDOM     | Win: 6  | Defeat: 0  | Çarpışma: 0  | Çakılma: 2  | Karşılıklı Çak.: 0  | M.Kill (Rakip Çak.): 1  | OOB: 0  | Timeout: 1 
+      Ort. Adım: 1167 | Ort. Enerji: 13459 vs 12410 | Ort. Üstünlük: 782.2 adım vs 384.4 adım
+      Ort. WEZ: 11.8 adım vs 1.9 adım | Ort. Fine(<3°): 1.2 adım vs 0.0 adım | Ort. VeryFine(<1°): 0.0 adım vs 0.0 adım
+  Başlangıç: NEUTRAL    | Win: 4  | Defeat: 3  | Çarpışma: 0  | Çakılma: 2  | Karşılıklı Çak.: 0  | M.Kill (Rakip Çak.): 1  | OOB: 0  | Timeout: 0 
+      Ort. Adım: 1158 | Ort. Enerji: 11730 vs 12006 | Ort. Üstünlük: 764.4 adım vs 393.2 adım
+      Ort. WEZ: 10.7 adım vs 8.1 adım | Ort. Fine(<3°): 0.5 adım vs 0.4 adım | Ort. VeryFine(<1°): 0.2 adım vs 0.0 adım
+  Başlangıç: OFFENSIVE  | Win: 8  | Defeat: 0  | Çarpışma: 1  | Çakılma: 0  | Karşılıklı Çak.: 0  | M.Kill (Rakip Çak.): 1  | OOB: 0  | Timeout: 0 
+      Ort. Adım: 765  | Ort. Enerji: 14474 vs 12496 | Ort. Üstünlük: 686.0 adım vs 78.9 adım
+      Ort. WEZ: 18.4 adım vs 0.0 adım | Ort. Fine(<3°): 0.5 adım vs 0.0 adım | Ort. VeryFine(<1°): 0.0 adım vs 0.0 adım
+  Başlangıç: DEFENSIVE  | Win: 1  | Defeat: 6  | Çarpışma: 0  | Çakılma: 0  | Karşılıklı Çak.: 0  | M.Kill (Rakip Çak.): 3  | OOB: 0  | Timeout: 0 
+      Ort. Adım: 650  | Ort. Enerji: 12251 vs 16728 | Ort. Üstünlük: 143.0 adım vs 506.8 adım
+      Ort. WEZ: 1.6 adım vs 14.5 adım | Ort. Fine(<3°): 0.0 adım vs 0.3 adım | Ort. VeryFine(<1°): 0.0 adım vs 0.0 adım
+
+  Rakip Checkpoint: ppo_dogfight_54999296_steps.zip
+  Başlangıç: RANDOM     | Win: 2  | Defeat: 2  | Çarpışma: 0  | Çakılma: 3  | Karşılıklı Çak.: 0  | M.Kill (Rakip Çak.): 3  | OOB: 0  | Timeout: 0 
+      Ort. Adım: 1524 | Ort. Enerji: 8002 vs 9234 | Ort. Üstünlük: 1054.8 adım vs 469.0 adım
+      Ort. WEZ: 7.6 adım vs 4.4 adım | Ort. Fine(<3°): 0.0 adım vs 0.0 adım | Ort. VeryFine(<1°): 0.0 adım vs 0.0 adım
+  Başlangıç: NEUTRAL    | Win: 3  | Defeat: 3  | Çarpışma: 0  | Çakılma: 1  | Karşılıklı Çak.: 0  | M.Kill (Rakip Çak.): 2  | OOB: 0  | Timeout: 1 
+      Ort. Adım: 1372 | Ort. Enerji: 10710 vs 10315 | Ort. Üstünlük: 753.3 adım vs 618.5 adım
+      Ort. WEZ: 10.5 adım vs 14.4 adım | Ort. Fine(<3°): 0.0 adım vs 1.6 adım | Ort. VeryFine(<1°): 0.0 adım vs 0.0 adım
+  Başlangıç: OFFENSIVE  | Win: 7  | Defeat: 2  | Çarpışma: 1  | Çakılma: 0  | Karşılıklı Çak.: 0  | M.Kill (Rakip Çak.): 0  | OOB: 0  | Timeout: 0 
+      Ort. Adım: 692  | Ort. Enerji: 15634 vs 13750 | Ort. Üstünlük: 499.2 adım vs 192.8 adım
+      Ort. WEZ: 12.6 adım vs 5.2 adım | Ort. Fine(<3°): 0.0 adım vs 0.0 adım | Ort. VeryFine(<1°): 0.0 adım vs 0.0 adım
+  Başlangıç: DEFENSIVE  | Win: 3  | Defeat: 5  | Çarpışma: 0  | Çakılma: 0  | Karşılıklı Çak.: 0  | M.Kill (Rakip Çak.): 2  | OOB: 0  | Timeout: 0 
+      Ort. Adım: 714  | Ort. Enerji: 13725 vs 17640 | Ort. Üstünlük: 360.4 adım vs 353.7 adım
+      Ort. WEZ: 7.3 adım vs 10.0 adım | Ort. Fine(<3°): 0.0 adım vs 1.9 adım | Ort. VeryFine(<1°): 0.0 adım vs 0.1 adım
+
+  Rakip Checkpoint: ppo_dogfight_59999232_steps.zip
+  Başlangıç: RANDOM     | Win: 5  | Defeat: 2  | Çarpışma: 0  | Çakılma: 2  | Karşılıklı Çak.: 0  | M.Kill (Rakip Çak.): 1  | OOB: 0  | Timeout: 0 
+      Ort. Adım: 1333 | Ort. Enerji: 13409 vs 13085 | Ort. Üstünlük: 917.9 adım vs 414.8 adım
+      Ort. WEZ: 17.3 adım vs 5.4 adım | Ort. Fine(<3°): 0.4 adım vs 0.0 adım | Ort. VeryFine(<1°): 0.0 adım vs 0.0 adım
+  Başlangıç: NEUTRAL    | Win: 4  | Defeat: 2  | Çarpışma: 0  | Çakılma: 2  | Karşılıklı Çak.: 0  | M.Kill (Rakip Çak.): 1  | OOB: 0  | Timeout: 1 
+      Ort. Adım: 1234 | Ort. Enerji: 13250 vs 14145 | Ort. Üstünlük: 671.3 adım vs 563.1 adım
+      Ort. WEZ: 10.6 adım vs 9.3 adım | Ort. Fine(<3°): 0.0 adım vs 0.2 adım | Ort. VeryFine(<1°): 0.0 adım vs 0.0 adım
+  Başlangıç: OFFENSIVE  | Win: 9  | Defeat: 0  | Çarpışma: 0  | Çakılma: 0  | Karşılıklı Çak.: 0  | M.Kill (Rakip Çak.): 1  | OOB: 0  | Timeout: 0 
+      Ort. Adım: 552  | Ort. Enerji: 19350 vs 15239 | Ort. Üstünlük: 506.8 adım vs 45.5 adım
+      Ort. WEZ: 15.8 adım vs 0.0 adım | Ort. Fine(<3°): 0.0 adım vs 0.0 adım | Ort. VeryFine(<1°): 0.0 adım vs 0.0 adım
+  Başlangıç: DEFENSIVE  | Win: 0  | Defeat: 6  | Çarpışma: 0  | Çakılma: 2  | Karşılıklı Çak.: 0  | M.Kill (Rakip Çak.): 2  | OOB: 0  | Timeout: 0 
+      Ort. Adım: 510  | Ort. Enerji: 12532 vs 19498 | Ort. Üstünlük: 96.7 adım vs 413.8 adım
+      Ort. WEZ: 0.0 adım vs 12.3 adım | Ort. Fine(<3°): 0.0 adım vs 0.0 adım | Ort. VeryFine(<1°): 0.0 adım vs 0.0 adım
+
+  Rakip Checkpoint: ppo_dogfight_64999168_steps.zip
+  Başlangıç: RANDOM     | Win: 7  | Defeat: 2  | Çarpışma: 0  | Çakılma: 1  | Karşılıklı Çak.: 0  | M.Kill (Rakip Çak.): 0  | OOB: 0  | Timeout: 0 
+      Ort. Adım: 867  | Ort. Enerji: 18090 vs 16696 | Ort. Üstünlük: 665.4 adım vs 201.4 adım
+      Ort. WEZ: 16.5 adım vs 3.2 adım | Ort. Fine(<3°): 0.8 adım vs 0.0 adım | Ort. VeryFine(<1°): 0.0 adım vs 0.0 adım
+  Başlangıç: NEUTRAL    | Win: 7  | Defeat: 1  | Çarpışma: 2  | Çakılma: 0  | Karşılıklı Çak.: 0  | M.Kill (Rakip Çak.): 0  | OOB: 0  | Timeout: 0 
+      Ort. Adım: 930  | Ort. Enerji: 15531 vs 14937 | Ort. Üstünlük: 611.8 adım vs 317.7 adım
+      Ort. WEZ: 17.7 adım vs 8.1 adım | Ort. Fine(<3°): 0.5 adım vs 0.0 adım | Ort. VeryFine(<1°): 0.1 adım vs 0.0 adım
+  Başlangıç: OFFENSIVE  | Win: 7  | Defeat: 2  | Çarpışma: 0  | Çakılma: 0  | Karşılıklı Çak.: 0  | M.Kill (Rakip Çak.): 0  | OOB: 0  | Timeout: 1 
+      Ort. Adım: 1011 | Ort. Enerji: 12894 vs 11057 | Ort. Üstünlük: 834.5 adım vs 176.5 adım
+      Ort. WEZ: 16.7 adım vs 6.7 adım | Ort. Fine(<3°): 0.9 adım vs 0.5 adım | Ort. VeryFine(<1°): 0.0 adım vs 0.2 adım
+  Başlangıç: DEFENSIVE  | Win: 4  | Defeat: 3  | Çarpışma: 0  | Çakılma: 3  | Karşılıklı Çak.: 0  | M.Kill (Rakip Çak.): 0  | OOB: 0  | Timeout: 0 
+      Ort. Adım: 784  | Ort. Enerji: 11205 vs 13297 | Ort. Üstünlük: 353.1 adım vs 430.5 adım
+      Ort. WEZ: 6.4 adım vs 7.9 adım | Ort. Fine(<3°): 1.2 adım vs 0.4 adım | Ort. VeryFine(<1°): 0.0 adım vs 0.0 adım
+
+  Rakip Checkpoint: ppo_dogfight_69999104_steps.zip
+  Başlangıç: RANDOM     | Win: 5  | Defeat: 2  | Çarpışma: 0  | Çakılma: 3  | Karşılıklı Çak.: 0  | M.Kill (Rakip Çak.): 0  | OOB: 0  | Timeout: 0 
+      Ort. Adım: 1443 | Ort. Enerji: 11714 vs 11236 | Ort. Üstünlük: 979.9 adım vs 462.7 adım
+      Ort. WEZ: 15.8 adım vs 7.1 adım | Ort. Fine(<3°): 0.0 adım vs 0.0 adım | Ort. VeryFine(<1°): 0.0 adım vs 0.0 adım
+  Başlangıç: NEUTRAL    | Win: 5  | Defeat: 3  | Çarpışma: 0  | Çakılma: 2  | Karşılıklı Çak.: 0  | M.Kill (Rakip Çak.): 0  | OOB: 0  | Timeout: 0 
+      Ort. Adım: 1177 | Ort. Enerji: 12798 vs 13435 | Ort. Üstünlük: 837.8 adım vs 338.8 adım
+      Ort. WEZ: 14.0 adım vs 6.1 adım | Ort. Fine(<3°): 0.2 adım vs 0.0 adım | Ort. VeryFine(<1°): 0.0 adım vs 0.0 adım
+  Başlangıç: OFFENSIVE  | Win: 10 | Defeat: 0  | Çarpışma: 0  | Çakılma: 0  | Karşılıklı Çak.: 0  | M.Kill (Rakip Çak.): 0  | OOB: 0  | Timeout: 0 
+      Ort. Adım: 407  | Ort. Enerji: 20990 vs 15142 | Ort. Üstünlük: 393.4 adım vs 13.5 adım
+      Ort. WEZ: 16.0 adım vs 0.0 adım | Ort. Fine(<3°): 0.4 adım vs 0.0 adım | Ort. VeryFine(<1°): 0.0 adım vs 0.0 adım
+  Başlangıç: DEFENSIVE  | Win: 0  | Defeat: 4  | Çarpışma: 0  | Çakılma: 4  | Karşılıklı Çak.: 0  | M.Kill (Rakip Çak.): 1  | OOB: 0  | Timeout: 1 
+      Ort. Adım: 1044 | Ort. Enerji: 10715 vs 14503 | Ort. Üstünlük: 444.4 adım vs 599.7 adım
+      Ort. WEZ: 1.5 adım vs 8.8 adım | Ort. Fine(<3°): 0.0 adım vs 0.0 adım | Ort. VeryFine(<1°): 0.0 adım vs 0.0 adım
+
+  Rakip Checkpoint: ppo_dogfight_74999040_steps.zip
+  Başlangıç: RANDOM     | Win: 3  | Defeat: 4  | Çarpışma: 1  | Çakılma: 2  | Karşılıklı Çak.: 0  | M.Kill (Rakip Çak.): 0  | OOB: 0  | Timeout: 0 
+      Ort. Adım: 1522 | Ort. Enerji: 12107 vs 12069 | Ort. Üstünlük: 1048.2 adım vs 474.0 adım
+      Ort. WEZ: 11.7 adım vs 8.2 adım | Ort. Fine(<3°): 0.6 adım vs 0.0 adım | Ort. VeryFine(<1°): 0.0 adım vs 0.0 adım
+  Başlangıç: NEUTRAL    | Win: 2  | Defeat: 4  | Çarpışma: 1  | Çakılma: 0  | Karşılıklı Çak.: 0  | M.Kill (Rakip Çak.): 0  | OOB: 0  | Timeout: 3 
+      Ort. Adım: 1685 | Ort. Enerji: 11527 vs 11729 | Ort. Üstünlük: 1013.3 adım vs 671.5 adım
+      Ort. WEZ: 9.8 adım vs 9.9 adım | Ort. Fine(<3°): 1.3 adım vs 0.0 adım | Ort. VeryFine(<1°): 0.0 adım vs 0.0 adım
+  Başlangıç: OFFENSIVE  | Win: 5  | Defeat: 4  | Çarpışma: 0  | Çakılma: 0  | Karşılıklı Çak.: 0  | M.Kill (Rakip Çak.): 0  | OOB: 0  | Timeout: 1 
+      Ort. Adım: 1063 | Ort. Enerji: 14134 vs 12799 | Ort. Üstünlük: 932.4 adım vs 130.7 adım
+      Ort. WEZ: 14.6 adım vs 7.3 adım | Ort. Fine(<3°): 0.4 adım vs 0.7 adım | Ort. VeryFine(<1°): 0.2 adım vs 0.0 adım
+  Başlangıç: DEFENSIVE  | Win: 4  | Defeat: 5  | Çarpışma: 0  | Çakılma: 0  | Karşılıklı Çak.: 0  | M.Kill (Rakip Çak.): 1  | OOB: 0  | Timeout: 0 
+      Ort. Adım: 781  | Ort. Enerji: 11332 vs 13699 | Ort. Üstünlük: 338.0 adım vs 443.1 adım
+      Ort. WEZ: 6.9 adım vs 12.5 adım | Ort. Fine(<3°): 0.0 adım vs 2.5 adım | Ort. VeryFine(<1°): 0.0 adım vs 1.1 adım
+
+--- Rakip Havuzu: 20260916_204943 ---
+
+  Rakip Checkpoint: ppo_dogfight_4999936_steps.zip
+  Başlangıç: RANDOM     | Win: 3  | Defeat: 3  | Çarpışma: 2  | Çakılma: 1  | Karşılıklı Çak.: 0  | M.Kill (Rakip Çak.): 1  | OOB: 0  | Timeout: 0 
+      Ort. Adım: 1260 | Ort. Enerji: 13221 vs 10925 | Ort. Üstünlük: 645.5 adım vs 614.8 adım
+      Ort. WEZ: 7.9 adım vs 9.5 adım | Ort. Fine(<3°): 0.0 adım vs 0.0 adım | Ort. VeryFine(<1°): 0.0 adım vs 0.0 adım
+  Başlangıç: NEUTRAL    | Win: 4  | Defeat: 5  | Çarpışma: 0  | Çakılma: 1  | Karşılıklı Çak.: 0  | M.Kill (Rakip Çak.): 0  | OOB: 0  | Timeout: 0 
+      Ort. Adım: 795  | Ort. Enerji: 15408 vs 13754 | Ort. Üstünlük: 486.4 adım vs 308.9 adım
+      Ort. WEZ: 9.4 adım vs 8.0 adım | Ort. Fine(<3°): 1.6 adım vs 0.0 adım | Ort. VeryFine(<1°): 0.4 adım vs 0.0 adım
+  Başlangıç: OFFENSIVE  | Win: 8  | Defeat: 0  | Çarpışma: 0  | Çakılma: 1  | Karşılıklı Çak.: 0  | M.Kill (Rakip Çak.): 0  | OOB: 0  | Timeout: 1 
+      Ort. Adım: 1067 | Ort. Enerji: 15017 vs 10098 | Ort. Üstünlük: 896.5 adım vs 170.2 adım
+      Ort. WEZ: 13.6 adım vs 0.6 adım | Ort. Fine(<3°): 0.6 adım vs 0.0 adım | Ort. VeryFine(<1°): 0.1 adım vs 0.0 adım
+  Başlangıç: DEFENSIVE  | Win: 1  | Defeat: 6  | Çarpışma: 0  | Çakılma: 3  | Karşılıklı Çak.: 0  | M.Kill (Rakip Çak.): 0  | OOB: 0  | Timeout: 0 
+      Ort. Adım: 518  | Ort. Enerji: 14395 vs 18003 | Ort. Üstünlük: 58.7 adım vs 458.9 adım
+      Ort. WEZ: 1.6 adım vs 9.7 adım | Ort. Fine(<3°): 1.6 adım vs 0.5 adım | Ort. VeryFine(<1°): 0.0 adım vs 0.0 adım
+
+  Rakip Checkpoint: ppo_dogfight_9999872_steps.zip
+  Başlangıç: RANDOM     | Win: 2  | Defeat: 0  | Çarpışma: 1  | Çakılma: 4  | Karşılıklı Çak.: 0  | M.Kill (Rakip Çak.): 2  | OOB: 0  | Timeout: 1 
+      Ort. Adım: 1820 | Ort. Enerji: 9382 vs 7587 | Ort. Üstünlük: 1236.2 adım vs 583.3 adım
+      Ort. WEZ: 10.7 adım vs 4.1 adım | Ort. Fine(<3°): 0.5 adım vs 0.9 adım | Ort. VeryFine(<1°): 0.0 adım vs 0.0 adım
+  Başlangıç: NEUTRAL    | Win: 5  | Defeat: 1  | Çarpışma: 0  | Çakılma: 3  | Karşılıklı Çak.: 0  | M.Kill (Rakip Çak.): 1  | OOB: 0  | Timeout: 0 
+      Ort. Adım: 1058 | Ort. Enerji: 13732 vs 10555 | Ort. Üstünlük: 705.5 adım vs 352.9 adım
+      Ort. WEZ: 15.2 adım vs 3.7 adım | Ort. Fine(<3°): 2.0 adım vs 0.0 adım | Ort. VeryFine(<1°): 0.0 adım vs 0.0 adım
+  Başlangıç: OFFENSIVE  | Win: 5  | Defeat: 2  | Çarpışma: 0  | Çakılma: 3  | Karşılıklı Çak.: 0  | M.Kill (Rakip Çak.): 0  | OOB: 0  | Timeout: 0 
+      Ort. Adım: 1308 | Ort. Enerji: 8493 vs 7521 | Ort. Üstünlük: 910.8 adım vs 397.4 adım
+      Ort. WEZ: 10.9 adım vs 4.8 adım | Ort. Fine(<3°): 0.1 adım vs 0.0 adım | Ort. VeryFine(<1°): 0.0 adım vs 0.0 adım
+  Başlangıç: DEFENSIVE  | Win: 5  | Defeat: 2  | Çarpışma: 0  | Çakılma: 2  | Karşılıklı Çak.: 0  | M.Kill (Rakip Çak.): 1  | OOB: 0  | Timeout: 0 
+      Ort. Adım: 927  | Ort. Enerji: 9293 vs 7686 | Ort. Üstünlük: 430.9 adım vs 496.5 adım
+      Ort. WEZ: 10.4 adım vs 5.7 adım | Ort. Fine(<3°): 0.0 adım vs 0.0 adım | Ort. VeryFine(<1°): 0.0 adım vs 0.0 adım
+
+  Rakip Checkpoint: ppo_dogfight_14999808_steps.zip
+  Başlangıç: RANDOM     | Win: 5  | Defeat: 3  | Çarpışma: 0  | Çakılma: 2  | Karşılıklı Çak.: 0  | M.Kill (Rakip Çak.): 0  | OOB: 0  | Timeout: 0 
+      Ort. Adım: 1344 | Ort. Enerji: 12667 vs 12137 | Ort. Üstünlük: 854.2 adım vs 490.3 adım
+      Ort. WEZ: 14.1 adım vs 7.2 adım | Ort. Fine(<3°): 1.7 adım vs 0.3 adım | Ort. VeryFine(<1°): 0.2 adım vs 0.1 adım
+  Başlangıç: NEUTRAL    | Win: 3  | Defeat: 4  | Çarpışma: 0  | Çakılma: 2  | Karşılıklı Çak.: 0  | M.Kill (Rakip Çak.): 1  | OOB: 0  | Timeout: 0 
+      Ort. Adım: 1379 | Ort. Enerji: 10693 vs 10863 | Ort. Üstünlük: 633.5 adım vs 745.3 adım
+      Ort. WEZ: 7.2 adım vs 11.3 adım | Ort. Fine(<3°): 0.0 adım vs 0.3 adım | Ort. VeryFine(<1°): 0.0 adım vs 0.0 adım
+  Başlangıç: OFFENSIVE  | Win: 7  | Defeat: 0  | Çarpışma: 1  | Çakılma: 1  | Karşılıklı Çak.: 0  | M.Kill (Rakip Çak.): 0  | OOB: 0  | Timeout: 1 
+      Ort. Adım: 1134 | Ort. Enerji: 14434 vs 10307 | Ort. Üstünlük: 829.0 adım vs 304.6 adım
+      Ort. WEZ: 14.8 adım vs 1.3 adım | Ort. Fine(<3°): 0.0 adım vs 0.0 adım | Ort. VeryFine(<1°): 0.0 adım vs 0.0 adım
+  Başlangıç: DEFENSIVE  | Win: 2  | Defeat: 6  | Çarpışma: 1  | Çakılma: 1  | Karşılıklı Çak.: 0  | M.Kill (Rakip Çak.): 0  | OOB: 0  | Timeout: 0 
+      Ort. Adım: 705  | Ort. Enerji: 11817 vs 13720 | Ort. Üstünlük: 180.4 adım vs 525.0 adım
+      Ort. WEZ: 3.2 adım vs 13.2 adım | Ort. Fine(<3°): 0.0 adım vs 0.6 adım | Ort. VeryFine(<1°): 0.0 adım vs 0.0 adım
+
+  Rakip Checkpoint: ppo_dogfight_19999744_steps.zip
+  Başlangıç: RANDOM     | Win: 5  | Defeat: 3  | Çarpışma: 1  | Çakılma: 0  | Karşılıklı Çak.: 0  | M.Kill (Rakip Çak.): 0  | OOB: 0  | Timeout: 1 
+      Ort. Adım: 1366 | Ort. Enerji: 11882 vs 10049 | Ort. Üstünlük: 843.8 adım vs 522.4 adım
+      Ort. WEZ: 12.0 adım vs 8.8 adım | Ort. Fine(<3°): 0.2 adım vs 0.3 adım | Ort. VeryFine(<1°): 0.0 adım vs 0.0 adım
+  Başlangıç: NEUTRAL    | Win: 3  | Defeat: 2  | Çarpışma: 1  | Çakılma: 3  | Karşılıklı Çak.: 0  | M.Kill (Rakip Çak.): 1  | OOB: 0  | Timeout: 0 
+      Ort. Adım: 1074 | Ort. Enerji: 10662 vs 9470 | Ort. Üstünlük: 633.9 adım vs 440.6 adım
+      Ort. WEZ: 10.2 adım vs 8.1 adım | Ort. Fine(<3°): 0.0 adım vs 0.0 adım | Ort. VeryFine(<1°): 0.0 adım vs 0.0 adım
+  Başlangıç: OFFENSIVE  | Win: 5  | Defeat: 2  | Çarpışma: 0  | Çakılma: 1  | Karşılıklı Çak.: 0  | M.Kill (Rakip Çak.): 2  | OOB: 0  | Timeout: 0 
+      Ort. Adım: 1050 | Ort. Enerji: 13165 vs 9536 | Ort. Üstünlük: 622.8 adım vs 426.7 adım
+      Ort. WEZ: 12.1 adım vs 6.7 adım | Ort. Fine(<3°): 0.5 adım vs 1.0 adım | Ort. VeryFine(<1°): 0.0 adım vs 0.0 adım
+  Başlangıç: DEFENSIVE  | Win: 2  | Defeat: 6  | Çarpışma: 1  | Çakılma: 1  | Karşılıklı Çak.: 0  | M.Kill (Rakip Çak.): 0  | OOB: 0  | Timeout: 0 
+      Ort. Adım: 658  | Ort. Enerji: 13259 vs 15781 | Ort. Üstünlük: 117.4 adım vs 541.0 adım
+      Ort. WEZ: 4.2 adım vs 15.8 adım | Ort. Fine(<3°): 0.0 adım vs 0.7 adım | Ort. VeryFine(<1°): 0.0 adım vs 0.0 adım
+
+  Rakip Checkpoint: ppo_dogfight_24999680_steps.zip
+  Başlangıç: RANDOM     | Win: 5  | Defeat: 4  | Çarpışma: 0  | Çakılma: 1  | Karşılıklı Çak.: 0  | M.Kill (Rakip Çak.): 0  | OOB: 0  | Timeout: 0 
+      Ort. Adım: 1194 | Ort. Enerji: 12742 vs 10705 | Ort. Üstünlük: 779.1 adım vs 415.6 adım
+      Ort. WEZ: 10.9 adım vs 10.7 adım | Ort. Fine(<3°): 0.3 adım vs 0.3 adım | Ort. VeryFine(<1°): 0.0 adım vs 0.0 adım
+  Başlangıç: NEUTRAL    | Win: 3  | Defeat: 4  | Çarpışma: 0  | Çakılma: 1  | Karşılıklı Çak.: 0  | M.Kill (Rakip Çak.): 1  | OOB: 0  | Timeout: 1 
+      Ort. Adım: 1491 | Ort. Enerji: 9834 vs 8974 | Ort. Üstünlük: 717.7 adım vs 773.4 adım
+      Ort. WEZ: 10.1 adım vs 12.2 adım | Ort. Fine(<3°): 0.2 adım vs 0.0 adım | Ort. VeryFine(<1°): 0.0 adım vs 0.0 adım
+  Başlangıç: OFFENSIVE  | Win: 7  | Defeat: 1  | Çarpışma: 0  | Çakılma: 2  | Karşılıklı Çak.: 0  | M.Kill (Rakip Çak.): 0  | OOB: 0  | Timeout: 0 
+      Ort. Adım: 911  | Ort. Enerji: 12344 vs 8603 | Ort. Üstünlük: 700.6 adım vs 210.3 adım
+      Ort. WEZ: 15.3 adım vs 1.6 adım | Ort. Fine(<3°): 0.0 adım vs 0.0 adım | Ort. VeryFine(<1°): 0.0 adım vs 0.0 adım
+  Başlangıç: DEFENSIVE  | Win: 1  | Defeat: 7  | Çarpışma: 1  | Çakılma: 1  | Karşılıklı Çak.: 0  | M.Kill (Rakip Çak.): 0  | OOB: 0  | Timeout: 0 
+      Ort. Adım: 581  | Ort. Enerji: 13679 vs 18754 | Ort. Üstünlük: 131.0 adım vs 449.6 adım
+      Ort. WEZ: 3.8 adım vs 15.4 adım | Ort. Fine(<3°): 0.3 adım vs 0.0 adım | Ort. VeryFine(<1°): 0.0 adım vs 0.0 adım
+
+  Rakip Checkpoint: ppo_dogfight_29999616_steps.zip
+  Başlangıç: RANDOM     | Win: 9  | Defeat: 1  | Çarpışma: 0  | Çakılma: 0  | Karşılıklı Çak.: 0  | M.Kill (Rakip Çak.): 0  | OOB: 0  | Timeout: 0 
+      Ort. Adım: 956  | Ort. Enerji: 16493 vs 14399 | Ort. Üstünlük: 694.0 adım vs 261.9 adım
+      Ort. WEZ: 18.0 adım vs 5.1 adım | Ort. Fine(<3°): 1.4 adım vs 1.1 adım | Ort. VeryFine(<1°): 0.3 adım vs 0.0 adım
+  Başlangıç: NEUTRAL    | Win: 3  | Defeat: 3  | Çarpışma: 1  | Çakılma: 1  | Karşılıklı Çak.: 0  | M.Kill (Rakip Çak.): 1  | OOB: 0  | Timeout: 1 
+      Ort. Adım: 1379 | Ort. Enerji: 12173 vs 10656 | Ort. Üstünlük: 712.3 adım vs 667.1 adım
+      Ort. WEZ: 14.8 adım vs 10.8 adım | Ort. Fine(<3°): 1.3 adım vs 0.5 adım | Ort. VeryFine(<1°): 0.4 adım vs 0.0 adım
+  Başlangıç: OFFENSIVE  | Win: 3  | Defeat: 3  | Çarpışma: 0  | Çakılma: 4  | Karşılıklı Çak.: 0  | M.Kill (Rakip Çak.): 0  | OOB: 0  | Timeout: 0 
+      Ort. Adım: 1020 | Ort. Enerji: 10136 vs 8196 | Ort. Üstünlük: 718.4 adım vs 301.4 adım
+      Ort. WEZ: 6.6 adım vs 7.5 adım | Ort. Fine(<3°): 1.6 adım vs 0.9 adım | Ort. VeryFine(<1°): 0.0 adım vs 0.0 adım
+  Başlangıç: DEFENSIVE  | Win: 1  | Defeat: 7  | Çarpışma: 0  | Çakılma: 2  | Karşılıklı Çak.: 0  | M.Kill (Rakip Çak.): 0  | OOB: 0  | Timeout: 0 
+      Ort. Adım: 483  | Ort. Enerji: 13471 vs 18162 | Ort. Üstünlük: 93.1 adım vs 389.7 adım
+      Ort. WEZ: 1.6 adım vs 11.4 adım | Ort. Fine(<3°): 0.0 adım vs 2.6 adım | Ort. VeryFine(<1°): 0.0 adım vs 0.0 adım
+
+  Rakip Checkpoint: ppo_dogfight_34999552_steps.zip
+  Başlangıç: RANDOM     | Win: 3  | Defeat: 4  | Çarpışma: 0  | Çakılma: 0  | Karşılıklı Çak.: 0  | M.Kill (Rakip Çak.): 3  | OOB: 0  | Timeout: 0 
+      Ort. Adım: 1401 | Ort. Enerji: 10098 vs 7556 | Ort. Üstünlük: 855.9 adım vs 544.7 adım
+      Ort. WEZ: 10.2 adım vs 7.7 adım | Ort. Fine(<3°): 0.0 adım vs 0.4 adım | Ort. VeryFine(<1°): 0.0 adım vs 0.0 adım
+  Başlangıç: NEUTRAL    | Win: 4  | Defeat: 3  | Çarpışma: 1  | Çakılma: 1  | Karşılıklı Çak.: 0  | M.Kill (Rakip Çak.): 1  | OOB: 0  | Timeout: 0 
+      Ort. Adım: 1200 | Ort. Enerji: 11862 vs 10624 | Ort. Üstünlük: 701.5 adım vs 498.4 adım
+      Ort. WEZ: 14.8 adım vs 12.9 adım | Ort. Fine(<3°): 1.2 adım vs 0.5 adım | Ort. VeryFine(<1°): 0.2 adım vs 0.0 adım
+  Başlangıç: OFFENSIVE  | Win: 7  | Defeat: 2  | Çarpışma: 0  | Çakılma: 0  | Karşılıklı Çak.: 0  | M.Kill (Rakip Çak.): 1  | OOB: 0  | Timeout: 0 
+      Ort. Adım: 663  | Ort. Enerji: 16733 vs 12112 | Ort. Üstünlük: 468.5 adım vs 194.4 adım
+      Ort. WEZ: 12.4 adım vs 3.2 adım | Ort. Fine(<3°): 0.0 adım vs 0.0 adım | Ort. VeryFine(<1°): 0.0 adım vs 0.0 adım
+  Başlangıç: DEFENSIVE  | Win: 2  | Defeat: 5  | Çarpışma: 0  | Çakılma: 1  | Karşılıklı Çak.: 0  | M.Kill (Rakip Çak.): 2  | OOB: 0  | Timeout: 0 
+      Ort. Adım: 692  | Ort. Enerji: 12383 vs 14294 | Ort. Üstünlük: 222.0 adım vs 470.5 adım
+      Ort. WEZ: 3.7 adım vs 12.0 adım | Ort. Fine(<3°): 1.0 adım vs 1.0 adım | Ort. VeryFine(<1°): 0.1 adım vs 0.0 adım
+
+  Rakip Checkpoint: ppo_dogfight_39999488_steps.zip
+  Başlangıç: RANDOM     | Win: 5  | Defeat: 1  | Çarpışma: 2  | Çakılma: 1  | Karşılıklı Çak.: 0  | M.Kill (Rakip Çak.): 0  | OOB: 0  | Timeout: 1 
+      Ort. Adım: 1090 | Ort. Enerji: 19326 vs 14472 | Ort. Üstünlük: 724.0 adım vs 365.5 adım
+      Ort. WEZ: 12.5 adım vs 3.4 adım | Ort. Fine(<3°): 0.4 adım vs 0.0 adım | Ort. VeryFine(<1°): 0.1 adım vs 0.0 adım
+  Başlangıç: NEUTRAL    | Win: 4  | Defeat: 2  | Çarpışma: 0  | Çakılma: 3  | Karşılıklı Çak.: 0  | M.Kill (Rakip Çak.): 1  | OOB: 0  | Timeout: 0 
+      Ort. Adım: 1058 | Ort. Enerji: 13573 vs 12768 | Ort. Üstünlük: 644.1 adım vs 414.4 adım
+      Ort. WEZ: 7.3 adım vs 4.4 adım | Ort. Fine(<3°): 0.0 adım vs 1.4 adım | Ort. VeryFine(<1°): 0.0 adım vs 0.4 adım
+  Başlangıç: OFFENSIVE  | Win: 3  | Defeat: 0  | Çarpışma: 2  | Çakılma: 3  | Karşılıklı Çak.: 0  | M.Kill (Rakip Çak.): 2  | OOB: 0  | Timeout: 0 
+      Ort. Adım: 696  | Ort. Enerji: 11324 vs 9049 | Ort. Üstünlük: 540.0 adım vs 156.2 adım
+      Ort. WEZ: 10.7 adım vs 4.9 adım | Ort. Fine(<3°): 0.6 adım vs 0.9 adım | Ort. VeryFine(<1°): 0.0 adım vs 0.0 adım
+  Başlangıç: DEFENSIVE  | Win: 3  | Defeat: 7  | Çarpışma: 0  | Çakılma: 0  | Karşılıklı Çak.: 0  | M.Kill (Rakip Çak.): 0  | OOB: 0  | Timeout: 0 
+      Ort. Adım: 611  | Ort. Enerji: 14043 vs 19110 | Ort. Üstünlük: 185.3 adım vs 425.3 adım
+      Ort. WEZ: 6.4 adım vs 11.2 adım | Ort. Fine(<3°): 0.3 adım vs 0.0 adım | Ort. VeryFine(<1°): 0.0 adım vs 0.0 adım
+
+  Rakip Checkpoint: ppo_dogfight_44999424_steps.zip
+  Başlangıç: RANDOM     | Win: 8  | Defeat: 2  | Çarpışma: 0  | Çakılma: 0  | Karşılıklı Çak.: 0  | M.Kill (Rakip Çak.): 0  | OOB: 0  | Timeout: 0 
+      Ort. Adım: 1046 | Ort. Enerji: 15302 vs 13081 | Ort. Üstünlük: 583.7 adım vs 462.1 adım
+      Ort. WEZ: 15.9 adım vs 6.0 adım | Ort. Fine(<3°): 0.9 adım vs 0.1 adım | Ort. VeryFine(<1°): 0.0 adım vs 0.0 adım
+  Başlangıç: NEUTRAL    | Win: 3  | Defeat: 6  | Çarpışma: 0  | Çakılma: 1  | Karşılıklı Çak.: 0  | M.Kill (Rakip Çak.): 0  | OOB: 0  | Timeout: 0 
+      Ort. Adım: 539  | Ort. Enerji: 17260 vs 17272 | Ort. Üstünlük: 309.5 adım vs 229.3 adım
+      Ort. WEZ: 6.8 adım vs 9.6 adım | Ort. Fine(<3°): 0.3 adım vs 2.5 adım | Ort. VeryFine(<1°): 0.0 adım vs 0.0 adım
+  Başlangıç: OFFENSIVE  | Win: 5  | Defeat: 4  | Çarpışma: 0  | Çakılma: 0  | Karşılıklı Çak.: 0  | M.Kill (Rakip Çak.): 1  | OOB: 0  | Timeout: 0 
+      Ort. Adım: 850  | Ort. Enerji: 14653 vs 11274 | Ort. Üstünlük: 611.3 adım vs 238.2 adım
+      Ort. WEZ: 9.4 adım vs 6.4 adım | Ort. Fine(<3°): 1.7 adım vs 0.4 adım | Ort. VeryFine(<1°): 0.0 adım vs 0.0 adım
+  Başlangıç: DEFENSIVE  | Win: 1  | Defeat: 4  | Çarpışma: 1  | Çakılma: 2  | Karşılıklı Çak.: 0  | M.Kill (Rakip Çak.): 2  | OOB: 0  | Timeout: 0 
+      Ort. Adım: 640  | Ort. Enerji: 9559 vs 12047 | Ort. Üstünlük: 201.5 adım vs 438.9 adım
+      Ort. WEZ: 2.4 adım vs 10.3 adım | Ort. Fine(<3°): 0.5 adım vs 1.1 adım | Ort. VeryFine(<1°): 0.0 adım vs 0.0 adım
+
+  Rakip Checkpoint: ppo_dogfight_49999360_steps.zip
+  Başlangıç: RANDOM     | Win: 4  | Defeat: 4  | Çarpışma: 1  | Çakılma: 0  | Karşılıklı Çak.: 0  | M.Kill (Rakip Çak.): 1  | OOB: 0  | Timeout: 0 
+      Ort. Adım: 1159 | Ort. Enerji: 15390 vs 12260 | Ort. Üstünlük: 892.0 adım vs 266.9 adım
+      Ort. WEZ: 12.4 adım vs 7.6 adım | Ort. Fine(<3°): 0.4 adım vs 0.0 adım | Ort. VeryFine(<1°): 0.0 adım vs 0.0 adım
+  Başlangıç: NEUTRAL    | Win: 2  | Defeat: 6  | Çarpışma: 1  | Çakılma: 1  | Karşılıklı Çak.: 0  | M.Kill (Rakip Çak.): 0  | OOB: 0  | Timeout: 0 
+      Ort. Adım: 765  | Ort. Enerji: 16568 vs 15705 | Ort. Üstünlük: 403.0 adım vs 361.6 adım
+      Ort. WEZ: 4.6 adım vs 13.2 adım | Ort. Fine(<3°): 0.0 adım vs 0.6 adım | Ort. VeryFine(<1°): 0.0 adım vs 0.1 adım
+  Başlangıç: OFFENSIVE  | Win: 5  | Defeat: 2  | Çarpışma: 0  | Çakılma: 2  | Karşılıklı Çak.: 0  | M.Kill (Rakip Çak.): 0  | OOB: 0  | Timeout: 1 
+      Ort. Adım: 919  | Ort. Enerji: 15341 vs 12485 | Ort. Üstünlük: 621.9 adım vs 296.9 adım
+      Ort. WEZ: 12.3 adım vs 6.0 adım | Ort. Fine(<3°): 0.0 adım vs 0.0 adım | Ort. VeryFine(<1°): 0.0 adım vs 0.0 adım
+  Başlangıç: DEFENSIVE  | Win: 3  | Defeat: 5  | Çarpışma: 0  | Çakılma: 2  | Karşılıklı Çak.: 0  | M.Kill (Rakip Çak.): 0  | OOB: 0  | Timeout: 0 
+      Ort. Adım: 606  | Ort. Enerji: 14247 vs 18089 | Ort. Üstünlük: 161.4 adım vs 444.8 adım
+      Ort. WEZ: 4.8 adım vs 8.8 adım | Ort. Fine(<3°): 0.2 adım vs 0.0 adım | Ort. VeryFine(<1°): 0.0 adım vs 0.0 adım
+
+  Rakip Checkpoint: ppo_dogfight_54999296_steps.zip
+  Başlangıç: RANDOM     | Win: 5  | Defeat: 2  | Çarpışma: 1  | Çakılma: 2  | Karşılıklı Çak.: 0  | M.Kill (Rakip Çak.): 0  | OOB: 0  | Timeout: 0 
+      Ort. Adım: 888  | Ort. Enerji: 14409 vs 12711 | Ort. Üstünlük: 621.1 adım vs 267.0 adım
+      Ort. WEZ: 13.3 adım vs 5.1 adım | Ort. Fine(<3°): 0.2 adım vs 0.7 adım | Ort. VeryFine(<1°): 0.0 adım vs 0.0 adım
+  Başlangıç: NEUTRAL    | Win: 2  | Defeat: 4  | Çarpışma: 1  | Çakılma: 3  | Karşılıklı Çak.: 0  | M.Kill (Rakip Çak.): 0  | OOB: 0  | Timeout: 0 
+      Ort. Adım: 977  | Ort. Enerji: 10864 vs 11057 | Ort. Üstünlük: 470.5 adım vs 506.6 adım
+      Ort. WEZ: 9.6 adım vs 8.7 adım | Ort. Fine(<3°): 0.0 adım vs 0.2 adım | Ort. VeryFine(<1°): 0.0 adım vs 0.0 adım
+  Başlangıç: OFFENSIVE  | Win: 6  | Defeat: 0  | Çarpışma: 2  | Çakılma: 1  | Karşılıklı Çak.: 0  | M.Kill (Rakip Çak.): 1  | OOB: 0  | Timeout: 0 
+      Ort. Adım: 672  | Ort. Enerji: 15446 vs 11707 | Ort. Üstünlük: 573.6 adım vs 98.1 adım
+      Ort. WEZ: 15.4 adım vs 0.5 adım | Ort. Fine(<3°): 0.5 adım vs 0.0 adım | Ort. VeryFine(<1°): 0.0 adım vs 0.0 adım
+  Başlangıç: DEFENSIVE  | Win: 1  | Defeat: 8  | Çarpışma: 0  | Çakılma: 0  | Karşılıklı Çak.: 0  | M.Kill (Rakip Çak.): 1  | OOB: 0  | Timeout: 0 
+      Ort. Adım: 463  | Ort. Enerji: 13437 vs 18556 | Ort. Üstünlük: 103.1 adım vs 359.8 adım
+      Ort. WEZ: 1.6 adım vs 15.0 adım | Ort. Fine(<3°): 0.9 adım vs 0.2 adım | Ort. VeryFine(<1°): 0.3 adım vs 0.0 adım
+
+  Rakip Checkpoint: ppo_dogfight_59999232_steps.zip
+  Başlangıç: RANDOM     | Win: 4  | Defeat: 3  | Çarpışma: 1  | Çakılma: 2  | Karşılıklı Çak.: 0  | M.Kill (Rakip Çak.): 0  | OOB: 0  | Timeout: 0 
+      Ort. Adım: 1035 | Ort. Enerji: 11729 vs 10467 | Ort. Üstünlük: 658.1 adım vs 376.9 adım
+      Ort. WEZ: 16.9 adım vs 12.4 adım | Ort. Fine(<3°): 0.5 adım vs 1.1 adım | Ort. VeryFine(<1°): 0.0 adım vs 0.3 adım
+  Başlangıç: NEUTRAL    | Win: 2  | Defeat: 5  | Çarpışma: 0  | Çakılma: 3  | Karşılıklı Çak.: 0  | M.Kill (Rakip Çak.): 0  | OOB: 0  | Timeout: 0 
+      Ort. Adım: 904  | Ort. Enerji: 14671 vs 14978 | Ort. Üstünlük: 571.1 adım vs 332.5 adım
+      Ort. WEZ: 6.7 adım vs 12.8 adım | Ort. Fine(<3°): 0.0 adım vs 2.6 adım | Ort. VeryFine(<1°): 0.0 adım vs 0.4 adım
+  Başlangıç: OFFENSIVE  | Win: 4  | Defeat: 1  | Çarpışma: 1  | Çakılma: 2  | Karşılıklı Çak.: 0  | M.Kill (Rakip Çak.): 2  | OOB: 0  | Timeout: 0 
+      Ort. Adım: 589  | Ort. Enerji: 13479 vs 10152 | Ort. Üstünlük: 435.9 adım vs 152.9 adım
+      Ort. WEZ: 13.9 adım vs 3.6 adım | Ort. Fine(<3°): 0.8 adım vs 0.0 adım | Ort. VeryFine(<1°): 0.0 adım vs 0.0 adım
+  Başlangıç: DEFENSIVE  | Win: 2  | Defeat: 3  | Çarpışma: 0  | Çakılma: 5  | Karşılıklı Çak.: 0  | M.Kill (Rakip Çak.): 0  | OOB: 0  | Timeout: 0 
+      Ort. Adım: 779  | Ort. Enerji: 10232 vs 11350 | Ort. Üstünlük: 268.1 adım vs 511.0 adım
+      Ort. WEZ: 5.2 adım vs 10.5 adım | Ort. Fine(<3°): 0.1 adım vs 0.0 adım | Ort. VeryFine(<1°): 0.0 adım vs 0.0 adım
+
+  Rakip Checkpoint: ppo_dogfight_64999168_steps.zip
+  Başlangıç: RANDOM     | Win: 6  | Defeat: 1  | Çarpışma: 1  | Çakılma: 0  | Karşılıklı Çak.: 0  | M.Kill (Rakip Çak.): 2  | OOB: 0  | Timeout: 0 
+      Ort. Adım: 870  | Ort. Enerji: 15549 vs 12343 | Ort. Üstünlük: 586.0 adım vs 283.5 adım
+      Ort. WEZ: 16.5 adım vs 6.7 adım | Ort. Fine(<3°): 0.7 adım vs 0.9 adım | Ort. VeryFine(<1°): 0.2 adım vs 0.0 adım
+  Başlangıç: NEUTRAL    | Win: 4  | Defeat: 1  | Çarpışma: 1  | Çakılma: 2  | Karşılıklı Çak.: 0  | M.Kill (Rakip Çak.): 2  | OOB: 0  | Timeout: 0 
+      Ort. Adım: 910  | Ort. Enerji: 11954 vs 10676 | Ort. Üstünlük: 518.9 adım vs 390.9 adım
+      Ort. WEZ: 11.7 adım vs 4.2 adım | Ort. Fine(<3°): 1.8 adım vs 1.2 adım | Ort. VeryFine(<1°): 0.2 adım vs 0.0 adım
+  Başlangıç: OFFENSIVE  | Win: 6  | Defeat: 0  | Çarpışma: 0  | Çakılma: 2  | Karşılıklı Çak.: 0  | M.Kill (Rakip Çak.): 2  | OOB: 0  | Timeout: 0 
+      Ort. Adım: 538  | Ort. Enerji: 16545 vs 12160 | Ort. Üstünlük: 372.9 adım vs 165.6 adım
+      Ort. WEZ: 12.0 adım vs 1.5 adım | Ort. Fine(<3°): 1.6 adım vs 0.0 adım | Ort. VeryFine(<1°): 0.0 adım vs 0.0 adım
+  Başlangıç: DEFENSIVE  | Win: 1  | Defeat: 5  | Çarpışma: 1  | Çakılma: 3  | Karşılıklı Çak.: 0  | M.Kill (Rakip Çak.): 0  | OOB: 0  | Timeout: 0 
+      Ort. Adım: 537  | Ort. Enerji: 16772 vs 20133 | Ort. Üstünlük: 174.9 adım vs 362.5 adım
+      Ort. WEZ: 3.8 adım vs 9.9 adım | Ort. Fine(<3°): 0.0 adım vs 2.0 adım | Ort. VeryFine(<1°): 0.0 adım vs 0.5 adım
+
+  Rakip Checkpoint: ppo_dogfight_69999104_steps.zip
+  Başlangıç: RANDOM     | Win: 5  | Defeat: 0  | Çarpışma: 0  | Çakılma: 3  | Karşılıklı Çak.: 0  | M.Kill (Rakip Çak.): 2  | OOB: 0  | Timeout: 0 
+      Ort. Adım: 1233 | Ort. Enerji: 11096 vs 9571 | Ort. Üstünlük: 764.7 adım vs 468.0 adım
+      Ort. WEZ: 16.0 adım vs 1.6 adım | Ort. Fine(<3°): 0.5 adım vs 0.0 adım | Ort. VeryFine(<1°): 0.0 adım vs 0.0 adım
+  Başlangıç: NEUTRAL    | Win: 3  | Defeat: 5  | Çarpışma: 1  | Çakılma: 0  | Karşılıklı Çak.: 0  | M.Kill (Rakip Çak.): 1  | OOB: 0  | Timeout: 0 
+      Ort. Adım: 935  | Ort. Enerji: 12241 vs 13041 | Ort. Üstünlük: 477.5 adım vs 457.4 adım
+      Ort. WEZ: 7.1 adım vs 10.0 adım | Ort. Fine(<3°): 0.0 adım vs 0.5 adım | Ort. VeryFine(<1°): 0.0 adım vs 0.0 adım
+  Başlangıç: OFFENSIVE  | Win: 1  | Defeat: 2  | Çarpışma: 1  | Çakılma: 4  | Karşılıklı Çak.: 0  | M.Kill (Rakip Çak.): 2  | OOB: 0  | Timeout: 0 
+      Ort. Adım: 802  | Ort. Enerji: 8719 vs 7489 | Ort. Üstünlük: 575.2 adım vs 227.2 adım
+      Ort. WEZ: 7.9 adım vs 3.6 adım | Ort. Fine(<3°): 0.2 adım vs 0.0 adım | Ort. VeryFine(<1°): 0.0 adım vs 0.0 adım
+  Başlangıç: DEFENSIVE  | Win: 3  | Defeat: 3  | Çarpışma: 0  | Çakılma: 1  | Karşılıklı Çak.: 0  | M.Kill (Rakip Çak.): 3  | OOB: 0  | Timeout: 0 
+      Ort. Adım: 562  | Ort. Enerji: 11385 vs 12743 | Ort. Üstünlük: 140.7 adım vs 421.5 adım
+      Ort. WEZ: 4.8 adım vs 7.6 adım | Ort. Fine(<3°): 1.9 adım vs 0.3 adım | Ort. VeryFine(<1°): 0.2 adım vs 0.1 adım
+
+  Rakip Checkpoint: ppo_dogfight_74999040_steps.zip
+  Başlangıç: RANDOM     | Win: 2  | Defeat: 4  | Çarpışma: 1  | Çakılma: 1  | Karşılıklı Çak.: 0  | M.Kill (Rakip Çak.): 2  | OOB: 0  | Timeout: 0 
+      Ort. Adım: 857  | Ort. Enerji: 17132 vs 13899 | Ort. Üstünlük: 558.7 adım vs 298.2 adım
+      Ort. WEZ: 7.7 adım vs 9.3 adım | Ort. Fine(<3°): 0.2 adım vs 1.0 adım | Ort. VeryFine(<1°): 0.0 adım vs 0.3 adım
+  Başlangıç: NEUTRAL    | Win: 3  | Defeat: 2  | Çarpışma: 2  | Çakılma: 3  | Karşılıklı Çak.: 0  | M.Kill (Rakip Çak.): 0  | OOB: 0  | Timeout: 0 
+      Ort. Adım: 828  | Ort. Enerji: 13143 vs 13285 | Ort. Üstünlük: 352.2 adım vs 476.1 adım
+      Ort. WEZ: 15.4 adım vs 16.4 adım | Ort. Fine(<3°): 1.2 adım vs 0.0 adım | Ort. VeryFine(<1°): 0.0 adım vs 0.0 adım
+  Başlangıç: OFFENSIVE  | Win: 5  | Defeat: 1  | Çarpışma: 0  | Çakılma: 2  | Karşılıklı Çak.: 0  | M.Kill (Rakip Çak.): 2  | OOB: 0  | Timeout: 0 
+      Ort. Adım: 646  | Ort. Enerji: 14870 vs 11931 | Ort. Üstünlük: 495.9 adım vs 150.6 adım
+      Ort. WEZ: 12.3 adım vs 1.6 adım | Ort. Fine(<3°): 1.3 adım vs 0.0 adım | Ort. VeryFine(<1°): 0.2 adım vs 0.0 adım
+  Başlangıç: DEFENSIVE  | Win: 1  | Defeat: 6  | Çarpışma: 0  | Çakılma: 0  | Karşılıklı Çak.: 0  | M.Kill (Rakip Çak.): 3  | OOB: 0  | Timeout: 0 
+      Ort. Adım: 445  | Ort. Enerji: 14720 vs 19667 | Ort. Üstünlük: 65.7 adım vs 379.7 adım
+      Ort. WEZ: 1.6 adım vs 12.9 adım | Ort. Fine(<3°): 0.0 adım vs 2.2 adım | Ort. VeryFine(<1°): 0.0 adım vs 0.0 adım
+
+--- Rakip Havuzu: 20260918_040439 ---
+
+  Rakip Checkpoint: ppo_dogfight_4999936_steps.zip
+  Başlangıç: RANDOM     | Win: 4  | Defeat: 1  | Çarpışma: 0  | Çakılma: 4  | Karşılıklı Çak.: 0  | M.Kill (Rakip Çak.): 0  | OOB: 0  | Timeout: 1 
+      Ort. Adım: 1696 | Ort. Enerji: 10734 vs 8255 | Ort. Üstünlük: 959.0 adım vs 736.5 adım
+      Ort. WEZ: 9.2 adım vs 4.4 adım | Ort. Fine(<3°): 0.0 adım vs 0.4 adım | Ort. VeryFine(<1°): 0.0 adım vs 0.0 adım
+  Başlangıç: NEUTRAL    | Win: 6  | Defeat: 2  | Çarpışma: 1  | Çakılma: 0  | Karşılıklı Çak.: 0  | M.Kill (Rakip Çak.): 1  | OOB: 0  | Timeout: 0 
+      Ort. Adım: 796  | Ort. Enerji: 15390 vs 14462 | Ort. Üstünlük: 483.0 adım vs 312.6 adım
+      Ort. WEZ: 15.2 adım vs 7.2 adım | Ort. Fine(<3°): 0.0 adım vs 0.0 adım | Ort. VeryFine(<1°): 0.0 adım vs 0.0 adım
+  Başlangıç: OFFENSIVE  | Win: 7  | Defeat: 0  | Çarpışma: 1  | Çakılma: 1  | Karşılıklı Çak.: 0  | M.Kill (Rakip Çak.): 1  | OOB: 0  | Timeout: 0 
+      Ort. Adım: 1017 | Ort. Enerji: 10752 vs 6743 | Ort. Üstünlük: 728.0 adım vs 289.1 adım
+      Ort. WEZ: 13.4 adım vs 0.8 adım | Ort. Fine(<3°): 0.3 adım vs 0.0 adım | Ort. VeryFine(<1°): 0.0 adım vs 0.0 adım
+  Başlangıç: DEFENSIVE  | Win: 3  | Defeat: 4  | Çarpışma: 0  | Çakılma: 3  | Karşılıklı Çak.: 0  | M.Kill (Rakip Çak.): 0  | OOB: 0  | Timeout: 0 
+      Ort. Adım: 666  | Ort. Enerji: 10259 vs 10720 | Ort. Üstünlük: 229.9 adım vs 436.3 adım
+      Ort. WEZ: 5.8 adım vs 9.1 adım | Ort. Fine(<3°): 0.1 adım vs 0.7 adım | Ort. VeryFine(<1°): 0.0 adım vs 0.2 adım
+
+  Rakip Checkpoint: ppo_dogfight_9999872_steps.zip
+  Başlangıç: RANDOM     | Win: 3  | Defeat: 2  | Çarpışma: 1  | Çakılma: 2  | Karşılıklı Çak.: 0  | M.Kill (Rakip Çak.): 1  | OOB: 0  | Timeout: 1 
+      Ort. Adım: 1490 | Ort. Enerji: 11867 vs 11390 | Ort. Üstünlük: 666.1 adım vs 824.3 adım
+      Ort. WEZ: 8.1 adım vs 6.1 adım | Ort. Fine(<3°): 0.0 adım vs 0.0 adım | Ort. VeryFine(<1°): 0.0 adım vs 0.0 adım
+  Başlangıç: NEUTRAL    | Win: 7  | Defeat: 0  | Çarpışma: 0  | Çakılma: 2  | Karşılıklı Çak.: 0  | M.Kill (Rakip Çak.): 0  | OOB: 0  | Timeout: 1 
+      Ort. Adım: 1073 | Ort. Enerji: 13374 vs 10487 | Ort. Üstünlük: 702.7 adım vs 370.5 adım
+      Ort. WEZ: 16.7 adım vs 3.2 adım | Ort. Fine(<3°): 0.2 adım vs 0.0 adım | Ort. VeryFine(<1°): 0.0 adım vs 0.0 adım
+  Başlangıç: OFFENSIVE  | Win: 5  | Defeat: 1  | Çarpışma: 2  | Çakılma: 1  | Karşılıklı Çak.: 0  | M.Kill (Rakip Çak.): 0  | OOB: 0  | Timeout: 1 
+      Ort. Adım: 975  | Ort. Enerji: 13342 vs 10743 | Ort. Üstünlük: 711.3 adım vs 263.6 adım
+      Ort. WEZ: 9.4 adım vs 2.5 adım | Ort. Fine(<3°): 0.2 adım vs 0.0 adım | Ort. VeryFine(<1°): 0.0 adım vs 0.0 adım
+  Başlangıç: DEFENSIVE  | Win: 2  | Defeat: 4  | Çarpışma: 1  | Çakılma: 2  | Karşılıklı Çak.: 0  | M.Kill (Rakip Çak.): 1  | OOB: 0  | Timeout: 0 
+      Ort. Adım: 825  | Ort. Enerji: 10582 vs 12722 | Ort. Üstünlük: 344.6 adım vs 480.6 adım
+      Ort. WEZ: 4.5 adım vs 7.0 adım | Ort. Fine(<3°): 0.0 adım vs 0.0 adım | Ort. VeryFine(<1°): 0.0 adım vs 0.0 adım
+
+  Rakip Checkpoint: ppo_dogfight_14999808_steps.zip
+  Başlangıç: RANDOM     | Win: 4  | Defeat: 4  | Çarpışma: 1  | Çakılma: 1  | Karşılıklı Çak.: 0  | M.Kill (Rakip Çak.): 0  | OOB: 0  | Timeout: 0 
+      Ort. Adım: 1453 | Ort. Enerji: 11750 vs 10111 | Ort. Üstünlük: 792.6 adım vs 660.5 adım
+      Ort. WEZ: 14.7 adım vs 11.6 adım | Ort. Fine(<3°): 0.5 adım vs 0.2 adım | Ort. VeryFine(<1°): 0.0 adım vs 0.0 adım
+  Başlangıç: NEUTRAL    | Win: 8  | Defeat: 2  | Çarpışma: 0  | Çakılma: 0  | Karşılıklı Çak.: 0  | M.Kill (Rakip Çak.): 0  | OOB: 0  | Timeout: 0 
+      Ort. Adım: 1056 | Ort. Enerji: 15394 vs 12820 | Ort. Üstünlük: 641.4 adım vs 414.8 adım
+      Ort. WEZ: 18.2 adım vs 4.1 adım | Ort. Fine(<3°): 0.4 adım vs 0.0 adım | Ort. VeryFine(<1°): 0.0 adım vs 0.0 adım
+  Başlangıç: OFFENSIVE  | Win: 4  | Defeat: 4  | Çarpışma: 1  | Çakılma: 1  | Karşılıklı Çak.: 0  | M.Kill (Rakip Çak.): 0  | OOB: 0  | Timeout: 0 
+      Ort. Adım: 949  | Ort. Enerji: 11413 vs 9986 | Ort. Üstünlük: 659.2 adım vs 289.9 adım
+      Ort. WEZ: 9.4 adım vs 7.9 adım | Ort. Fine(<3°): 0.0 adım vs 0.4 adım | Ort. VeryFine(<1°): 0.0 adım vs 0.0 adım
+  Başlangıç: DEFENSIVE  | Win: 5  | Defeat: 2  | Çarpışma: 1  | Çakılma: 1  | Karşılıklı Çak.: 0  | M.Kill (Rakip Çak.): 1  | OOB: 0  | Timeout: 0 
+      Ort. Adım: 868  | Ort. Enerji: 8765 vs 8365 | Ort. Üstünlük: 255.3 adım vs 612.6 adım
+      Ort. WEZ: 10.6 adım vs 8.0 adım | Ort. Fine(<3°): 0.7 adım vs 0.0 adım | Ort. VeryFine(<1°): 0.1 adım vs 0.0 adım
+
+  Rakip Checkpoint: ppo_dogfight_19999744_steps.zip
+  Başlangıç: RANDOM     | Win: 4  | Defeat: 4  | Çarpışma: 0  | Çakılma: 0  | Karşılıklı Çak.: 0  | M.Kill (Rakip Çak.): 2  | OOB: 0  | Timeout: 0 
+      Ort. Adım: 988  | Ort. Enerji: 13132 vs 11984 | Ort. Üstünlük: 558.3 adım vs 430.2 adım
+      Ort. WEZ: 9.3 adım vs 8.7 adım | Ort. Fine(<3°): 0.4 adım vs 0.2 adım | Ort. VeryFine(<1°): 0.0 adım vs 0.1 adım
+  Başlangıç: NEUTRAL    | Win: 4  | Defeat: 3  | Çarpışma: 1  | Çakılma: 0  | Karşılıklı Çak.: 0  | M.Kill (Rakip Çak.): 0  | OOB: 0  | Timeout: 2 
+      Ort. Adım: 1323 | Ort. Enerji: 15669 vs 14649 | Ort. Üstünlük: 625.8 adım vs 697.3 adım
+      Ort. WEZ: 12.4 adım vs 7.1 adım | Ort. Fine(<3°): 0.0 adım vs 0.0 adım | Ort. VeryFine(<1°): 0.0 adım vs 0.0 adım
+  Başlangıç: OFFENSIVE  | Win: 6  | Defeat: 1  | Çarpışma: 0  | Çakılma: 2  | Karşılıklı Çak.: 0  | M.Kill (Rakip Çak.): 1  | OOB: 0  | Timeout: 0 
+      Ort. Adım: 1063 | Ort. Enerji: 12115 vs 7525 | Ort. Üstünlük: 820.7 adım vs 242.7 adım
+      Ort. WEZ: 13.6 adım vs 1.6 adım | Ort. Fine(<3°): 0.5 adım vs 0.4 adım | Ort. VeryFine(<1°): 0.0 adım vs 0.2 adım
+  Başlangıç: DEFENSIVE  | Win: 2  | Defeat: 2  | Çarpışma: 1  | Çakılma: 3  | Karşılıklı Çak.: 0  | M.Kill (Rakip Çak.): 2  | OOB: 0  | Timeout: 0 
+      Ort. Adım: 947  | Ort. Enerji: 8365 vs 8997 | Ort. Üstünlük: 255.8 adım vs 691.4 adım
+      Ort. WEZ: 3.9 adım vs 8.6 adım | Ort. Fine(<3°): 0.0 adım vs 0.1 adım | Ort. VeryFine(<1°): 0.0 adım vs 0.0 adım
+
+  Rakip Checkpoint: ppo_dogfight_24999680_steps.zip
+  Başlangıç: RANDOM     | Win: 5  | Defeat: 2  | Çarpışma: 1  | Çakılma: 2  | Karşılıklı Çak.: 0  | M.Kill (Rakip Çak.): 0  | OOB: 0  | Timeout: 0 
+      Ort. Adım: 980  | Ort. Enerji: 15417 vs 13879 | Ort. Üstünlük: 685.0 adım vs 295.5 adım
+      Ort. WEZ: 12.2 adım vs 3.2 adım | Ort. Fine(<3°): 0.0 adım vs 0.0 adım | Ort. VeryFine(<1°): 0.0 adım vs 0.0 adım
+  Başlangıç: NEUTRAL    | Win: 7  | Defeat: 0  | Çarpışma: 1  | Çakılma: 2  | Karşılıklı Çak.: 0  | M.Kill (Rakip Çak.): 0  | OOB: 0  | Timeout: 0 
+      Ort. Adım: 958  | Ort. Enerji: 16733 vs 14934 | Ort. Üstünlük: 584.5 adım vs 373.7 adım
+      Ort. WEZ: 15.0 adım vs 0.0 adım | Ort. Fine(<3°): 0.8 adım vs 0.0 adım | Ort. VeryFine(<1°): 0.2 adım vs 0.0 adım
+  Başlangıç: OFFENSIVE  | Win: 7  | Defeat: 1  | Çarpışma: 0  | Çakılma: 1  | Karşılıklı Çak.: 0  | M.Kill (Rakip Çak.): 1  | OOB: 0  | Timeout: 0 
+      Ort. Adım: 815  | Ort. Enerji: 16259 vs 12356 | Ort. Üstünlük: 616.1 adım vs 198.7 adım
+      Ort. WEZ: 14.2 adım vs 1.6 adım | Ort. Fine(<3°): 1.1 adım vs 0.0 adım | Ort. VeryFine(<1°): 0.0 adım vs 0.0 adım
+  Başlangıç: DEFENSIVE  | Win: 2  | Defeat: 5  | Çarpışma: 0  | Çakılma: 3  | Karşılıklı Çak.: 0  | M.Kill (Rakip Çak.): 0  | OOB: 0  | Timeout: 0 
+      Ort. Adım: 712  | Ort. Enerji: 12256 vs 16872 | Ort. Üstünlük: 137.0 adım vs 574.9 adım
+      Ort. WEZ: 3.2 adım vs 11.5 adım | Ort. Fine(<3°): 0.3 adım vs 0.0 adım | Ort. VeryFine(<1°): 0.0 adım vs 0.0 adım
+
+  Rakip Checkpoint: ppo_dogfight_29999616_steps.zip
+  Başlangıç: RANDOM     | Win: 6  | Defeat: 3  | Çarpışma: 0  | Çakılma: 1  | Karşılıklı Çak.: 0  | M.Kill (Rakip Çak.): 0  | OOB: 0  | Timeout: 0 
+      Ort. Adım: 1559 | Ort. Enerji: 10766 vs 8397 | Ort. Üstünlük: 835.7 adım vs 723.0 adım
+      Ort. WEZ: 14.1 adım vs 6.2 adım | Ort. Fine(<3°): 0.4 adım vs 0.6 adım | Ort. VeryFine(<1°): 0.0 adım vs 0.2 adım
+  Başlangıç: NEUTRAL    | Win: 5  | Defeat: 1  | Çarpışma: 2  | Çakılma: 0  | Karşılıklı Çak.: 0  | M.Kill (Rakip Çak.): 2  | OOB: 0  | Timeout: 0 
+      Ort. Adım: 983  | Ort. Enerji: 15891 vs 15609 | Ort. Üstünlük: 521.2 adım vs 461.5 adım
+      Ort. WEZ: 10.8 adım vs 5.0 adım | Ort. Fine(<3°): 0.1 adım vs 0.1 adım | Ort. VeryFine(<1°): 0.0 adım vs 0.1 adım
+  Başlangıç: OFFENSIVE  | Win: 7  | Defeat: 2  | Çarpışma: 0  | Çakılma: 1  | Karşılıklı Çak.: 0  | M.Kill (Rakip Çak.): 0  | OOB: 0  | Timeout: 0 
+      Ort. Adım: 932  | Ort. Enerji: 13887 vs 12664 | Ort. Üstünlük: 623.9 adım vs 308.1 adım
+      Ort. WEZ: 12.4 adım vs 6.8 adım | Ort. Fine(<3°): 1.2 adım vs 0.0 adım | Ort. VeryFine(<1°): 0.0 adım vs 0.0 adım
+  Başlangıç: DEFENSIVE  | Win: 2  | Defeat: 4  | Çarpışma: 0  | Çakılma: 2  | Karşılıklı Çak.: 0  | M.Kill (Rakip Çak.): 2  | OOB: 0  | Timeout: 0 
+      Ort. Adım: 969  | Ort. Enerji: 12944 vs 14513 | Ort. Üstünlük: 170.4 adım vs 798.9 adım
+      Ort. WEZ: 4.1 adım vs 15.3 adım | Ort. Fine(<3°): 1.5 adım vs 0.6 adım | Ort. VeryFine(<1°): 0.0 adım vs 0.1 adım
+
+  Rakip Checkpoint: ppo_dogfight_34999552_steps.zip
+  Başlangıç: RANDOM     | Win: 4  | Defeat: 3  | Çarpışma: 2  | Çakılma: 1  | Karşılıklı Çak.: 0  | M.Kill (Rakip Çak.): 0  | OOB: 0  | Timeout: 0 
+      Ort. Adım: 1340 | Ort. Enerji: 14824 vs 12272 | Ort. Üstünlük: 926.6 adım vs 413.7 adım
+      Ort. WEZ: 11.4 adım vs 7.2 adım | Ort. Fine(<3°): 0.0 adım vs 0.0 adım | Ort. VeryFine(<1°): 0.0 adım vs 0.0 adım
+  Başlangıç: NEUTRAL    | Win: 5  | Defeat: 1  | Çarpışma: 1  | Çakılma: 1  | Karşılıklı Çak.: 0  | M.Kill (Rakip Çak.): 1  | OOB: 0  | Timeout: 1 
+      Ort. Adım: 1350 | Ort. Enerji: 13171 vs 12633 | Ort. Üstünlük: 611.2 adım vs 738.4 adım
+      Ort. WEZ: 16.2 adım vs 11.1 adım | Ort. Fine(<3°): 0.3 adım vs 0.5 adım | Ort. VeryFine(<1°): 0.0 adım vs 0.0 adım
+  Başlangıç: OFFENSIVE  | Win: 7  | Defeat: 3  | Çarpışma: 0  | Çakılma: 0  | Karşılıklı Çak.: 0  | M.Kill (Rakip Çak.): 0  | OOB: 0  | Timeout: 0 
+      Ort. Adım: 662  | Ort. Enerji: 17456 vs 15182 | Ort. Üstünlük: 494.3 adım vs 167.2 adım
+      Ort. WEZ: 11.2 adım vs 5.7 adım | Ort. Fine(<3°): 0.6 adım vs 0.5 adım | Ort. VeryFine(<1°): 0.0 adım vs 0.1 adım
+  Başlangıç: DEFENSIVE  | Win: 2  | Defeat: 3  | Çarpışma: 0  | Çakılma: 1  | Karşılıklı Çak.: 0  | M.Kill (Rakip Çak.): 4  | OOB: 0  | Timeout: 0 
+      Ort. Adım: 826  | Ort. Enerji: 10315 vs 10346 | Ort. Üstünlük: 147.9 adım vs 677.7 adım
+      Ort. WEZ: 3.2 adım vs 10.0 adım | Ort. Fine(<3°): 0.0 adım vs 0.1 adım | Ort. VeryFine(<1°): 0.0 adım vs 0.0 adım
+
+  Rakip Checkpoint: ppo_dogfight_39999488_steps.zip
+  Başlangıç: RANDOM     | Win: 3  | Defeat: 4  | Çarpışma: 0  | Çakılma: 1  | Karşılıklı Çak.: 0  | M.Kill (Rakip Çak.): 2  | OOB: 0  | Timeout: 0 
+      Ort. Adım: 1010 | Ort. Enerji: 15657 vs 18035 | Ort. Üstünlük: 531.2 adım vs 479.3 adım
+      Ort. WEZ: 6.1 adım vs 10.3 adım | Ort. Fine(<3°): 0.8 adım vs 0.0 adım | Ort. VeryFine(<1°): 0.0 adım vs 0.0 adım
+  Başlangıç: NEUTRAL    | Win: 3  | Defeat: 4  | Çarpışma: 0  | Çakılma: 1  | Karşılıklı Çak.: 0  | M.Kill (Rakip Çak.): 1  | OOB: 0  | Timeout: 1 
+      Ort. Adım: 1029 | Ort. Enerji: 13084 vs 13720 | Ort. Üstünlük: 635.1 adım vs 393.6 adım
+      Ort. WEZ: 7.5 adım vs 7.7 adım | Ort. Fine(<3°): 1.6 adım vs 0.0 adım | Ort. VeryFine(<1°): 0.8 adım vs 0.0 adım
+  Başlangıç: OFFENSIVE  | Win: 4  | Defeat: 1  | Çarpışma: 2  | Çakılma: 1  | Karşılıklı Çak.: 0  | M.Kill (Rakip Çak.): 2  | OOB: 0  | Timeout: 0 
+      Ort. Adım: 848  | Ort. Enerji: 11114 vs 9344 | Ort. Üstünlük: 686.7 adım vs 161.8 adım
+      Ort. WEZ: 8.9 adım vs 1.6 adım | Ort. Fine(<3°): 0.0 adım vs 0.0 adım | Ort. VeryFine(<1°): 0.0 adım vs 0.0 adım
+  Başlangıç: DEFENSIVE  | Win: 1  | Defeat: 5  | Çarpışma: 0  | Çakılma: 2  | Karşılıklı Çak.: 0  | M.Kill (Rakip Çak.): 2  | OOB: 0  | Timeout: 0 
+      Ort. Adım: 740  | Ort. Enerji: 10965 vs 14521 | Ort. Üstünlük: 83.8 adım vs 655.9 adım
+      Ort. WEZ: 1.6 adım vs 12.3 adım | Ort. Fine(<3°): 0.3 adım vs 0.2 adım | Ort. VeryFine(<1°): 0.0 adım vs 0.0 adım
+
+  Rakip Checkpoint: ppo_dogfight_44999424_steps.zip
+  Başlangıç: RANDOM     | Win: 2  | Defeat: 2  | Çarpışma: 1  | Çakılma: 1  | Karşılıklı Çak.: 1  | M.Kill (Rakip Çak.): 2  | OOB: 0  | Timeout: 1 
+      Ort. Adım: 1527 | Ort. Enerji: 12481 vs 11967 | Ort. Üstünlük: 878.0 adım vs 649.0 adım
+      Ort. WEZ: 8.1 adım vs 4.2 adım | Ort. Fine(<3°): 0.0 adım vs 0.4 adım | Ort. VeryFine(<1°): 0.0 adım vs 0.0 adım
+  Başlangıç: NEUTRAL    | Win: 3  | Defeat: 6  | Çarpışma: 0  | Çakılma: 1  | Karşılıklı Çak.: 0  | M.Kill (Rakip Çak.): 0  | OOB: 0  | Timeout: 0 
+      Ort. Adım: 702  | Ort. Enerji: 16895 vs 18147 | Ort. Üstünlük: 337.3 adım vs 364.7 adım
+      Ort. WEZ: 4.8 adım vs 12.0 adım | Ort. Fine(<3°): 1.3 adım vs 2.6 adım | Ort. VeryFine(<1°): 0.0 adım vs 0.4 adım
+  Başlangıç: OFFENSIVE  | Win: 5  | Defeat: 2  | Çarpışma: 0  | Çakılma: 2  | Karşılıklı Çak.: 0  | M.Kill (Rakip Çak.): 0  | OOB: 0  | Timeout: 1 
+      Ort. Adım: 1090 | Ort. Enerji: 15508 vs 13297 | Ort. Üstünlük: 589.7 adım vs 500.8 adım
+      Ort. WEZ: 11.2 adım vs 7.5 adım | Ort. Fine(<3°): 0.6 adım vs 0.4 adım | Ort. VeryFine(<1°): 0.0 adım vs 0.0 adım
+  Başlangıç: DEFENSIVE  | Win: 2  | Defeat: 5  | Çarpışma: 0  | Çakılma: 2  | Karşılıklı Çak.: 0  | M.Kill (Rakip Çak.): 1  | OOB: 0  | Timeout: 0 
+      Ort. Adım: 924  | Ort. Enerji: 12157 vs 14250 | Ort. Üstünlük: 307.0 adım vs 617.2 adım
+      Ort. WEZ: 3.5 adım vs 9.5 adım | Ort. Fine(<3°): 0.0 adım vs 0.3 adım | Ort. VeryFine(<1°): 0.0 adım vs 0.0 adım
+
+  Rakip Checkpoint: ppo_dogfight_49999360_steps.zip
+  Başlangıç: RANDOM     | Win: 5  | Defeat: 2  | Çarpışma: 1  | Çakılma: 1  | Karşılıklı Çak.: 0  | M.Kill (Rakip Çak.): 1  | OOB: 0  | Timeout: 0 
+      Ort. Adım: 907  | Ort. Enerji: 16969 vs 17543 | Ort. Üstünlük: 453.4 adım vs 453.8 adım
+      Ort. WEZ: 11.7 adım vs 7.9 adım | Ort. Fine(<3°): 0.8 adım vs 1.0 adım | Ort. VeryFine(<1°): 0.2 adım vs 0.1 adım
+  Başlangıç: NEUTRAL    | Win: 3  | Defeat: 6  | Çarpışma: 0  | Çakılma: 0  | Karşılıklı Çak.: 0  | M.Kill (Rakip Çak.): 1  | OOB: 0  | Timeout: 0 
+      Ort. Adım: 1174 | Ort. Enerji: 16432 vs 17471 | Ort. Üstünlük: 510.3 adım vs 663.7 adım
+      Ort. WEZ: 5.6 adım vs 13.0 adım | Ort. Fine(<3°): 0.0 adım vs 0.4 adım | Ort. VeryFine(<1°): 0.0 adım vs 0.0 adım
+  Başlangıç: OFFENSIVE  | Win: 4  | Defeat: 2  | Çarpışma: 0  | Çakılma: 3  | Karşılıklı Çak.: 0  | M.Kill (Rakip Çak.): 1  | OOB: 0  | Timeout: 0 
+      Ort. Adım: 923  | Ort. Enerji: 9635 vs 9034 | Ort. Üstünlük: 649.8 adım vs 273.3 adım
+      Ort. WEZ: 11.4 adım vs 7.1 adım | Ort. Fine(<3°): 1.0 adım vs 0.0 adım | Ort. VeryFine(<1°): 0.3 adım vs 0.0 adım
+  Başlangıç: DEFENSIVE  | Win: 1  | Defeat: 4  | Çarpışma: 0  | Çakılma: 3  | Karşılıklı Çak.: 0  | M.Kill (Rakip Çak.): 2  | OOB: 0  | Timeout: 0 
+      Ort. Adım: 904  | Ort. Enerji: 9971 vs 12435 | Ort. Üstünlük: 346.5 adım vs 557.4 adım
+      Ort. WEZ: 3.0 adım vs 9.4 adım | Ort. Fine(<3°): 0.7 adım vs 0.0 adım | Ort. VeryFine(<1°): 0.0 adım vs 0.0 adım
+
+  Rakip Checkpoint: ppo_dogfight_54999296_steps.zip
+  Başlangıç: RANDOM     | Win: 3  | Defeat: 6  | Çarpışma: 0  | Çakılma: 0  | Karşılıklı Çak.: 0  | M.Kill (Rakip Çak.): 1  | OOB: 0  | Timeout: 0 
+      Ort. Adım: 1186 | Ort. Enerji: 14037 vs 14194 | Ort. Üstünlük: 659.6 adım vs 526.5 adım
+      Ort. WEZ: 10.4 adım vs 17.2 adım | Ort. Fine(<3°): 2.2 adım vs 0.0 adım | Ort. VeryFine(<1°): 0.1 adım vs 0.0 adım
+  Başlangıç: NEUTRAL    | Win: 5  | Defeat: 1  | Çarpışma: 2  | Çakılma: 0  | Karşılıklı Çak.: 0  | M.Kill (Rakip Çak.): 1  | OOB: 0  | Timeout: 1 
+      Ort. Adım: 1039 | Ort. Enerji: 17415 vs 15580 | Ort. Üstünlük: 519.4 adım vs 519.4 adım
+      Ort. WEZ: 13.8 adım vs 4.0 adım | Ort. Fine(<3°): 3.2 adım vs 0.0 adım | Ort. VeryFine(<1°): 0.6 adım vs 0.0 adım
+  Başlangıç: OFFENSIVE  | Win: 3  | Defeat: 3  | Çarpışma: 1  | Çakılma: 2  | Karşılıklı Çak.: 0  | M.Kill (Rakip Çak.): 1  | OOB: 0  | Timeout: 0 
+      Ort. Adım: 785  | Ort. Enerji: 13371 vs 10550 | Ort. Üstünlük: 660.7 adım vs 124.4 adım
+      Ort. WEZ: 12.4 adım vs 7.1 adım | Ort. Fine(<3°): 0.4 adım vs 0.4 adım | Ort. VeryFine(<1°): 0.1 adım vs 0.0 adım
+  Başlangıç: DEFENSIVE  | Win: 4  | Defeat: 3  | Çarpışma: 0  | Çakılma: 2  | Karşılıklı Çak.: 0  | M.Kill (Rakip Çak.): 1  | OOB: 0  | Timeout: 0 
+      Ort. Adım: 722  | Ort. Enerji: 10468 vs 10445 | Ort. Üstünlük: 185.6 adım vs 536.4 adım
+      Ort. WEZ: 7.0 adım vs 11.0 adım | Ort. Fine(<3°): 0.4 adım vs 0.4 adım | Ort. VeryFine(<1°): 0.1 adım vs 0.0 adım
+
+  Rakip Checkpoint: ppo_dogfight_59999232_steps.zip
+  Başlangıç: RANDOM     | Win: 3  | Defeat: 1  | Çarpışma: 1  | Çakılma: 1  | Karşılıklı Çak.: 0  | M.Kill (Rakip Çak.): 3  | OOB: 0  | Timeout: 1 
+      Ort. Adım: 1531 | Ort. Enerji: 9595 vs 8851 | Ort. Üstünlük: 872.4 adım vs 658.3 adım
+      Ort. WEZ: 12.1 adım vs 6.2 adım | Ort. Fine(<3°): 1.6 adım vs 0.0 adım | Ort. VeryFine(<1°): 0.0 adım vs 0.0 adım
+  Başlangıç: NEUTRAL    | Win: 4  | Defeat: 3  | Çarpışma: 1  | Çakılma: 1  | Karşılıklı Çak.: 0  | M.Kill (Rakip Çak.): 1  | OOB: 0  | Timeout: 0 
+      Ort. Adım: 724  | Ort. Enerji: 17100 vs 16935 | Ort. Üstünlük: 386.0 adım vs 337.6 adım
+      Ort. WEZ: 13.7 adım vs 9.0 adım | Ort. Fine(<3°): 0.4 adım vs 0.0 adım | Ort. VeryFine(<1°): 0.0 adım vs 0.0 adım
+  Başlangıç: OFFENSIVE  | Win: 6  | Defeat: 1  | Çarpışma: 0  | Çakılma: 1  | Karşılıklı Çak.: 0  | M.Kill (Rakip Çak.): 2  | OOB: 0  | Timeout: 0 
+      Ort. Adım: 924  | Ort. Enerji: 10326 vs 8180 | Ort. Üstünlük: 602.9 adım vs 321.6 adım
+      Ort. WEZ: 16.5 adım vs 3.7 adım | Ort. Fine(<3°): 0.0 adım vs 0.0 adım | Ort. VeryFine(<1°): 0.0 adım vs 0.0 adım
+  Başlangıç: DEFENSIVE  | Win: 2  | Defeat: 5  | Çarpışma: 0  | Çakılma: 3  | Karşılıklı Çak.: 0  | M.Kill (Rakip Çak.): 0  | OOB: 0  | Timeout: 0 
+      Ort. Adım: 715  | Ort. Enerji: 14621 vs 17650 | Ort. Üstünlük: 214.5 adım vs 500.2 adım
+      Ort. WEZ: 6.7 adım vs 10.3 adım | Ort. Fine(<3°): 0.4 adım vs 0.0 adım | Ort. VeryFine(<1°): 0.0 adım vs 0.0 adım
+
+  Rakip Checkpoint: ppo_dogfight_64999168_steps.zip
+  Başlangıç: RANDOM     | Win: 2  | Defeat: 5  | Çarpışma: 1  | Çakılma: 0  | Karşılıklı Çak.: 0  | M.Kill (Rakip Çak.): 2  | OOB: 0  | Timeout: 0 
+      Ort. Adım: 1041 | Ort. Enerji: 11617 vs 14007 | Ort. Üstünlük: 463.6 adım vs 577.0 adım
+      Ort. WEZ: 7.1 adım vs 10.8 adım | Ort. Fine(<3°): 0.6 adım vs 1.9 adım | Ort. VeryFine(<1°): 0.0 adım vs 0.0 adım
+  Başlangıç: NEUTRAL    | Win: 6  | Defeat: 1  | Çarpışma: 1  | Çakılma: 1  | Karşılıklı Çak.: 0  | M.Kill (Rakip Çak.): 0  | OOB: 0  | Timeout: 1 
+      Ort. Adım: 878  | Ort. Enerji: 17171 vs 17124 | Ort. Üstünlük: 516.4 adım vs 361.8 adım
+      Ort. WEZ: 15.4 adım vs 6.3 adım | Ort. Fine(<3°): 1.0 adım vs 0.0 adım | Ort. VeryFine(<1°): 0.3 adım vs 0.0 adım
+  Başlangıç: OFFENSIVE  | Win: 1  | Defeat: 6  | Çarpışma: 0  | Çakılma: 3  | Karşılıklı Çak.: 0  | M.Kill (Rakip Çak.): 0  | OOB: 0  | Timeout: 0 
+      Ort. Adım: 903  | Ort. Enerji: 11744 vs 11579 | Ort. Üstünlük: 587.1 adım vs 316.0 adım
+      Ort. WEZ: 4.8 adım vs 13.1 adım | Ort. Fine(<3°): 0.7 adım vs 0.6 adım | Ort. VeryFine(<1°): 0.0 adım vs 0.1 adım
+  Başlangıç: DEFENSIVE  | Win: 3  | Defeat: 6  | Çarpışma: 0  | Çakılma: 0  | Karşılıklı Çak.: 0  | M.Kill (Rakip Çak.): 1  | OOB: 0  | Timeout: 0 
+      Ort. Adım: 715  | Ort. Enerji: 12770 vs 14628 | Ort. Üstünlük: 235.1 adım vs 480.2 adım
+      Ort. WEZ: 5.9 adım vs 16.1 adım | Ort. Fine(<3°): 1.5 adım vs 0.3 adım | Ort. VeryFine(<1°): 0.0 adım vs 0.0 adım
+
+  Rakip Checkpoint: ppo_dogfight_69999104_steps.zip
+  Başlangıç: RANDOM     | Win: 1  | Defeat: 5  | Çarpışma: 0  | Çakılma: 1  | Karşılıklı Çak.: 1  | M.Kill (Rakip Çak.): 2  | OOB: 0  | Timeout: 0 
+      Ort. Adım: 1547 | Ort. Enerji: 10963 vs 11877 | Ort. Üstünlük: 819.5 adım vs 727.6 adım
+      Ort. WEZ: 8.8 adım vs 15.4 adım | Ort. Fine(<3°): 0.3 adım vs 0.0 adım | Ort. VeryFine(<1°): 0.0 adım vs 0.0 adım
+  Başlangıç: NEUTRAL    | Win: 5  | Defeat: 3  | Çarpışma: 0  | Çakılma: 2  | Karşılıklı Çak.: 0  | M.Kill (Rakip Çak.): 0  | OOB: 0  | Timeout: 0 
+      Ort. Adım: 653  | Ort. Enerji: 18534 vs 18826 | Ort. Üstünlük: 473.2 adım vs 179.5 adım
+      Ort. WEZ: 16.7 adım vs 6.6 adım | Ort. Fine(<3°): 0.9 adım vs 0.5 adım | Ort. VeryFine(<1°): 0.0 adım vs 0.0 adım
+  Başlangıç: OFFENSIVE  | Win: 4  | Defeat: 2  | Çarpışma: 0  | Çakılma: 4  | Karşılıklı Çak.: 0  | M.Kill (Rakip Çak.): 0  | OOB: 0  | Timeout: 0 
+      Ort. Adım: 720  | Ort. Enerji: 12698 vs 11014 | Ort. Üstünlük: 527.5 adım vs 192.1 adım
+      Ort. WEZ: 6.4 adım vs 4.0 adım | Ort. Fine(<3°): 0.8 adım vs 0.0 adım | Ort. VeryFine(<1°): 0.2 adım vs 0.0 adım
+  Başlangıç: DEFENSIVE  | Win: 4  | Defeat: 4  | Çarpışma: 0  | Çakılma: 1  | Karşılıklı Çak.: 0  | M.Kill (Rakip Çak.): 1  | OOB: 0  | Timeout: 0 
+      Ort. Adım: 565  | Ort. Enerji: 12769 vs 15744 | Ort. Üstünlük: 186.4 adım vs 378.2 adım
+      Ort. WEZ: 7.5 adım vs 9.5 adım | Ort. Fine(<3°): 0.0 adım vs 1.6 adım | Ort. VeryFine(<1°): 0.0 adım vs 0.0 adım
+
+  Rakip Checkpoint: ppo_dogfight_74999040_steps.zip
+  Başlangıç: RANDOM     | Win: 5  | Defeat: 2  | Çarpışma: 1  | Çakılma: 1  | Karşılıklı Çak.: 0  | M.Kill (Rakip Çak.): 0  | OOB: 0  | Timeout: 1 
+      Ort. Adım: 1143 | Ort. Enerji: 14190 vs 13144 | Ort. Üstünlük: 776.4 adım vs 367.1 adım
+      Ort. WEZ: 15.5 adım vs 7.2 adım | Ort. Fine(<3°): 1.0 adım vs 0.0 adım | Ort. VeryFine(<1°): 0.3 adım vs 0.0 adım
+  Başlangıç: NEUTRAL    | Win: 5  | Defeat: 1  | Çarpışma: 1  | Çakılma: 2  | Karşılıklı Çak.: 0  | M.Kill (Rakip Çak.): 1  | OOB: 0  | Timeout: 0 
+      Ort. Adım: 1214 | Ort. Enerji: 14852 vs 14272 | Ort. Üstünlük: 868.6 adım vs 345.8 adım
+      Ort. WEZ: 16.2 adım vs 4.9 adım | Ort. Fine(<3°): 0.5 adım vs 0.0 adım | Ort. VeryFine(<1°): 0.0 adım vs 0.0 adım
+  Başlangıç: OFFENSIVE  | Win: 8  | Defeat: 1  | Çarpışma: 0  | Çakılma: 0  | Karşılıklı Çak.: 0  | M.Kill (Rakip Çak.): 1  | OOB: 0  | Timeout: 0 
+      Ort. Adım: 643  | Ort. Enerji: 15048 vs 11709 | Ort. Üstünlük: 418.4 adım vs 224.6 adım
+      Ort. WEZ: 14.3 adım vs 3.6 adım | Ort. Fine(<3°): 1.4 adım vs 0.0 adım | Ort. VeryFine(<1°): 0.3 adım vs 0.0 adım
+  Başlangıç: DEFENSIVE  | Win: 1  | Defeat: 7  | Çarpışma: 0  | Çakılma: 0  | Karşılıklı Çak.: 0  | M.Kill (Rakip Çak.): 2  | OOB: 0  | Timeout: 0 
+      Ort. Adım: 471  | Ort. Enerji: 13856 vs 17148 | Ort. Üstünlük: 76.9 adım vs 393.9 adım
+      Ort. WEZ: 2.4 adım vs 11.2 adım | Ort. Fine(<3°): 0.0 adım vs 2.5 adım | Ort. VeryFine(<1°): 0.0 adım vs 0.0 adım
+
+  Rakip Checkpoint: ppo_dogfight_79998976_steps.zip
+  Başlangıç: RANDOM     | Win: 4  | Defeat: 4  | Çarpışma: 2  | Çakılma: 0  | Karşılıklı Çak.: 0  | M.Kill (Rakip Çak.): 0  | OOB: 0  | Timeout: 0 
+      Ort. Adım: 928  | Ort. Enerji: 14989 vs 15931 | Ort. Üstünlük: 557.5 adım vs 370.7 adım
+      Ort. WEZ: 15.7 adım vs 12.7 adım | Ort. Fine(<3°): 1.0 adım vs 0.0 adım | Ort. VeryFine(<1°): 0.0 adım vs 0.0 adım
+  Başlangıç: NEUTRAL    | Win: 5  | Defeat: 4  | Çarpışma: 0  | Çakılma: 1  | Karşılıklı Çak.: 0  | M.Kill (Rakip Çak.): 0  | OOB: 0  | Timeout: 0 
+      Ort. Adım: 1022 | Ort. Enerji: 14066 vs 14330 | Ort. Üstünlük: 567.9 adım vs 454.4 adım
+      Ort. WEZ: 11.9 adım vs 10.2 adım | Ort. Fine(<3°): 0.4 adım vs 0.6 adım | Ort. VeryFine(<1°): 0.0 adım vs 0.0 adım
+  Başlangıç: OFFENSIVE  | Win: 4  | Defeat: 4  | Çarpışma: 0  | Çakılma: 1  | Karşılıklı Çak.: 0  | M.Kill (Rakip Çak.): 1  | OOB: 0  | Timeout: 0 
+      Ort. Adım: 1019 | Ort. Enerji: 11637 vs 11974 | Ort. Üstünlük: 688.1 adım vs 330.8 adım
+      Ort. WEZ: 9.6 adım vs 8.8 adım | Ort. Fine(<3°): 0.2 adım vs 0.2 adım | Ort. VeryFine(<1°): 0.0 adım vs 0.0 adım
+  Başlangıç: DEFENSIVE  | Win: 2  | Defeat: 4  | Çarpışma: 0  | Çakılma: 3  | Karşılıklı Çak.: 0  | M.Kill (Rakip Çak.): 1  | OOB: 0  | Timeout: 0 
+      Ort. Adım: 565  | Ort. Enerji: 10839 vs 11252 | Ort. Üstünlük: 171.5 adım vs 393.2 adım
+      Ort. WEZ: 4.6 adım vs 8.2 adım | Ort. Fine(<3°): 0.0 adım vs 0.3 adım | Ort. VeryFine(<1°): 0.0 adım vs 0.0 adım
+
+  Rakip Checkpoint: ppo_dogfight_84998912_steps.zip
+  Başlangıç: RANDOM     | Win: 6  | Defeat: 2  | Çarpışma: 1  | Çakılma: 1  | Karşılıklı Çak.: 0  | M.Kill (Rakip Çak.): 0  | OOB: 0  | Timeout: 0 
+      Ort. Adım: 1161 | Ort. Enerji: 15359 vs 14807 | Ort. Üstünlük: 633.0 adım vs 527.5 adım
+      Ort. WEZ: 19.6 adım vs 8.0 adım | Ort. Fine(<3°): 0.6 adım vs 0.4 adım | Ort. VeryFine(<1°): 0.1 adım vs 0.0 adım
+  Başlangıç: NEUTRAL    | Win: 2  | Defeat: 5  | Çarpışma: 0  | Çakılma: 2  | Karşılıklı Çak.: 0  | M.Kill (Rakip Çak.): 1  | OOB: 0  | Timeout: 0 
+      Ort. Adım: 1138 | Ort. Enerji: 12261 vs 12621 | Ort. Üstünlük: 390.9 adım vs 746.9 adım
+      Ort. WEZ: 4.6 adım vs 11.8 adım | Ort. Fine(<3°): 0.0 adım vs 0.7 adım | Ort. VeryFine(<1°): 0.0 adım vs 0.3 adım
+  Başlangıç: OFFENSIVE  | Win: 5  | Defeat: 2  | Çarpışma: 0  | Çakılma: 2  | Karşılıklı Çak.: 0  | M.Kill (Rakip Çak.): 1  | OOB: 0  | Timeout: 0 
+      Ort. Adım: 1230 | Ort. Enerji: 9417 vs 9478 | Ort. Üstünlük: 881.1 adım vs 349.1 adım
+      Ort. WEZ: 11.9 adım vs 7.7 adım | Ort. Fine(<3°): 2.1 adım vs 0.5 adım | Ort. VeryFine(<1°): 0.1 adım vs 0.0 adım
+  Başlangıç: DEFENSIVE  | Win: 4  | Defeat: 3  | Çarpışma: 1  | Çakılma: 2  | Karşılıklı Çak.: 0  | M.Kill (Rakip Çak.): 0  | OOB: 0  | Timeout: 0 
+      Ort. Adım: 912  | Ort. Enerji: 11180 vs 12430 | Ort. Üstünlük: 373.7 adım vs 538.7 adım
+      Ort. WEZ: 6.4 adım vs 8.8 adım | Ort. Fine(<3°): 0.0 adım vs 0.0 adım | Ort. VeryFine(<1°): 0.0 adım vs 0.0 adım
+
+  Rakip Checkpoint: ppo_dogfight_89998848_steps.zip
+  Başlangıç: RANDOM     | Win: 4  | Defeat: 4  | Çarpışma: 1  | Çakılma: 0  | Karşılıklı Çak.: 0  | M.Kill (Rakip Çak.): 1  | OOB: 0  | Timeout: 0 
+      Ort. Adım: 1185 | Ort. Enerji: 15724 vs 16032 | Ort. Üstünlük: 714.4 adım vs 470.4 adım
+      Ort. WEZ: 16.1 adım vs 12.3 adım | Ort. Fine(<3°): 0.2 adım vs 1.6 adım | Ort. VeryFine(<1°): 0.0 adım vs 0.0 adım
+  Başlangıç: NEUTRAL    | Win: 2  | Defeat: 4  | Çarpışma: 0  | Çakılma: 3  | Karşılıklı Çak.: 0  | M.Kill (Rakip Çak.): 0  | OOB: 0  | Timeout: 1 
+      Ort. Adım: 1246 | Ort. Enerji: 12230 vs 12146 | Ort. Üstünlük: 573.5 adım vs 672.3 adım
+      Ort. WEZ: 7.0 adım vs 10.8 adım | Ort. Fine(<3°): 0.3 adım vs 0.0 adım | Ort. VeryFine(<1°): 0.0 adım vs 0.0 adım
+  Başlangıç: OFFENSIVE  | Win: 2  | Defeat: 4  | Çarpışma: 0  | Çakılma: 3  | Karşılıklı Çak.: 0  | M.Kill (Rakip Çak.): 1  | OOB: 0  | Timeout: 0 
+      Ort. Adım: 1044 | Ort. Enerji: 12514 vs 12224 | Ort. Üstünlük: 672.1 adım vs 371.5 adım
+      Ort. WEZ: 5.2 adım vs 7.4 adım | Ort. Fine(<3°): 0.0 adım vs 0.3 adım | Ort. VeryFine(<1°): 0.0 adım vs 0.0 adım
+  Başlangıç: DEFENSIVE  | Win: 0  | Defeat: 8  | Çarpışma: 0  | Çakılma: 1  | Karşılıklı Çak.: 0  | M.Kill (Rakip Çak.): 1  | OOB: 0  | Timeout: 0 
+      Ort. Adım: 370  | Ort. Enerji: 14460 vs 21172 | Ort. Üstünlük: 123.2 adım vs 247.0 adım
+      Ort. WEZ: 1.1 adım vs 12.8 adım | Ort. Fine(<3°): 0.0 adım vs 3.6 adım | Ort. VeryFine(<1°): 0.0 adım vs 1.3 adım
+
+--- Rakip Havuzu: 20260920_085039 ---
+
+  Rakip Checkpoint: ppo_dogfight_4999936_steps.zip
+  Başlangıç: RANDOM     | Win: 2  | Defeat: 4  | Çarpışma: 0  | Çakılma: 1  | Karşılıklı Çak.: 0  | M.Kill (Rakip Çak.): 1  | OOB: 0  | Timeout: 2 
+      Ort. Adım: 1608 | Ort. Enerji: 11314 vs 9277 | Ort. Üstünlük: 859.4 adım vs 748.9 adım
+      Ort. WEZ: 11.4 adım vs 11.1 adım | Ort. Fine(<3°): 0.9 adım vs 0.2 adım | Ort. VeryFine(<1°): 0.0 adım vs 0.0 adım
+  Başlangıç: NEUTRAL    | Win: 4  | Defeat: 2  | Çarpışma: 2  | Çakılma: 2  | Karşılıklı Çak.: 0  | M.Kill (Rakip Çak.): 0  | OOB: 0  | Timeout: 0 
+      Ort. Adım: 1318 | Ort. Enerji: 10472 vs 8553 | Ort. Üstünlük: 679.4 adım vs 638.3 adım
+      Ort. WEZ: 14.8 adım vs 13.0 adım | Ort. Fine(<3°): 0.2 adım vs 0.2 adım | Ort. VeryFine(<1°): 0.0 adım vs 0.0 adım
+  Başlangıç: OFFENSIVE  | Win: 3  | Defeat: 2  | Çarpışma: 0  | Çakılma: 1  | Karşılıklı Çak.: 0  | M.Kill (Rakip Çak.): 3  | OOB: 0  | Timeout: 1 
+      Ort. Adım: 890  | Ort. Enerji: 11407 vs 9236 | Ort. Üstünlük: 503.6 adım vs 386.7 adım
+      Ort. WEZ: 11.9 adım vs 6.5 adım | Ort. Fine(<3°): 0.6 adım vs 0.1 adım | Ort. VeryFine(<1°): 0.0 adım vs 0.0 adım
+  Başlangıç: DEFENSIVE  | Win: 3  | Defeat: 1  | Çarpışma: 1  | Çakılma: 3  | Karşılıklı Çak.: 0  | M.Kill (Rakip Çak.): 1  | OOB: 0  | Timeout: 1 
+      Ort. Adım: 1105 | Ort. Enerji: 9785 vs 9499 | Ort. Üstünlük: 482.7 adım vs 622.5 adım
+      Ort. WEZ: 12.0 adım vs 6.0 adım | Ort. Fine(<3°): 0.7 adım vs 0.0 adım | Ort. VeryFine(<1°): 0.0 adım vs 0.0 adım
+
+  Rakip Checkpoint: ppo_dogfight_9999872_steps.zip
+  Başlangıç: RANDOM     | Win: 4  | Defeat: 2  | Çarpışma: 3  | Çakılma: 0  | Karşılıklı Çak.: 0  | M.Kill (Rakip Çak.): 1  | OOB: 0  | Timeout: 0 
+      Ort. Adım: 1163 | Ort. Enerji: 11262 vs 10234 | Ort. Üstünlük: 421.1 adım vs 742.3 adım
+      Ort. WEZ: 16.3 adım vs 17.3 adım | Ort. Fine(<3°): 1.0 adım vs 0.4 adım | Ort. VeryFine(<1°): 0.0 adım vs 0.0 adım
+  Başlangıç: NEUTRAL    | Win: 3  | Defeat: 1  | Çarpışma: 2  | Çakılma: 3  | Karşılıklı Çak.: 0  | M.Kill (Rakip Çak.): 1  | OOB: 0  | Timeout: 0 
+      Ort. Adım: 934  | Ort. Enerji: 10993 vs 9764 | Ort. Üstünlük: 468.2 adım vs 465.3 adım
+      Ort. WEZ: 11.2 adım vs 9.0 adım | Ort. Fine(<3°): 0.6 adım vs 0.6 adım | Ort. VeryFine(<1°): 0.0 adım vs 0.0 adım
+  Başlangıç: OFFENSIVE  | Win: 5  | Defeat: 1  | Çarpışma: 0  | Çakılma: 1  | Karşılıklı Çak.: 0  | M.Kill (Rakip Çak.): 2  | OOB: 0  | Timeout: 1 
+      Ort. Adım: 999  | Ort. Enerji: 13207 vs 9513 | Ort. Üstünlük: 702.7 adım vs 296.0 adım
+      Ort. WEZ: 12.6 adım vs 2.0 adım | Ort. Fine(<3°): 0.0 adım vs 0.0 adım | Ort. VeryFine(<1°): 0.0 adım vs 0.0 adım
+  Başlangıç: DEFENSIVE  | Win: 3  | Defeat: 4  | Çarpışma: 2  | Çakılma: 1  | Karşılıklı Çak.: 0  | M.Kill (Rakip Çak.): 0  | OOB: 0  | Timeout: 0 
+      Ort. Adım: 887  | Ort. Enerji: 12447 vs 12113 | Ort. Üstünlük: 339.9 adım vs 547.3 adım
+      Ort. WEZ: 13.1 adım vs 12.0 adım | Ort. Fine(<3°): 3.8 adım vs 0.3 adım | Ort. VeryFine(<1°): 1.0 adım vs 0.1 adım
+
+  Rakip Checkpoint: ppo_dogfight_14999808_steps.zip
+  Başlangıç: RANDOM     | Win: 4  | Defeat: 4  | Çarpışma: 0  | Çakılma: 2  | Karşılıklı Çak.: 0  | M.Kill (Rakip Çak.): 0  | OOB: 0  | Timeout: 0 
+      Ort. Adım: 966  | Ort. Enerji: 13244 vs 12167 | Ort. Üstünlük: 516.6 adım vs 449.7 adım
+      Ort. WEZ: 6.9 adım vs 9.1 adım | Ort. Fine(<3°): 0.0 adım vs 1.1 adım | Ort. VeryFine(<1°): 0.0 adım vs 0.0 adım
+  Başlangıç: NEUTRAL    | Win: 4  | Defeat: 3  | Çarpışma: 1  | Çakılma: 1  | Karşılıklı Çak.: 0  | M.Kill (Rakip Çak.): 1  | OOB: 0  | Timeout: 0 
+      Ort. Adım: 1005 | Ort. Enerji: 11433 vs 10242 | Ort. Üstünlük: 455.5 adım vs 549.3 adım
+      Ort. WEZ: 13.0 adım vs 13.7 adım | Ort. Fine(<3°): 0.6 adım vs 0.9 adım | Ort. VeryFine(<1°): 0.0 adım vs 0.0 adım
+  Başlangıç: OFFENSIVE  | Win: 4  | Defeat: 1  | Çarpışma: 0  | Çakılma: 3  | Karşılıklı Çak.: 0  | M.Kill (Rakip Çak.): 2  | OOB: 0  | Timeout: 0 
+      Ort. Adım: 577  | Ort. Enerji: 12667 vs 9523 | Ort. Üstünlük: 480.3 adım vs 96.3 adım
+      Ort. WEZ: 9.7 adım vs 2.3 adım | Ort. Fine(<3°): 0.8 adım vs 0.0 adım | Ort. VeryFine(<1°): 0.2 adım vs 0.0 adım
+  Başlangıç: DEFENSIVE  | Win: 0  | Defeat: 3  | Çarpışma: 2  | Çakılma: 4  | Karşılıklı Çak.: 0  | M.Kill (Rakip Çak.): 1  | OOB: 0  | Timeout: 0 
+      Ort. Adım: 692  | Ort. Enerji: 10994 vs 13219 | Ort. Üstünlük: 221.7 adım vs 470.6 adım
+      Ort. WEZ: 5.0 adım vs 8.1 adım | Ort. Fine(<3°): 0.0 adım vs 1.1 adım | Ort. VeryFine(<1°): 0.0 adım vs 0.6 adım
+
+  Rakip Checkpoint: ppo_dogfight_19999744_steps.zip
+  Başlangıç: RANDOM     | Win: 6  | Defeat: 1  | Çarpışma: 0  | Çakılma: 3  | Karşılıklı Çak.: 0  | M.Kill (Rakip Çak.): 0  | OOB: 0  | Timeout: 0 
+      Ort. Adım: 1186 | Ort. Enerji: 11045 vs 9141 | Ort. Üstünlük: 622.1 adım vs 563.7 adım
+      Ort. WEZ: 12.0 adım vs 3.6 adım | Ort. Fine(<3°): 0.0 adım vs 0.3 adım | Ort. VeryFine(<1°): 0.0 adım vs 0.0 adım
+  Başlangıç: NEUTRAL    | Win: 3  | Defeat: 7  | Çarpışma: 0  | Çakılma: 0  | Karşılıklı Çak.: 0  | M.Kill (Rakip Çak.): 0  | OOB: 0  | Timeout: 0 
+      Ort. Adım: 791  | Ort. Enerji: 11986 vs 13609 | Ort. Üstünlük: 384.0 adım vs 407.1 adım
+      Ort. WEZ: 7.8 adım vs 13.7 adım | Ort. Fine(<3°): 0.5 adım vs 1.2 adım | Ort. VeryFine(<1°): 0.0 adım vs 0.2 adım
+  Başlangıç: OFFENSIVE  | Win: 6  | Defeat: 2  | Çarpışma: 0  | Çakılma: 1  | Karşılıklı Çak.: 0  | M.Kill (Rakip Çak.): 1  | OOB: 0  | Timeout: 0 
+      Ort. Adım: 714  | Ort. Enerji: 13931 vs 10403 | Ort. Üstünlük: 570.8 adım vs 143.1 adım
+      Ort. WEZ: 12.2 adım vs 4.6 adım | Ort. Fine(<3°): 0.3 adım vs 0.2 adım | Ort. VeryFine(<1°): 0.0 adım vs 0.0 adım
+  Başlangıç: DEFENSIVE  | Win: 3  | Defeat: 5  | Çarpışma: 1  | Çakılma: 0  | Karşılıklı Çak.: 0  | M.Kill (Rakip Çak.): 1  | OOB: 0  | Timeout: 0 
+      Ort. Adım: 843  | Ort. Enerji: 13935 vs 14678 | Ort. Üstünlük: 270.5 adım vs 572.8 adım
+      Ort. WEZ: 4.8 adım vs 13.6 adım | Ort. Fine(<3°): 0.0 adım vs 1.1 adım | Ort. VeryFine(<1°): 0.0 adım vs 0.0 adım
+
+  Rakip Checkpoint: ppo_dogfight_24999680_steps.zip
+  Başlangıç: RANDOM     | Win: 7  | Defeat: 2  | Çarpışma: 0  | Çakılma: 1  | Karşılıklı Çak.: 0  | M.Kill (Rakip Çak.): 0  | OOB: 0  | Timeout: 0 
+      Ort. Adım: 1154 | Ort. Enerji: 13663 vs 12828 | Ort. Üstünlük: 603.7 adım vs 550.8 adım
+      Ort. WEZ: 13.4 adım vs 9.5 adım | Ort. Fine(<3°): 0.3 adım vs 0.0 adım | Ort. VeryFine(<1°): 0.0 adım vs 0.0 adım
+  Başlangıç: NEUTRAL    | Win: 3  | Defeat: 3  | Çarpışma: 2  | Çakılma: 1  | Karşılıklı Çak.: 0  | M.Kill (Rakip Çak.): 0  | OOB: 0  | Timeout: 1 
+      Ort. Adım: 1066 | Ort. Enerji: 14245 vs 13737 | Ort. Üstünlük: 535.9 adım vs 529.8 adım
+      Ort. WEZ: 7.0 adım vs 9.1 adım | Ort. Fine(<3°): 0.0 adım vs 0.6 adım | Ort. VeryFine(<1°): 0.0 adım vs 0.2 adım
+  Başlangıç: OFFENSIVE  | Win: 6  | Defeat: 3  | Çarpışma: 0  | Çakılma: 1  | Karşılıklı Çak.: 0  | M.Kill (Rakip Çak.): 0  | OOB: 0  | Timeout: 0 
+      Ort. Adım: 793  | Ort. Enerji: 15207 vs 11715 | Ort. Üstünlük: 549.4 adım vs 244.0 adım
+      Ort. WEZ: 11.5 adım vs 7.0 adım | Ort. Fine(<3°): 0.4 adım vs 0.7 adım | Ort. VeryFine(<1°): 0.2 adım vs 0.0 adım
+  Başlangıç: DEFENSIVE  | Win: 1  | Defeat: 7  | Çarpışma: 0  | Çakılma: 2  | Karşılıklı Çak.: 0  | M.Kill (Rakip Çak.): 0  | OOB: 0  | Timeout: 0 
+      Ort. Adım: 611  | Ort. Enerji: 11548 vs 15913 | Ort. Üstünlük: 167.2 adım vs 443.5 adım
+      Ort. WEZ: 3.0 adım vs 12.8 adım | Ort. Fine(<3°): 0.0 adım vs 0.9 adım | Ort. VeryFine(<1°): 0.0 adım vs 0.0 adım
+
+  Rakip Checkpoint: ppo_dogfight_29999616_steps.zip
+  Başlangıç: RANDOM     | Win: 3  | Defeat: 3  | Çarpışma: 1  | Çakılma: 2  | Karşılıklı Çak.: 0  | M.Kill (Rakip Çak.): 1  | OOB: 0  | Timeout: 0 
+      Ort. Adım: 1370 | Ort. Enerji: 11262 vs 10790 | Ort. Üstünlük: 661.4 adım vs 708.9 adım
+      Ort. WEZ: 10.1 adım vs 9.5 adım | Ort. Fine(<3°): 0.0 adım vs 0.8 adım | Ort. VeryFine(<1°): 0.0 adım vs 0.2 adım
+  Başlangıç: NEUTRAL    | Win: 2  | Defeat: 4  | Çarpışma: 1  | Çakılma: 0  | Karşılıklı Çak.: 1  | M.Kill (Rakip Çak.): 2  | OOB: 0  | Timeout: 0 
+      Ort. Adım: 1249 | Ort. Enerji: 9841 vs 9573 | Ort. Üstünlük: 410.1 adım vs 838.8 adım
+      Ort. WEZ: 5.8 adım vs 14.3 adım | Ort. Fine(<3°): 0.0 adım vs 0.6 adım | Ort. VeryFine(<1°): 0.0 adım vs 0.0 adım
+  Başlangıç: OFFENSIVE  | Win: 4  | Defeat: 1  | Çarpışma: 3  | Çakılma: 1  | Karşılıklı Çak.: 0  | M.Kill (Rakip Çak.): 1  | OOB: 0  | Timeout: 0 
+      Ort. Adım: 1116 | Ort. Enerji: 11885 vs 10330 | Ort. Üstünlük: 755.0 adım vs 360.8 adım
+      Ort. WEZ: 7.6 adım vs 4.0 adım | Ort. Fine(<3°): 0.0 adım vs 0.0 adım | Ort. VeryFine(<1°): 0.0 adım vs 0.0 adım
+  Başlangıç: DEFENSIVE  | Win: 3  | Defeat: 3  | Çarpışma: 0  | Çakılma: 3  | Karşılıklı Çak.: 0  | M.Kill (Rakip Çak.): 1  | OOB: 0  | Timeout: 0 
+      Ort. Adım: 706  | Ort. Enerji: 10823 vs 13177 | Ort. Üstünlük: 258.8 adım vs 447.3 adım
+      Ort. WEZ: 6.3 adım vs 9.3 adım | Ort. Fine(<3°): 0.0 adım vs 0.2 adım | Ort. VeryFine(<1°): 0.0 adım vs 0.0 adım
+
+  Rakip Checkpoint: ppo_dogfight_34999552_steps.zip
+  Başlangıç: RANDOM     | Win: 3  | Defeat: 3  | Çarpışma: 2  | Çakılma: 1  | Karşılıklı Çak.: 0  | M.Kill (Rakip Çak.): 1  | OOB: 0  | Timeout: 0 
+      Ort. Adım: 983  | Ort. Enerji: 13327 vs 13599 | Ort. Üstünlük: 441.5 adım vs 541.8 adım
+      Ort. WEZ: 8.1 adım vs 8.9 adım | Ort. Fine(<3°): 0.1 adım vs 1.4 adım | Ort. VeryFine(<1°): 0.0 adım vs 0.4 adım
+  Başlangıç: NEUTRAL    | Win: 4  | Defeat: 4  | Çarpışma: 0  | Çakılma: 2  | Karşılıklı Çak.: 0  | M.Kill (Rakip Çak.): 0  | OOB: 0  | Timeout: 0 
+      Ort. Adım: 866  | Ort. Enerji: 11223 vs 12420 | Ort. Üstünlük: 320.0 adım vs 546.2 adım
+      Ort. WEZ: 9.9 adım vs 12.6 adım | Ort. Fine(<3°): 0.2 adım vs 0.6 adım | Ort. VeryFine(<1°): 0.0 adım vs 0.0 adım
+  Başlangıç: OFFENSIVE  | Win: 7  | Defeat: 1  | Çarpışma: 0  | Çakılma: 1  | Karşılıklı Çak.: 0  | M.Kill (Rakip Çak.): 1  | OOB: 0  | Timeout: 0 
+      Ort. Adım: 653  | Ort. Enerji: 14676 vs 11651 | Ort. Üstünlük: 575.2 adım vs 77.6 adım
+      Ort. WEZ: 12.4 adım vs 2.8 adım | Ort. Fine(<3°): 1.7 adım vs 0.0 adım | Ort. VeryFine(<1°): 0.4 adım vs 0.0 adım
+  Başlangıç: DEFENSIVE  | Win: 1  | Defeat: 5  | Çarpışma: 0  | Çakılma: 2  | Karşılıklı Çak.: 0  | M.Kill (Rakip Çak.): 2  | OOB: 0  | Timeout: 0 
+      Ort. Adım: 661  | Ort. Enerji: 12029 vs 14898 | Ort. Üstünlük: 208.0 adım vs 453.0 adım
+      Ort. WEZ: 3.8 adım vs 13.2 adım | Ort. Fine(<3°): 0.0 adım vs 0.7 adım | Ort. VeryFine(<1°): 0.0 adım vs 0.2 adım
+
+  Rakip Checkpoint: ppo_dogfight_39999488_steps.zip
+  Başlangıç: RANDOM     | Win: 4  | Defeat: 1  | Çarpışma: 1  | Çakılma: 3  | Karşılıklı Çak.: 0  | M.Kill (Rakip Çak.): 1  | OOB: 0  | Timeout: 0 
+      Ort. Adım: 1036 | Ort. Enerji: 10898 vs 10526 | Ort. Üstünlük: 502.2 adım vs 533.3 adım
+      Ort. WEZ: 13.1 adım vs 7.2 adım | Ort. Fine(<3°): 1.7 adım vs 1.0 adım | Ort. VeryFine(<1°): 0.0 adım vs 0.0 adım
+  Başlangıç: NEUTRAL    | Win: 3  | Defeat: 3  | Çarpışma: 0  | Çakılma: 2  | Karşılıklı Çak.: 0  | M.Kill (Rakip Çak.): 2  | OOB: 0  | Timeout: 0 
+      Ort. Adım: 1224 | Ort. Enerji: 10635 vs 9758 | Ort. Üstünlük: 548.1 adım vs 676.2 adım
+      Ort. WEZ: 12.9 adım vs 10.5 adım | Ort. Fine(<3°): 1.0 adım vs 1.0 adım | Ort. VeryFine(<1°): 0.0 adım vs 0.0 adım
+  Başlangıç: OFFENSIVE  | Win: 5  | Defeat: 1  | Çarpışma: 0  | Çakılma: 1  | Karşılıklı Çak.: 0  | M.Kill (Rakip Çak.): 3  | OOB: 0  | Timeout: 0 
+      Ort. Adım: 844  | Ort. Enerji: 10006 vs 7817 | Ort. Üstünlük: 624.9 adım vs 218.7 adım
+      Ort. WEZ: 9.5 adım vs 2.2 adım | Ort. Fine(<3°): 0.0 adım vs 0.0 adım | Ort. VeryFine(<1°): 0.0 adım vs 0.0 adım
+  Başlangıç: DEFENSIVE  | Win: 1  | Defeat: 4  | Çarpışma: 1  | Çakılma: 3  | Karşılıklı Çak.: 0  | M.Kill (Rakip Çak.): 1  | OOB: 0  | Timeout: 0 
+      Ort. Adım: 641  | Ort. Enerji: 12192 vs 15147 | Ort. Üstünlük: 181.4 adım vs 459.3 adım
+      Ort. WEZ: 3.4 adım vs 9.0 adım | Ort. Fine(<3°): 0.7 adım vs 0.0 adım | Ort. VeryFine(<1°): 0.2 adım vs 0.0 adım
+
+  Rakip Checkpoint: ppo_dogfight_44999424_steps.zip
+  Başlangıç: RANDOM     | Win: 5  | Defeat: 2  | Çarpışma: 0  | Çakılma: 2  | Karşılıklı Çak.: 0  | M.Kill (Rakip Çak.): 1  | OOB: 0  | Timeout: 0 
+      Ort. Adım: 1011 | Ort. Enerji: 8938 vs 10626 | Ort. Üstünlük: 361.1 adım vs 650.0 adım
+      Ort. WEZ: 8.8 adım vs 7.1 adım | Ort. Fine(<3°): 0.0 adım vs 1.0 adım | Ort. VeryFine(<1°): 0.0 adım vs 0.0 adım
+  Başlangıç: NEUTRAL    | Win: 2  | Defeat: 3  | Çarpışma: 0  | Çakılma: 3  | Karşılıklı Çak.: 0  | M.Kill (Rakip Çak.): 2  | OOB: 0  | Timeout: 0 
+      Ort. Adım: 1031 | Ort. Enerji: 9824 vs 8723 | Ort. Üstünlük: 596.5 adım vs 434.7 adım
+      Ort. WEZ: 7.9 adım vs 8.5 adım | Ort. Fine(<3°): 0.0 adım vs 0.5 adım | Ort. VeryFine(<1°): 0.0 adım vs 0.0 adım
+  Başlangıç: OFFENSIVE  | Win: 4  | Defeat: 0  | Çarpışma: 2  | Çakılma: 2  | Karşılıklı Çak.: 0  | M.Kill (Rakip Çak.): 2  | OOB: 0  | Timeout: 0 
+      Ort. Adım: 548  | Ort. Enerji: 15888 vs 10815 | Ort. Üstünlük: 406.4 adım vs 141.1 adım
+      Ort. WEZ: 10.9 adım vs 1.1 adım | Ort. Fine(<3°): 1.0 adım vs 0.2 adım | Ort. VeryFine(<1°): 0.3 adım vs 0.1 adım
+  Başlangıç: DEFENSIVE  | Win: 1  | Defeat: 8  | Çarpışma: 0  | Çakılma: 0  | Karşılıklı Çak.: 0  | M.Kill (Rakip Çak.): 1  | OOB: 0  | Timeout: 0 
+      Ort. Adım: 491  | Ort. Enerji: 12573 vs 16319 | Ort. Üstünlük: 130.8 adım vs 359.9 adım
+      Ort. WEZ: 4.9 adım vs 16.8 adım | Ort. Fine(<3°): 0.5 adım vs 1.3 adım | Ort. VeryFine(<1°): 0.0 adım vs 0.0 adım
+
+  Rakip Checkpoint: ppo_dogfight_49999360_steps.zip
+  Başlangıç: RANDOM     | Win: 5  | Defeat: 1  | Çarpışma: 0  | Çakılma: 3  | Karşılıklı Çak.: 0  | M.Kill (Rakip Çak.): 1  | OOB: 0  | Timeout: 0 
+      Ort. Adım: 1209 | Ort. Enerji: 12115 vs 10742 | Ort. Üstünlük: 534.3 adım vs 674.9 adım
+      Ort. WEZ: 10.3 adım vs 4.2 adım | Ort. Fine(<3°): 0.3 adım vs 0.3 adım | Ort. VeryFine(<1°): 0.0 adım vs 0.0 adım
+  Başlangıç: NEUTRAL    | Win: 5  | Defeat: 2  | Çarpışma: 1  | Çakılma: 2  | Karşılıklı Çak.: 0  | M.Kill (Rakip Çak.): 0  | OOB: 0  | Timeout: 0 
+      Ort. Adım: 887  | Ort. Enerji: 12564 vs 12187 | Ort. Üstünlük: 398.2 adım vs 489.2 adım
+      Ort. WEZ: 8.8 adım vs 3.6 adım | Ort. Fine(<3°): 0.5 adım vs 0.0 adım | Ort. VeryFine(<1°): 0.1 adım vs 0.0 adım
+  Başlangıç: OFFENSIVE  | Win: 4  | Defeat: 1  | Çarpışma: 0  | Çakılma: 2  | Karşılıklı Çak.: 0  | M.Kill (Rakip Çak.): 3  | OOB: 0  | Timeout: 0 
+      Ort. Adım: 1057 | Ort. Enerji: 11740 vs 10477 | Ort. Üstünlük: 567.7 adım vs 489.6 adım
+      Ort. WEZ: 7.5 adım vs 2.9 adım | Ort. Fine(<3°): 0.7 adım vs 0.0 adım | Ort. VeryFine(<1°): 0.2 adım vs 0.0 adım
+  Başlangıç: DEFENSIVE  | Win: 0  | Defeat: 9  | Çarpışma: 0  | Çakılma: 0  | Karşılıklı Çak.: 0  | M.Kill (Rakip Çak.): 1  | OOB: 0  | Timeout: 0 
+      Ort. Adım: 318  | Ort. Enerji: 16141 vs 24029 | Ort. Üstünlük: 67.5 adım vs 250.0 adım
+      Ort. WEZ: 2.5 adım vs 14.4 adım | Ort. Fine(<3°): 0.0 adım vs 1.0 adım | Ort. VeryFine(<1°): 0.0 adım vs 0.1 adım
+
+  Rakip Checkpoint: ppo_dogfight_54999296_steps.zip
+  Başlangıç: RANDOM     | Win: 4  | Defeat: 2  | Çarpışma: 1  | Çakılma: 2  | Karşılıklı Çak.: 0  | M.Kill (Rakip Çak.): 1  | OOB: 0  | Timeout: 0 
+      Ort. Adım: 1085 | Ort. Enerji: 11782 vs 10514 | Ort. Üstünlük: 631.2 adım vs 453.4 adım
+      Ort. WEZ: 13.5 adım vs 7.2 adım | Ort. Fine(<3°): 0.0 adım vs 0.6 adım | Ort. VeryFine(<1°): 0.0 adım vs 0.1 adım
+  Başlangıç: NEUTRAL    | Win: 4  | Defeat: 2  | Çarpışma: 0  | Çakılma: 2  | Karşılıklı Çak.: 0  | M.Kill (Rakip Çak.): 2  | OOB: 0  | Timeout: 0 
+      Ort. Adım: 935  | Ort. Enerji: 11851 vs 12005 | Ort. Üstünlük: 554.4 adım vs 380.5 adım
+      Ort. WEZ: 10.3 adım vs 4.2 adım | Ort. Fine(<3°): 0.8 adım vs 0.1 adım | Ort. VeryFine(<1°): 0.2 adım vs 0.0 adım
+  Başlangıç: OFFENSIVE  | Win: 4  | Defeat: 2  | Çarpışma: 0  | Çakılma: 2  | Karşılıklı Çak.: 0  | M.Kill (Rakip Çak.): 2  | OOB: 0  | Timeout: 0 
+      Ort. Adım: 615  | Ort. Enerji: 12731 vs 10748 | Ort. Üstünlük: 463.5 adım vs 151.2 adım
+      Ort. WEZ: 9.8 adım vs 3.2 adım | Ort. Fine(<3°): 1.5 adım vs 0.0 adım | Ort. VeryFine(<1°): 0.0 adım vs 0.0 adım
+  Başlangıç: DEFENSIVE  | Win: 2  | Defeat: 2  | Çarpışma: 0  | Çakılma: 6  | Karşılıklı Çak.: 0  | M.Kill (Rakip Çak.): 0  | OOB: 0  | Timeout: 0 
+      Ort. Adım: 914  | Ort. Enerji: 9958 vs 10962 | Ort. Üstünlük: 377.7 adım vs 536.2 adım
+      Ort. WEZ: 10.2 adım vs 10.2 adım | Ort. Fine(<3°): 0.4 adım vs 0.1 adım | Ort. VeryFine(<1°): 0.0 adım vs 0.0 adım
+
+  Rakip Checkpoint: ppo_dogfight_59999232_steps.zip
+  Başlangıç: RANDOM     | Win: 3  | Defeat: 3  | Çarpışma: 0  | Çakılma: 4  | Karşılıklı Çak.: 0  | M.Kill (Rakip Çak.): 0  | OOB: 0  | Timeout: 0 
+      Ort. Adım: 1400 | Ort. Enerji: 8659 vs 8901 | Ort. Üstünlük: 463.9 adım vs 935.7 adım
+      Ort. WEZ: 8.4 adım vs 15.3 adım | Ort. Fine(<3°): 0.3 adım vs 0.7 adım | Ort. VeryFine(<1°): 0.0 adım vs 0.3 adım
+  Başlangıç: NEUTRAL    | Win: 2  | Defeat: 3  | Çarpışma: 0  | Çakılma: 5  | Karşılıklı Çak.: 0  | M.Kill (Rakip Çak.): 0  | OOB: 0  | Timeout: 0 
+      Ort. Adım: 1057 | Ort. Enerji: 12413 vs 11758 | Ort. Üstünlük: 459.2 adım vs 597.6 adım
+      Ort. WEZ: 9.2 adım vs 9.5 adım | Ort. Fine(<3°): 0.0 adım vs 0.0 adım | Ort. VeryFine(<1°): 0.0 adım vs 0.0 adım
+  Başlangıç: OFFENSIVE  | Win: 3  | Defeat: 3  | Çarpışma: 0  | Çakılma: 4  | Karşılıklı Çak.: 0  | M.Kill (Rakip Çak.): 0  | OOB: 0  | Timeout: 0 
+      Ort. Adım: 873  | Ort. Enerji: 11494 vs 10397 | Ort. Üstünlük: 553.8 adım vs 319.3 adım
+      Ort. WEZ: 6.1 adım vs 5.9 adım | Ort. Fine(<3°): 1.3 adım vs 0.1 adım | Ort. VeryFine(<1°): 0.5 adım vs 0.0 adım
+  Başlangıç: DEFENSIVE  | Win: 3  | Defeat: 6  | Çarpışma: 0  | Çakılma: 0  | Karşılıklı Çak.: 0  | M.Kill (Rakip Çak.): 1  | OOB: 0  | Timeout: 0 
+      Ort. Adım: 658  | Ort. Enerji: 12486 vs 14892 | Ort. Üstünlük: 202.3 adım vs 455.9 adım
+      Ort. WEZ: 5.2 adım vs 16.2 adım | Ort. Fine(<3°): 0.3 adım vs 0.6 adım | Ort. VeryFine(<1°): 0.0 adım vs 0.1 adım
+
+  Rakip Checkpoint: ppo_dogfight_64999168_steps.zip
+  Başlangıç: RANDOM     | Win: 3  | Defeat: 3  | Çarpışma: 1  | Çakılma: 1  | Karşılıklı Çak.: 0  | M.Kill (Rakip Çak.): 2  | OOB: 0  | Timeout: 0 
+      Ort. Adım: 1100 | Ort. Enerji: 13729 vs 14310 | Ort. Üstünlük: 478.8 adım vs 621.1 adım
+      Ort. WEZ: 7.8 adım vs 7.0 adım | Ort. Fine(<3°): 0.7 adım vs 0.0 adım | Ort. VeryFine(<1°): 0.0 adım vs 0.0 adım
+  Başlangıç: NEUTRAL    | Win: 3  | Defeat: 4  | Çarpışma: 1  | Çakılma: 1  | Karşılıklı Çak.: 0  | M.Kill (Rakip Çak.): 1  | OOB: 0  | Timeout: 0 
+      Ort. Adım: 843  | Ort. Enerji: 14562 vs 14159 | Ort. Üstünlük: 388.7 adım vs 454.5 adım
+      Ort. WEZ: 5.0 adım vs 9.8 adım | Ort. Fine(<3°): 0.2 adım vs 0.2 adım | Ort. VeryFine(<1°): 0.0 adım vs 0.0 adım
+  Başlangıç: OFFENSIVE  | Win: 5  | Defeat: 2  | Çarpışma: 1  | Çakılma: 2  | Karşılıklı Çak.: 0  | M.Kill (Rakip Çak.): 0  | OOB: 0  | Timeout: 0 
+      Ort. Adım: 793  | Ort. Enerji: 10961 vs 9447 | Ort. Üstünlük: 624.4 adım vs 168.5 adım
+      Ort. WEZ: 16.7 adım vs 4.9 adım | Ort. Fine(<3°): 0.0 adım vs 0.5 adım | Ort. VeryFine(<1°): 0.0 adım vs 0.1 adım
+  Başlangıç: DEFENSIVE  | Win: 0  | Defeat: 6  | Çarpışma: 0  | Çakılma: 2  | Karşılıklı Çak.: 0  | M.Kill (Rakip Çak.): 2  | OOB: 0  | Timeout: 0 
+      Ort. Adım: 789  | Ort. Enerji: 11450 vs 14160 | Ort. Üstünlük: 205.0 adım vs 583.9 adım
+      Ort. WEZ: 2.8 adım vs 16.4 adım | Ort. Fine(<3°): 0.0 adım vs 1.1 adım | Ort. VeryFine(<1°): 0.0 adım vs 0.2 adım
+
+  Rakip Checkpoint: ppo_dogfight_69999104_steps.zip
+  Başlangıç: RANDOM     | Win: 3  | Defeat: 2  | Çarpışma: 1  | Çakılma: 3  | Karşılıklı Çak.: 0  | M.Kill (Rakip Çak.): 1  | OOB: 0  | Timeout: 0 
+      Ort. Adım: 1096 | Ort. Enerji: 11180 vs 11400 | Ort. Üstünlük: 481.4 adım vs 614.9 adım
+      Ort. WEZ: 12.3 adım vs 8.1 adım | Ort. Fine(<3°): 0.3 adım vs 0.9 adım | Ort. VeryFine(<1°): 0.0 adım vs 0.0 adım
+  Başlangıç: NEUTRAL    | Win: 3  | Defeat: 4  | Çarpışma: 0  | Çakılma: 3  | Karşılıklı Çak.: 0  | M.Kill (Rakip Çak.): 0  | OOB: 0  | Timeout: 0 
+      Ort. Adım: 1248 | Ort. Enerji: 8348 vs 8987 | Ort. Üstünlük: 588.5 adım vs 659.6 adım
+      Ort. WEZ: 9.1 adım vs 13.5 adım | Ort. Fine(<3°): 0.4 adım vs 1.9 adım | Ort. VeryFine(<1°): 0.0 adım vs 0.3 adım
+  Başlangıç: OFFENSIVE  | Win: 7  | Defeat: 2  | Çarpışma: 0  | Çakılma: 1  | Karşılıklı Çak.: 0  | M.Kill (Rakip Çak.): 0  | OOB: 0  | Timeout: 0 
+      Ort. Adım: 593  | Ort. Enerji: 16253 vs 13698 | Ort. Üstünlük: 411.2 adım vs 181.6 adım
+      Ort. WEZ: 11.8 adım vs 5.0 adım | Ort. Fine(<3°): 0.1 adım vs 0.5 adım | Ort. VeryFine(<1°): 0.0 adım vs 0.1 adım
+  Başlangıç: DEFENSIVE  | Win: 0  | Defeat: 5  | Çarpışma: 0  | Çakılma: 3  | Karşılıklı Çak.: 0  | M.Kill (Rakip Çak.): 2  | OOB: 0  | Timeout: 0 
+      Ort. Adım: 796  | Ort. Enerji: 9003 vs 9904 | Ort. Üstünlük: 167.1 adım vs 629.0 adım
+      Ort. WEZ: 1.3 adım vs 12.2 adım | Ort. Fine(<3°): 0.2 adım vs 1.2 adım | Ort. VeryFine(<1°): 0.0 adım vs 0.0 adım
+
+  Rakip Checkpoint: ppo_dogfight_74999040_steps.zip
+  Başlangıç: RANDOM     | Win: 3  | Defeat: 1  | Çarpışma: 0  | Çakılma: 6  | Karşılıklı Çak.: 0  | M.Kill (Rakip Çak.): 0  | OOB: 0  | Timeout: 0 
+      Ort. Adım: 1222 | Ort. Enerji: 9075 vs 7574 | Ort. Üstünlük: 427.9 adım vs 794.3 adım
+      Ort. WEZ: 6.7 adım vs 3.3 adım | Ort. Fine(<3°): 0.3 adım vs 0.0 adım | Ort. VeryFine(<1°): 0.0 adım vs 0.0 adım
+  Başlangıç: NEUTRAL    | Win: 4  | Defeat: 1  | Çarpışma: 1  | Çakılma: 1  | Karşılıklı Çak.: 0  | M.Kill (Rakip Çak.): 3  | OOB: 0  | Timeout: 0 
+      Ort. Adım: 1281 | Ort. Enerji: 9930 vs 9327 | Ort. Üstünlük: 674.1 adım vs 607.2 adım
+      Ort. WEZ: 11.5 adım vs 10.2 adım | Ort. Fine(<3°): 1.6 adım vs 0.0 adım | Ort. VeryFine(<1°): 0.6 adım vs 0.0 adım
+  Başlangıç: OFFENSIVE  | Win: 6  | Defeat: 2  | Çarpışma: 0  | Çakılma: 1  | Karşılıklı Çak.: 0  | M.Kill (Rakip Çak.): 1  | OOB: 0  | Timeout: 0 
+      Ort. Adım: 836  | Ort. Enerji: 12923 vs 11052 | Ort. Üstünlük: 566.4 adım vs 270.0 adım
+      Ort. WEZ: 10.4 adım vs 4.7 adım | Ort. Fine(<3°): 0.7 adım vs 0.0 adım | Ort. VeryFine(<1°): 0.0 adım vs 0.0 adım
+  Başlangıç: DEFENSIVE  | Win: 2  | Defeat: 5  | Çarpışma: 0  | Çakılma: 1  | Karşılıklı Çak.: 0  | M.Kill (Rakip Çak.): 2  | OOB: 0  | Timeout: 0 
+      Ort. Adım: 471  | Ort. Enerji: 13275 vs 17263 | Ort. Üstünlük: 209.4 adım vs 262.0 adım
+      Ort. WEZ: 3.9 adım vs 8.6 adım | Ort. Fine(<3°): 0.0 adım vs 1.8 adım | Ort. VeryFine(<1°): 0.0 adım vs 0.1 adım
+
+  Rakip Checkpoint: ppo_dogfight_79998976_steps.zip
+  Başlangıç: RANDOM     | Win: 6  | Defeat: 1  | Çarpışma: 1  | Çakılma: 1  | Karşılıklı Çak.: 0  | M.Kill (Rakip Çak.): 1  | OOB: 0  | Timeout: 0 
+      Ort. Adım: 950  | Ort. Enerji: 13597 vs 13501 | Ort. Üstünlük: 509.2 adım vs 440.4 adım
+      Ort. WEZ: 15.3 adım vs 8.3 adım | Ort. Fine(<3°): 0.3 adım vs 0.8 adım | Ort. VeryFine(<1°): 0.0 adım vs 0.0 adım
+  Başlangıç: NEUTRAL    | Win: 4  | Defeat: 4  | Çarpışma: 1  | Çakılma: 0  | Karşılıklı Çak.: 0  | M.Kill (Rakip Çak.): 1  | OOB: 0  | Timeout: 0 
+      Ort. Adım: 1003 | Ort. Enerji: 13050 vs 12395 | Ort. Üstünlük: 560.4 adım vs 442.8 adım
+      Ort. WEZ: 12.6 adım vs 11.9 adım | Ort. Fine(<3°): 0.0 adım vs 1.1 adım | Ort. VeryFine(<1°): 0.0 adım vs 0.4 adım
+  Başlangıç: OFFENSIVE  | Win: 6  | Defeat: 1  | Çarpışma: 0  | Çakılma: 1  | Karşılıklı Çak.: 0  | M.Kill (Rakip Çak.): 2  | OOB: 0  | Timeout: 0 
+      Ort. Adım: 602  | Ort. Enerji: 12995 vs 10740 | Ort. Üstünlük: 484.6 adım vs 117.6 adım
+      Ort. WEZ: 15.0 adım vs 2.1 adım | Ort. Fine(<3°): 0.6 adım vs 0.0 adım | Ort. VeryFine(<1°): 0.0 adım vs 0.0 adım
+  Başlangıç: DEFENSIVE  | Win: 1  | Defeat: 7  | Çarpışma: 0  | Çakılma: 1  | Karşılıklı Çak.: 0  | M.Kill (Rakip Çak.): 1  | OOB: 0  | Timeout: 0 
+      Ort. Adım: 613  | Ort. Enerji: 13152 vs 15683 | Ort. Üstünlük: 239.8 adım vs 372.8 adım
+      Ort. WEZ: 3.0 adım vs 13.8 adım | Ort. Fine(<3°): 0.6 adım vs 0.6 adım | Ort. VeryFine(<1°): 0.0 adım vs 0.0 adım
+
+  Rakip Checkpoint: ppo_dogfight_84998912_steps.zip
+  Başlangıç: RANDOM     | Win: 3  | Defeat: 3  | Çarpışma: 0  | Çakılma: 4  | Karşılıklı Çak.: 0  | M.Kill (Rakip Çak.): 0  | OOB: 0  | Timeout: 0 
+      Ort. Adım: 993  | Ort. Enerji: 10865 vs 11007 | Ort. Üstünlük: 436.4 adım vs 556.2 adım
+      Ort. WEZ: 8.9 adım vs 11.7 adım | Ort. Fine(<3°): 0.4 adım vs 2.1 adım | Ort. VeryFine(<1°): 0.0 adım vs 0.1 adım
+  Başlangıç: NEUTRAL    | Win: 4  | Defeat: 4  | Çarpışma: 0  | Çakılma: 2  | Karşılıklı Çak.: 0  | M.Kill (Rakip Çak.): 0  | OOB: 0  | Timeout: 0 
+      Ort. Adım: 893  | Ort. Enerji: 12675 vs 12811 | Ort. Üstünlük: 362.2 adım vs 530.7 adım
+      Ort. WEZ: 10.2 adım vs 10.1 adım | Ort. Fine(<3°): 0.0 adım vs 0.4 adım | Ort. VeryFine(<1°): 0.0 adım vs 0.2 adım
+  Başlangıç: OFFENSIVE  | Win: 8  | Defeat: 1  | Çarpışma: 1  | Çakılma: 0  | Karşılıklı Çak.: 0  | M.Kill (Rakip Çak.): 0  | OOB: 0  | Timeout: 0 
+      Ort. Adım: 613  | Ort. Enerji: 15272 vs 12757 | Ort. Üstünlük: 415.8 adım vs 196.8 adım
+      Ort. WEZ: 14.9 adım vs 1.8 adım | Ort. Fine(<3°): 1.3 adım vs 0.0 adım | Ort. VeryFine(<1°): 0.0 adım vs 0.0 adım
+  Başlangıç: DEFENSIVE  | Win: 3  | Defeat: 4  | Çarpışma: 0  | Çakılma: 2  | Karşılıklı Çak.: 0  | M.Kill (Rakip Çak.): 1  | OOB: 0  | Timeout: 0 
+      Ort. Adım: 978  | Ort. Enerji: 11707 vs 12902 | Ort. Üstünlük: 312.0 adım vs 665.7 adım
+      Ort. WEZ: 8.1 adım vs 11.0 adım | Ort. Fine(<3°): 0.0 adım vs 0.3 adım | Ort. VeryFine(<1°): 0.0 adım vs 0.0 adım
+
+  Rakip Checkpoint: ppo_dogfight_89998848_steps.zip
+  Başlangıç: RANDOM     | Win: 6  | Defeat: 3  | Çarpışma: 0  | Çakılma: 1  | Karşılıklı Çak.: 0  | M.Kill (Rakip Çak.): 0  | OOB: 0  | Timeout: 0 
+      Ort. Adım: 1049 | Ort. Enerji: 13797 vs 12360 | Ort. Üstünlük: 537.1 adım vs 512.3 adım
+      Ort. WEZ: 12.7 adım vs 6.0 adım | Ort. Fine(<3°): 1.4 adım vs 0.2 adım | Ort. VeryFine(<1°): 0.2 adım vs 0.0 adım
+  Başlangıç: NEUTRAL    | Win: 5  | Defeat: 3  | Çarpışma: 1  | Çakılma: 0  | Karşılıklı Çak.: 0  | M.Kill (Rakip Çak.): 1  | OOB: 0  | Timeout: 0 
+      Ort. Adım: 854  | Ort. Enerji: 14311 vs 13054 | Ort. Üstünlük: 524.3 adım vs 329.7 adım
+      Ort. WEZ: 14.8 adım vs 10.6 adım | Ort. Fine(<3°): 1.8 adım vs 0.4 adım | Ort. VeryFine(<1°): 0.0 adım vs 0.1 adım
+  Başlangıç: OFFENSIVE  | Win: 6  | Defeat: 1  | Çarpışma: 0  | Çakılma: 2  | Karşılıklı Çak.: 0  | M.Kill (Rakip Çak.): 1  | OOB: 0  | Timeout: 0 
+      Ort. Adım: 682  | Ort. Enerji: 16116 vs 11596 | Ort. Üstünlük: 508.6 adım vs 173.2 adım
+      Ort. WEZ: 11.0 adım vs 2.5 adım | Ort. Fine(<3°): 1.2 adım vs 0.0 adım | Ort. VeryFine(<1°): 0.0 adım vs 0.0 adım
+  Başlangıç: DEFENSIVE  | Win: 1  | Defeat: 7  | Çarpışma: 0  | Çakılma: 0  | Karşılıklı Çak.: 0  | M.Kill (Rakip Çak.): 2  | OOB: 0  | Timeout: 0 
+      Ort. Adım: 700  | Ort. Enerji: 11512 vs 13289 | Ort. Üstünlük: 192.1 adım vs 508.4 adım
+      Ort. WEZ: 2.0 adım vs 17.1 adım | Ort. Fine(<3°): 0.0 adım vs 3.2 adım | Ort. VeryFine(<1°): 0.0 adım vs 0.2 adım
+
+  Rakip Checkpoint: ppo_dogfight_94998784_steps.zip
+  Başlangıç: RANDOM     | Win: 2  | Defeat: 5  | Çarpışma: 0  | Çakılma: 2  | Karşılıklı Çak.: 0  | M.Kill (Rakip Çak.): 1  | OOB: 0  | Timeout: 0 
+      Ort. Adım: 1048 | Ort. Enerji: 10768 vs 11942 | Ort. Üstünlük: 453.7 adım vs 594.2 adım
+      Ort. WEZ: 7.8 adım vs 11.7 adım | Ort. Fine(<3°): 0.8 adım vs 0.2 adım | Ort. VeryFine(<1°): 0.0 adım vs 0.0 adım
+  Başlangıç: NEUTRAL    | Win: 4  | Defeat: 1  | Çarpışma: 1  | Çakılma: 3  | Karşılıklı Çak.: 0  | M.Kill (Rakip Çak.): 1  | OOB: 0  | Timeout: 0 
+      Ort. Adım: 922  | Ort. Enerji: 11968 vs 12120 | Ort. Üstünlük: 400.1 adım vs 521.8 adım
+      Ort. WEZ: 8.5 adım vs 8.2 adım | Ort. Fine(<3°): 0.0 adım vs 0.4 adım | Ort. VeryFine(<1°): 0.0 adım vs 0.0 adım
+  Başlangıç: OFFENSIVE  | Win: 8  | Defeat: 1  | Çarpışma: 0  | Çakılma: 1  | Karşılıklı Çak.: 0  | M.Kill (Rakip Çak.): 0  | OOB: 0  | Timeout: 0 
+      Ort. Adım: 750  | Ort. Enerji: 12444 vs 9932 | Ort. Üstünlük: 583.4 adım vs 166.1 adım
+      Ort. WEZ: 15.6 adım vs 2.9 adım | Ort. Fine(<3°): 0.0 adım vs 0.4 adım | Ort. VeryFine(<1°): 0.0 adım vs 0.0 adım
+  Başlangıç: DEFENSIVE  | Win: 1  | Defeat: 4  | Çarpışma: 0  | Çakılma: 4  | Karşılıklı Çak.: 0  | M.Kill (Rakip Çak.): 1  | OOB: 0  | Timeout: 0 
+      Ort. Adım: 829  | Ort. Enerji: 10792 vs 11802 | Ort. Üstünlük: 265.7 adım vs 563.1 adım
+      Ort. WEZ: 4.4 adım vs 7.9 adım | Ort. Fine(<3°): 0.2 adım vs 1.6 adım | Ort. VeryFine(<1°): 0.0 adım vs 0.1 adım
+
+  Rakip Checkpoint: ppo_dogfight_99998720_steps.zip
+  Başlangıç: RANDOM     | Win: 4  | Defeat: 1  | Çarpışma: 1  | Çakılma: 4  | Karşılıklı Çak.: 0  | M.Kill (Rakip Çak.): 0  | OOB: 0  | Timeout: 0 
+      Ort. Adım: 1165 | Ort. Enerji: 11294 vs 9934 | Ort. Üstünlük: 682.4 adım vs 482.4 adım
+      Ort. WEZ: 8.4 adım vs 3.3 adım | Ort. Fine(<3°): 0.0 adım vs 0.9 adım | Ort. VeryFine(<1°): 0.0 adım vs 0.0 adım
+  Başlangıç: NEUTRAL    | Win: 4  | Defeat: 1  | Çarpışma: 1  | Çakılma: 4  | Karşılıklı Çak.: 0  | M.Kill (Rakip Çak.): 0  | OOB: 0  | Timeout: 0 
+      Ort. Adım: 967  | Ort. Enerji: 12066 vs 11414 | Ort. Üstünlük: 558.6 adım vs 408.7 adım
+      Ort. WEZ: 10.7 adım vs 5.7 adım | Ort. Fine(<3°): 0.0 adım vs 0.0 adım | Ort. VeryFine(<1°): 0.0 adım vs 0.0 adım
+  Başlangıç: OFFENSIVE  | Win: 3  | Defeat: 1  | Çarpışma: 1  | Çakılma: 4  | Karşılıklı Çak.: 0  | M.Kill (Rakip Çak.): 1  | OOB: 0  | Timeout: 0 
+      Ort. Adım: 849  | Ort. Enerji: 11442 vs 9340 | Ort. Üstünlük: 610.9 adım vs 238.4 adım
+      Ort. WEZ: 7.2 adım vs 4.4 adım | Ort. Fine(<3°): 0.0 adım vs 0.0 adım | Ort. VeryFine(<1°): 0.0 adım vs 0.0 adım

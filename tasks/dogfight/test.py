@@ -6,6 +6,7 @@ from stable_baselines3 import PPO
 import numpy as np
 import rerun as rr
 from tasks.dogfight.dogfight import SelfPlayDogfightEnv
+from tasks.run_metadata import read_run_metadata
 from scipy.spatial.transform import Rotation as R
 import torch
 import zipfile
@@ -33,29 +34,29 @@ def latest_checkpoint():
     return None
 
 
+def _agent_format(checkpoint_path):
+    """Read use_temporal_stack/temporal_stack_lags from the checkpoint's own
+    run config.json, so mismatched-format checkpoints (e.g. Exp 12.2's plain
+    112-dim vs Exp 12.3.2's 140-dim additive stack) can be told apart."""
+    # Exp 12.3's two runs predate the temporal_stack_lags config field --
+    # use_temporal_stack=true but no recorded lags. They used the old 4-frame
+    # replace scheme (100,2,1,0), not today's class default (100,3,2,1,0,
+    # Exp 12.3.2's additive scheme), so fall back to the historical value.
+    LEGACY_LAGS_FALLBACK = (100, 2, 1, 0)
+    try:
+        cfg = read_run_metadata(str(Path(checkpoint_path).parent))
+        use_temporal = bool(cfg.get("use_temporal_stack", False))
+        lags = cfg.get("temporal_stack_lags") or (LEGACY_LAGS_FALLBACK if use_temporal else None)
+        return use_temporal, lags
+    except Exception:
+        return False, None
+
+
 def test_dogfight(
     dummy=True, opponent="straight", checkpoint_a=None, checkpoint_b=None
 ):
     print("Egitilmis Dogfight modeli test ediliyor...")
 
-    # 1. Ortami baslat. Dummy modunda agent_1 tek RL ajani, agent_2 scripted rakip;
-    # bu yuzden ortam egitimle ayni kurulumda calistirilmali. `opponent` sadece dummy
-    # modda etkili ("straight" = egitim setup'i, "weaving"/"defensive" = eval-time
-    # genelleme problari -- bkz. SelfPlayDogfightEnv._drive_scripted_opponent).
-    base_env = SelfPlayDogfightEnv(
-        render_mode="debug", dummy_opponent=dummy, opponent_behavior=opponent
-    )
-    env = ss.black_death_v3(base_env)
-    env = ss.frame_stack_v1(env, stack_size=4)
-    env = ss.pettingzoo_env_to_vec_env_v1(env)
-    env = ss.concat_vec_envs_v1(
-        env, num_vec_envs=1, num_cpus=1, base_class="stable_baselines3"
-    )
-
-    # Self-play (dummy=False): --checkpoint-b lets agent_0/agent_1 use two different
-    # models, predicted separately (obs[0:1] / obs[1:2]). Without it, one model
-    # (checkpoint_a, or the latest) is batch-predicted over both slots -- a mirror
-    # match against itself, same as before.
     checkpoint_a = checkpoint_a or latest_checkpoint()
     model = None
     model_b = None
@@ -69,6 +70,61 @@ def test_dogfight(
         print(f"Model bulunamadi ({e}), uclaklar rastgele hareket edecek (Dummy Test).")
         model = None
 
+    # Exp 12.3/12.3.2 checkpoints compose their own observation stack
+    # (use_temporal_stack) instead of the plain SuperSuit frame_stack_v1 path
+    # below. Detect this per-checkpoint so old (Exp <=12.2) and new
+    # (temporal-stack) models can be pitted against each other correctly.
+    use_temporal_a, lags_a = _agent_format(checkpoint_a) if model else (False, None)
+    if model_b is not None:
+        use_temporal_b, lags_b = _agent_format(checkpoint_b)
+    else:
+        # Mirror match (checkpoint_b omitted) or dummy opponent: agent_2 is
+        # driven by the same model/format as agent_1, not an independent one.
+        use_temporal_b, lags_b = use_temporal_a, lags_a
+    temporal_mode = not dummy and (use_temporal_a or use_temporal_b)
+
+    if temporal_mode:
+        # One or both sides need the composed stack; SuperSuit's uniform
+        # frame_stack_v1 can't produce it, so drive the raw env directly.
+        if use_temporal_a and use_temporal_b and tuple(lags_a) != tuple(lags_b):
+            raise ValueError(
+                f"checkpoint_a and checkpoint_b use different temporal_stack_lags "
+                f"({lags_a} vs {lags_b}) -- not supported, pick a shared format."
+            )
+        lags = tuple(lags_a) if use_temporal_a else tuple(lags_b)
+        if not use_temporal_a and tuple(lags[-4:]) != (3, 2, 1, 0):
+            raise ValueError(
+                f"checkpoint_a is a plain (Exp <=12.2) 112-dim model, but the other "
+                f"side's temporal_stack_lags {lags} doesn't end in (3,2,1,0), so its "
+                f"last 112 dims aren't the standard [t-3,t-2,t-1,t] block checkpoint_a "
+                f"expects -- can't slice a compatible observation for it."
+            )
+        if not use_temporal_b and checkpoint_b and tuple(lags[-4:]) != (3, 2, 1, 0):
+            raise ValueError(
+                f"checkpoint_b is a plain (Exp <=12.2) 112-dim model, but the other "
+                f"side's temporal_stack_lags {lags} doesn't end in (3,2,1,0), so its "
+                f"last 112 dims aren't the standard [t-3,t-2,t-1,t] block checkpoint_b "
+                f"expects -- can't slice a compatible observation for it."
+            )
+        env = SelfPlayDogfightEnv(
+            render_mode="debug", dummy_opponent=False,
+            stack_size=1, use_temporal_stack=True, temporal_stack_lags=lags,
+        )
+    else:
+        # 1. Ortami baslat. Dummy modunda agent_1 tek RL ajani, agent_2 scripted rakip;
+        # bu yuzden ortam egitimle ayni kurulumda calistirilmali. `opponent` sadece dummy
+        # modda etkili ("straight" = egitim setup'i, "weaving"/"defensive" = eval-time
+        # genelleme problari -- bkz. SelfPlayDogfightEnv._drive_scripted_opponent).
+        base_env = SelfPlayDogfightEnv(
+            render_mode="debug", dummy_opponent=dummy, opponent_behavior=opponent
+        )
+        env = ss.black_death_v3(base_env)
+        env = ss.frame_stack_v1(env, stack_size=4)
+        env = ss.pettingzoo_env_to_vec_env_v1(env)
+        env = ss.concat_vec_envs_v1(
+            env, num_vec_envs=1, num_cpus=1, base_class="stable_baselines3"
+        )
+
     # 2. Rerun baslatma
     rr.init("F16_Dogfight_Arena", spawn=True)
 
@@ -81,7 +137,14 @@ def test_dogfight(
     rr.log("radar/agent_0/model", rr.Asset3D(path=str(REPO_ROOT / "static/f16.glb")))
     rr.log("radar/agent_1/model", rr.Asset3D(path=str(REPO_ROOT / "static/f16.glb")))
 
-    obs = env.reset()
+    def temporal_reset():
+        obs_dict, _infos = env.reset()
+        return obs_dict["agent_1"], obs_dict["agent_2"]
+
+    if temporal_mode:
+        obs_a, obs_b = temporal_reset()
+    else:
+        obs = env.reset()
 
     trajectories = {"agent_0": [], "agent_1": []}
     origin_lat = None
@@ -90,22 +153,48 @@ def test_dogfight(
     print("Simulasyon basladi! Izlemek icin Rerun motoruna gecin...")
 
     for step in range(10000):
-        if model_b is not None:
+        if temporal_mode:
+            # -112: (not a hardcoded [28:140]) so this stays correct for any
+            # richer-format width (140, 168, ...) as long as its lags end in
+            # (3,2,1,0) -- already enforced above -- since the trailing 112
+            # columns are always exactly [t-3,t-2,t-1,t] regardless of how
+            # many longer-lag frames precede them.
+            obs_a_in = obs_a if use_temporal_a else obs_a[-112:]
+            obs_b_in = obs_b if use_temporal_b else obs_b[-112:]
+            action_a, _ = model.predict(obs_a_in, deterministic=False)
+            action_b, _ = (model_b if model_b is not None else model).predict(obs_b_in, deterministic=False)
+            action = np.stack([action_a, action_b], axis=0)
+            obs_dict, rewards_dict, terms_dict, truncs_dict, infos_dict = env.step(
+                {"agent_1": action_a, "agent_2": action_b}
+            )
+            done = any(terms_dict.values()) or any(truncs_dict.values()) or not env.agents
+            rewards = [rewards_dict.get("agent_1", 0.0), rewards_dict.get("agent_2", 0.0)]
+            infos = [infos_dict.get("agent_1", {}), infos_dict.get("agent_2", {})]
+            dones = [done, done]
+            if "agent_1" in obs_dict:
+                obs_a = obs_dict["agent_1"]
+            if "agent_2" in obs_dict:
+                obs_b = obs_dict["agent_2"]
+        elif model_b is not None:
             action_a, _ = model.predict(obs[0:1], deterministic=False)
             action_b, _ = model_b.predict(obs[1:2], deterministic=False)
             action = np.concatenate([action_a, action_b], axis=0)
+            obs, rewards, dones, infos = env.step(action)
         elif model:
             action, _states = model.predict(obs, deterministic=False)
+            obs, rewards, dones, infos = env.step(action)
         else:
             action = np.array([env.action_space.sample() for _ in range(env.num_envs)])
-
-        obs, rewards, dones, infos = env.step(action)
+            obs, rewards, dones, infos = env.step(action)
 
         if any(dones):
             print(f"bitti! Adim: {step} | Ortam sifirlaniyor...")
             trajectories["agent_0"].clear()
             trajectories["agent_1"].clear()
-            obs = env.reset()
+            if temporal_mode:
+                obs_a, obs_b = temporal_reset()
+            else:
+                obs = env.reset()
             origin_lat = None
             continue
 

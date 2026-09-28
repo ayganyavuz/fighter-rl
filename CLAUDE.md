@@ -102,7 +102,7 @@ Subclasses must implement: `_get_initial_conditions()`, `_get_obs(agent_id)`, `_
 ### `tasks/dogfight/dogfight.py` — `SelfPlayDogfightEnv`
 Concrete 2-agent self-play environment. Observation space: 28-dimensional normalized float32 vector covering own kinematics, aerodynamics, control surface states, relative geometry (ATA/AA angles, distance), opponent state, and specific energy (Energy Maneuverability Theory).
 
-Victory condition: maintain WEZ (Weapon Engagement Zone — within 3000 ft and ATA < 10°) for 20 consecutive steps. Termination conditions: altitude < 1000 ft (crash), distance > 150,000 ft (out of bounds), sim time > 180 s (truncation).
+Victory condition: maintain WEZ (Weapon Engagement Zone — within 3000 ft and ATA < 15°) for 15 consecutive steps (~1.0s at 60Hz/4-substep). Termination conditions: altitude < 1000 ft (crash), distance > 150,000 ft (out of bounds), sim time > 180 s (truncation).
 
 `DEFAULT_REWARD_WEIGHTS` and the constructor's default `offensive_gate_outer_ft`/`offensive_gate_span_ft` are only a fallback for ad hoc callers (`rollout_debug.py --random`); training scripts always pass these explicitly from an experiment config (see below).
 

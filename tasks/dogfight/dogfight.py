@@ -103,6 +103,8 @@ class SelfPlayDogfightEnv(BaseEnv):
     # right at offense_delta=0 would just move the same cliff problem here.
     ENERGY_TREND_LEAK_DAMPING = 3.0
 
+    TEMPORAL_STACK_LAGS = (100, 3, 2, 1, 0)
+
     # Recovery Reward (Exp 11.10): energy_trend_penalty and low_altitude_penalty
     # are both purely punitive -- they say "this is bad" but never "this
     # corrective action is good". Unlike delta_energy_reward (opponent-relative,
@@ -110,7 +112,7 @@ class SelfPlayDogfightEnv(BaseEnv):
     # unconditionally for climbing while below the threshold, regardless of the
     # opponent's state or whether the engagement is resolving. Gives the agent
     # an always-available, unilateral "bail out" incentive.
-    RECOVERY_ALT_THRESHOLD_FT = 5000.0
+    RECOVERY_ALT_THRESHOLD_FT = 3000.0
     RECOVERY_CLIMB_NORM_FPS = 200.0
 
     # Mutual head-on standoff (Exp 11.8): neither side has an angular
@@ -145,11 +147,8 @@ class SelfPlayDogfightEnv(BaseEnv):
     # repros (~5000-10000) while keeping both aircraft in the same rough band.
     IC_ENERGY_SPREAD = 0.25
 
-    # Fine Aim multiplier (Exp 11.8): wez_reward used to pay the same flat rate
-    # anywhere inside the 15deg WEZ cone, so there was no incentive to tighten
-    # the shot once inside it. Scales wez_reward up (quadratically, so the
-    # marginal gain accelerates as ATA tightens) toward FINE_AIM_MAX_MULT at a
-    # perfect 0deg lock; unchanged (1.0x) at the old 15deg edge.
+    # Fine Aim multiplier: 1.0x at the 15deg WEZ edge, FINE_AIM_MAX_MULT at a
+    # dead-on 0deg lock, linear in between. Scales wez_reward/danger_penalty.
     FINE_AIM_MAX_MULT = 3.0
 
     # Reversal bonus (Exp 11.11): offensive_reward only ever paid for the
@@ -188,6 +187,8 @@ class SelfPlayDogfightEnv(BaseEnv):
         stack_size=4,
         symmetric_wez=False,
         ic_mode="random",
+        use_temporal_stack=False,
+        temporal_stack_lags=None,
     ):
         super().__init__(number_of_agents=2, render_mode=render_mode, aircraft="f16")
 
@@ -213,6 +214,11 @@ class SelfPlayDogfightEnv(BaseEnv):
         # External callers (eval_advanced.py, rollout debug scripts) also set
         # self.ic_mode directly post-construction to force one specific mode.
         self.ic_mode = ic_mode
+        self.use_temporal_stack = bool(use_temporal_stack)
+        self.temporal_stack_lags = (
+            tuple(temporal_stack_lags) if temporal_stack_lags is not None
+            else self.TEMPORAL_STACK_LAGS
+        )
         # Opponent policies are cached at module scope (shared across this worker's
         # env instances) -- see _load_opponent_policy. Per-episode handle + obs
         # stack live on the instance.
@@ -249,8 +255,9 @@ class SelfPlayDogfightEnv(BaseEnv):
             self.action_spaces = {"agent_1": self.action_spaces["agent_1"]}
             self._dummy_alt_target = 0.0
 
+        obs_dim = 28 * len(self.temporal_stack_lags) if self.use_temporal_stack else 28
         self.observation_spaces = {
-            agent: spaces.Box(low=-1.0, high=1.0, shape=(28,), dtype=np.float32)
+            agent: spaces.Box(low=-1.0, high=1.0, shape=(obs_dim,), dtype=np.float32)
             for agent in self.possible_agents
         }
         self.prev_dist = 0
@@ -295,6 +302,14 @@ class SelfPlayDogfightEnv(BaseEnv):
         self._offensive_score_history = {
             agent: deque(maxlen=self.ENERGY_TREND_WINDOW_STEPS)
             for agent in self.possible_agents
+        }
+        # Raw (unstacked) per-agent observation history for use_temporal_stack --
+        # keyed by sim_agents, not possible_agents, since agent_2 needs its own
+        # history too in league mode even though it sits outside possible_agents
+        # there (see _drive_league_opponent).
+        self._raw_obs_history = {
+            agent: deque(maxlen=self.ENERGY_TREND_WINDOW_STEPS)
+            for agent in self.sim_agents
         }
         self.reward_components = {
             agent: {
@@ -402,6 +417,7 @@ class SelfPlayDogfightEnv(BaseEnv):
                 "first_wez_time": -1.0,
                 "total_wez_time": 0,
             }
+            self._raw_obs_history[agent] = deque(maxlen=self.ENERGY_TREND_WINDOW_STEPS)
 
         for agent in self.possible_agents:
             for key in self.reward_components[agent]:
@@ -470,18 +486,24 @@ class SelfPlayDogfightEnv(BaseEnv):
 
     def _drive_league_opponent(self):
         # Frozen-policy opponent: build agent_2's stacked observation exactly as
-        # the SuperSuit frame_stack applied to the learner (frame_stack_v1: zeros
-        # init, oldest frame first, newest appended at the end, shifting by one
-        # 28-vector each step), query the sampled policy, and map its 3-dim action
-        # onto agent_2's FDM the same way BaseEnv maps the learner's action
-        # (aileron, elevator, throttle; no rudder -- the RL action space has none).
+        # the learner receives it, query the sampled policy, and map its 3-dim
+        # action onto agent_2's FDM the same way BaseEnv maps the learner's
+        # action (aileron, elevator, throttle; no rudder -- the RL action space
+        # has none). use_temporal_stack: _get_obs already returns the composed
+        # vector, so no manual stacking needed here. Otherwise: mirror
+        # SuperSuit frame_stack_v1 manually (zeros init, oldest frame first,
+        # newest appended at the end, shifting by one 28-vector each step).
         if self._opp_policy is None:
             return
         self._fill_opponent_geometry()
         raw = self._get_obs("agent_2")
-        self._opp_stack[:-28] = self._opp_stack[28:]
-        self._opp_stack[-28:] = raw
-        action, _ = self._opp_policy.predict(self._opp_stack, deterministic=False)
+        if self.use_temporal_stack:
+            obs_vec = raw
+        else:
+            self._opp_stack[:-28] = self._opp_stack[28:]
+            self._opp_stack[-28:] = raw
+            obs_vec = self._opp_stack
+        action, _ = self._opp_policy.predict(obs_vec, deterministic=False)
         f2 = self.fdms["agent_2"]
         f2["fcs/aileron-cmd-norm"] = float(action[0])
         f2["fcs/elevator-cmd-norm"] = float(action[1])
@@ -723,7 +745,28 @@ class SelfPlayDogfightEnv(BaseEnv):
 
         obs = np.clip(obs, -1.0, 1.0)
 
-        return obs
+        if not self.use_temporal_stack:
+            return obs
+
+        # Compose the frames in temporal_stack_lags from this agent's raw-obs
+        # history instead of returning the single current frame (the outer
+        # SuperSuit frame_stack_v1 is a no-op in this mode, stack_size=1).
+        # Falls back to the current frame (implicit delta=0) for any lag not
+        # yet available early in the episode -- mirrors energy_trend_penalty's
+        # own "not ready yet" behavior (trend_p=0.0 until its window is full)
+        # rather than inventing a physically-nonsensical padding value.
+        history = self._raw_obs_history[agent_id]
+        frames = []
+        for lag in self.temporal_stack_lags:
+            if lag == 0:
+                frames.append(obs)
+            elif len(history) >= lag:
+                frames.append(history[-lag])
+            else:
+                frames.append(obs)
+        history.append(obs)
+
+        return np.concatenate(frames)
 
     def _get_info(self, agent_id):
         fdm = self.fdms[agent_id]
@@ -1100,17 +1143,12 @@ class SelfPlayDogfightEnv(BaseEnv):
 
             in_wez = current_dist < 3000.0 and ata_rad < (15.0 * np.pi / 180.0)
 
-            # Savunma (Danger Zone) Cezası -- mirrors the Fine Aim multiplier on
-            # wez_reward: flat regardless of opp_ata_rad used to mean sitting at
-            # the loose 15deg edge of the opponent's cone cost the same as being
-            # dead-center in their sights, so there was no escalating urgency to
-            # break the lock before it tightens. Now ramps 1.0x-3.0x quadratically
-            # as opp_ata_rad tightens toward 0deg, same shape/cap as FINE_AIM_MAX_MULT.
+            # Savunma (Danger Zone) Cezası -- scaled by Fine Aim multiplier.
             danger_p = 0.0
             if in_opp_wez:
                 opp_ata_deg = opp_ata_rad * 180.0 / np.pi
                 danger_quality = np.clip(1.0 - opp_ata_deg / 15.0, 0.0, 1.0)
-                danger_mult = 1.0 + (self.FINE_AIM_MAX_MULT - 1.0) * danger_quality ** 2
+                danger_mult = 1.0 + (self.FINE_AIM_MAX_MULT - 1.0) * danger_quality
                 danger_p = -2.0 * danger_mult * self.reward_weights.get("danger_penalty", 0.0)
                 step_reward += danger_p
             self.reward_components[agent_id]["danger_penalty"] = danger_p
@@ -1118,13 +1156,10 @@ class SelfPlayDogfightEnv(BaseEnv):
             wez_reward = 0.0
             # Sadece hedef biz değilsek ödül kazanılabilir (Face shot engelleme)
             if in_wez and not in_opp_wez:
-                # Fine Aim multiplier: 1.0x at the 15deg WEZ edge (old flat
-                # behavior), ramping quadratically to FINE_AIM_MAX_MULT at a
-                # perfect 0deg lock, so tightening the shot inside the cone
-                # keeps paying off instead of being flat once "in".
+                # Fine Aim multiplier (see FINE_AIM_MAX_MULT).
                 ata_deg = ata_rad * 180.0 / np.pi
                 aim_quality = np.clip(1.0 - ata_deg / 15.0, 0.0, 1.0)
-                fine_aim_mult = 1.0 + (self.FINE_AIM_MAX_MULT - 1.0) * aim_quality ** 2
+                fine_aim_mult = 1.0 + (self.FINE_AIM_MAX_MULT - 1.0) * aim_quality
                 wez_reward = 2.0 * fine_aim_mult * self.reward_weights["wez_reward"]
                 step_reward += wez_reward
                 self.tracking_time[agent_id] += 1

@@ -1,0 +1,111 @@
+name: exp12.3_stage4_temporal_stack
+
+reward_weights:
+  survival_reward: 0.0
+  g_limit_penalty: 1.0
+  action_penalty: 1.0
+  offensive_reward: 1.0
+  delta_energy_reward: 0.1
+  distance_reward: 1.0
+  wez_reward: 1.0
+  crash_penalty: 1.0
+  out_of_bounds_penalty: 1.0
+  victory_reward: 1.0
+  defeat_penalty: 1.0
+  danger_penalty: 1.0
+  collision_penalty: 1.0
+  proximity_penalty: 1.0
+  roll_penalty: 1.0
+  low_altitude_penalty: 1.0
+  time_penalty: 1.0
+  energy_trend_penalty: 1.0
+  recovery_reward: 1.0
+
+offensive_gate_outer_ft: 30000.0
+offensive_gate_span_ft: 24000.0
+
+activation_fn: relu
+net_arch:
+  pi: [256, 128, 64]
+  vf: [256, 256, 128]
+
+lr: 0.0003
+n_steps: 1024
+n_epochs: 5
+ent_coef: 0.0
+batch_size: 16384
+gamma: 0.99
+
+total_timesteps: 100000000
+
+dummy_opponent: false
+stack_size: 1  # env composes its own 4-frame stack internally, see use_temporal_stack
+num_vec_envs: 256
+clip_reward: 10.0
+
+opponent_behavior: straight  # ignored in league mode
+ic_mode: mixed  # 55% random / 10% offensive / 15% neutral / 20% defensive per reset
+init_from_checkpoint: tasks/dogfight/models_checkpoints/20260919_024443/ppo_dogfight_39999488_steps
+
+league: true
+league_snapshot_freq: 5000000
+symmetric_wez: true
+reset_log_std: 0.5
+
+use_temporal_stack: true
+
+notes: >
+  Exp 12.3 (Stage 4): same reward_weights as Exp 12.2 (energy_trend_penalty's
+  context-aware rework, distance_reward advantage-gating, HEAD_ON_CAP_FT/
+  HEAD_ON_GATE_RAD narrowing -- all unchanged code, all still active) -- the
+  only change this round is the observation itself.
+
+  Hypothesis: energy_trend_penalty is computed over a ENERGY_TREND_WINDOW_STEPS
+  (~6.7s) window, but the observation only ever exposes ~0.27s of history (the
+  default 4-frame stack [t-3,t-2,t-1,t]), so the reward is not a function of
+  what the agent can see (non-Markovian) -- the same state can score
+  differently depending on unobserved history. This plausibly explains why
+  energy_trend_penalty has historically been slow/inconsistent to learn (Exp
+  11.8, 11.9, and 12.2 itself all show a real improvement that later plateaus
+  or softens). This experiment tests whether giving the agent that missing
+  context helps it learn faster/further, without changing the reward itself.
+
+  Fix: SelfPlayDogfightEnv.use_temporal_stack swaps the observation stack's
+  composition from [t-3,t-2,t-1,t] to [t-100,t-2,t-1,t] (see
+  TEMPORAL_STACK_LAGS in dogfight.py) -- t-3 was the most redundant of the old
+  4 (nearly identical to t-2/t-1), so it's the cheapest slot to give up; the
+  other three stay consecutive to preserve short-term momentum estimation.
+  t-100 exactly matches ENERGY_TREND_WINDOW_STEPS, and because own
+  specific-energy and ATA/AA (which offensive_score is derived from) are
+  already raw observation dims, this hands the network a strict superset of
+  the two hand-computed deltas energy_trend_penalty itself uses -- not just
+  those two numbers, the agent's full raw state from 6.7s ago. Considered
+  instead adding 2 explicit scalar deltas to the observation (28->30 dims);
+  rejected because it would need partial-surgery warm-starting to preserve
+  existing checkpoints and is strictly subsumed by the raw-frame approach
+  (the network can already compute those deltas itself from t vs t-100).
+
+  Observation width is unchanged (28x4=112) -- only which 4 frames get
+  concatenated changed -- so no architecture surgery: this is a plain full
+  warm-start from Stage 3, same as every prior Stage 4 experiment.
+  stack_size=1 makes the outer SuperSuit frame_stack_v1 wrapper a no-op; the
+  env itself returns the already-composed 112-dim vector.
+
+  Caveat: eval_advanced.py updated to support this (same-format matchups
+  only, old-vs-new not yet supported since use_temporal_stack is a single
+  env-wide flag, not per-agent). rollout_debug.py and similar tools that
+  manually push-stack raw 28-dim observations still need the same treatment
+  before pointing them at this run's checkpoints.
+
+  Additional change this round (not just the observation): wez_reward and
+  danger_penalty's Fine Aim multiplier (FINE_AIM_MAX_MULT, dogfight.py) is
+  now linear in tracking angle instead of quadratic. Two measured reasons: a
+  quadratic ramp gives almost no gradient in the 9-15deg band (2.0->2.64
+  going from 15deg to 9deg), and eval_advanced.py telemetry on the 12.2
+  checkpoint shows the agent spends 12.1 avg WEZ steps/episode but only 0.7
+  of those under 3deg and 0.1 under 1deg -- over 94% of WEZ time is spent in
+  exactly the band the quadratic shape barely rewards. Linear spreads the
+  incentive proportionally across the whole 15deg cone instead. Bundled into
+  this run rather than its own experiment since the two changes (observation
+  composition vs. reward curve shape) are independent and separable in
+  analysis regardless of being trained together.

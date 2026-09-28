@@ -1621,3 +1621,76 @@ Config: `exp12.2_stage4_energy_trend_reworked.yaml` — `energy_trend_penalty` r
 - **DEFENSIVE recovered for the first time in months**: the entire Exp 11-12.1 lineage had been stuck in the 18-28% band; 12.2 pushes it to **32.1%** — nearly matching the single best point in the whole lineage, the earliest/rawest model (`20260911_124430@50M`, 33.0%).
 - In the matchup-average metrics (us vs opponent), 12.2's **"advantage" gap (587.3 vs 400.5, +186.8) and WEZ-time gap (12.1 vs 7.2)** are the largest positive margins in the project's history — it isn't just winning more, it's winning more decisively.
 - The same improvement shows up in DEFENSIVE specifically: our own WEZ time (6.9) is the highest in the lineage, and the opponent's WEZ time against us (11.0) is among the lowest — both getting tracked less and tracking back more. Not "solved," but its best state yet.
+
+### Exp 12.3: Temporal observation stack (`use_temporal_stack`)
+
+**Problem:** `energy_trend_penalty` is computed over a ~6.7s window, but the observation only ever exposes ~0.27s of history (the default 4-frame stack `[t-3,t-2,t-1,t]`) — the reward isn't a function of what the agent can see, which plausibly explains why it's historically been slow/inconsistent to learn (11.8, 11.9, and 12.2 itself all plateau/soften after initial gains).
+
+**Fix:** same reward weights as 12.2, unchanged. Only the observation stack's composition changes: `SelfPlayDogfightEnv.use_temporal_stack` swaps `[t-3,t-2,t-1,t]` for `[t-100,t-2,t-1,t]` (`TEMPORAL_STACK_LAGS` in `dogfight.py`) — t-3 dropped as the most redundant of the old 4, the other three stay consecutive to keep short-term momentum estimation intact. t-100 matches `ENERGY_TREND_WINDOW_STEPS` exactly, and since own specific-energy and ATA/AA are already raw obs dims, this hands the network a strict superset of the two hand-computed deltas the reward itself uses. Observation width is unchanged (28×4=112, just a different 4 frames), so this is a plain full warm-start from Stage 3 like every prior Stage 4 experiment — no architecture surgery.
+
+Config: `exp12.3_stage4_temporal_stack.yaml` — `stack_size: 1` (outer SuperSuit `frame_stack_v1` becomes a no-op; the env composes its own 112-dim internally). Verified via smoke tests: correct shapes/alignment for both the learner and the frozen league opponent, in both `use_temporal_stack` on/off (no regression to the existing path). `eval_advanced.py` updated to support evaluating same-format matchups (old-vs-old or new-vs-new); mixed old-vs-new matchups aren't valid yet since `use_temporal_stack` is a single env-wide flag, not per-agent.
+
+**Also bundled in:** `wez_reward`/`danger_penalty`'s Fine Aim multiplier (`FINE_AIM_MAX_MULT`) changed from quadratic to linear in tracking angle. Exp 12.2's own eval telemetry: agent averages ~12 WEZ steps/episode but only 0.7 of those under 3° and 0.1 under 1° — over 94% of WEZ time is spent in the 3-15° band, where the old quadratic curve barely moved (15°→9° only went 1.0x→1.32x). Linear spreads the incentive across the whole cone instead of concentrating it near a 0° lock the agent almost never reaches.
+
+**Result: goal not achieved.** First run (`20260919_024443`, Stage3 warm-start) opened with a severe crash spike (~44% of episodes at step 0, vs 12.2's ~3%) — repurposing the t-3 slot gave the inherited Stage3 weights a meaning they'd never seen, and control degraded until the network relearned it. Crash rate recovered but every quality metric (winrate, `energy_trend_penalty`, `ep_rew_mean`) plateaued hard around 25-45M and stopped improving; head-to-head checkpoint matches confirmed this was real, not just a tougher self-play pool (unlike 12.1/12.2, where the same test showed healthy monotonic improvement) — LATE couldn't beat EARLY convincingly (~45-50% winrate, high draw rate) despite beating PEAK.
+
+Restarted (`20260919_141208`) from the 40M checkpoint with a fresh optimizer/league pool and `reset_log_std: 0.5`, to see if it was stuck rather than structurally capped. This broke past the original plateau (winrate/`energy_trend_penalty` both improved beyond the 40M ceiling) — but then plateaued and declined again on its own, peaking around 25-30M and softening afterward, with the same non-transitive, weak LATE-vs-EARLY head-to-head result recurring. Rollout telemetry explained the mechanism: the agent flies one continuous, uninterrupted altitude/energy bleed per episode (not oscillation) rather than a stable pattern, and `g_limit_penalty` degrades steadily over training (-0.5 for 12.2 vs -6.6 for this run by 36M). Verdict: repurposing t-3 for t-100 carries a persistent structural cost, not just a one-time warm-start transient — moving to an additive design instead of a replacement (Exp 12.3.2).
+
+### Exp 12.3.2: Additive temporal stack (`temporal_stack_lags=(100,3,2,1,0)`) (20260920_085039)
+
+**Hypothesis:** 12.3's failure came from *repurposing* the t-3 slot, not from adding t-100 itself — a network that keeps the original `[t-3,t-2,t-1,t]` block intact and gets t-100 as a genuine 5th frame should warm-start cleanly (no wrong prior) and avoid the non-transitive head-to-head weakness seen in both 12.3 attempts.
+
+**Fix:** `temporal_stack_lags=(100,3,2,1,0)`, 28×5=140-dim obs (up from 112). Warm-started via a one-off "widening surgery": zero-init the new 28 leading input columns of `mlp_extractor.policy_net.0`/`value_net.0`, copy the donor's existing 112 columns unchanged into the trailing block — verified mathematically behavior-preserving (0.0 max action-mean diff vs donor on reset). Donor = Stage3's raw checkpoint (`stage3_widened_seed`), per explicit choice to avoid inheriting any of 12.2's own idiosyncrasies. `VecNormalize.load()`'s obs-shape assertion (blocks loading a 112-dim `.pkl` into a 140-dim venv) fixed with a fallback that copies just `ret_rms` from the old object.
+
+**Results at 90M steps (`ppo_dogfight_89998848_steps`):**
+
+- **PEAK/LATE/EARLY tournament** (same method as 12.2/12.3): LATE-vs-EARLY 55%, LATE-vs-PEAK 60%, PEAK-vs-EARLY 75% — non-transitive weakness still present but improved vs both prior 12.3 attempts (45%, then 50%).
+- **Direct 12.2-vs-12.3.2 match** (both @90M, mixed-format via obs slicing, verified 0.0 alignment error), 100 episodes/scenario:
+
+| Scenario | 12.2 win% | 12.3.2 win% | draw% |
+|---|---|---|---|
+| RANDOM | 25 | **52** | 23 |
+| NEUTRAL | 38 | **47** | 15 |
+| OFFENSIVE | **57** | 30 | 13 |
+| DEFENSIVE | 18 | **73** | 9 |
+| **TOTAL** | 34.5 | **50.5** | 15 |
+
+12.3.2 wins head-to-head overall — dominant in DEFENSIVE and RANDOM. By `ic_mode` definition (`_get_initial_conditions`, agent_1=12.2 here), **OFFENSIVE is 12.2's own starting-position advantage** (12.2 begins behind the opponent) and **DEFENSIVE is 12.3.2's** (12.2 begins in front, disadvantaged) — each model wins clearly in its own advantaged starting geometry, 12.3.2's margin (73% vs 18%) being the larger of the two.
+- **`eval_advanced.py` cross-play vs the full historical pool:**
+
+| | 12.2@90M | 12.3.2@90M |
+|---|---|---|
+| TOTAL Win% | **52.1** | 49.5 |
+| TOTAL Defeat% | 30.8 | **26.4** |
+| Win−Defeat margin | 21.3 | **23.1** |
+| DEFENSIVE Defeat% | 49.1 | **41.7** |
+| Own crash% / forced opp. crash% | 4.8 / 7.0 | 7.4 / 11.5 |
+| Energy margin (us − opponent) | 1296 | 631 |
+
+12.3.2 has lower raw Win% but lower Defeat% too (better net margin), with the DEFENSIVE improvement being the clearest, repeatable gain (also seen in the direct-match result above). Both checkpoints are the **two best in the project's history** by TOTAL Win% — next-best is 48.1%. Cost: a narrower energy margin and more crash-ending matches, consistent with `g_limit_penalty` remaining a persistent weak spot (behavioral ablation confirmed the network does use the t-100 signal, just weighted ~4x lighter than the core 112-dim block). Training ongoing past 90M; no final verdict yet.
+
+### Exp 12.3.3: Recovery-reward gate fix + `reset_log_std=0.5` (`20260921_140802`)
+
+**Hypothesis:** `recovery_reward` (pays for climbing below 5000ft) and `low_altitude_penalty` (only punishes below 3000ft) leave a free 3000-5000ft band — reward for climbing with no penalty for lingering there — that the agent can farm. Closing the gap (`RECOVERY_ALT_THRESHOLD_FT` 5000→3000, matching `low_altitude_penalty`'s own onset) should remove that exploit without touching anything else. `reset_log_std` 0.4→0.5 bundled in as a second, independent change (more warm-start exploration).
+
+**Fix:** Same as 12.3.2 in every other respect — fresh warm-start from `stage3_widened_seed` (not from 12.3.2's own trained weights), same reward weights (`recovery_reward` still 1.0), same `temporal_stack_lags=(100,3,2,1,0)`, same everything else. Only `RECOVERY_ALT_THRESHOLD_FT` and `reset_log_std` changed.
+
+**Gate fix confirmed working, durably:** `recovery_reward` (tensorboard) stayed 1-13 the whole run vs 12.3.2's 26-63 at matching steps — no relapse, the free-reward band is closed.
+
+**45M = best single checkpoint in project history, then real (not just pool-relative) collapse by 95M:**
+
+| | @45M | @95M |
+|---|---|---|
+| vs dummy bots, TOTAL Win% | **89.6** | 65.8 |
+| vs dummy bots, TimeOut% | 8.8 | 31.7 |
+| vs historical pool, TOTAL Win% | **53.9** (best ever, beats 12.2's 52.1) | 40.1 |
+| vs historical pool, own-crash% | 7.2 | 15.7 |
+
+`g_limit_penalty` worsened monotonically the whole run (-0.30@10M → -1.01@90M, tensorboard). Contrast with 12.2 over the same 45M→90M stretch: 12.2 **improved** (Win% 45.1→52.1, own-crash% 9.5→4.8) — opposite direction, so this isn't generic long-self-play decay, it's specific to this run. Diagnosis: self-play "specialization" — `winrate/overall` (relative to the run's own drifting league pool) stayed healthy (69-74%) the whole time and never flagged the absolute regression.
+
+**PEAK(40M)/LATE(95M)/EARLY(10M) tournament:** LATE-vs-EARLY only 45% — the *worst* of all 4 temporal-stack attempts to date (12.3 orig. 45%, 12.3 restart 50%, 12.3.2 55%, this run 45%).
+
+**Direct match, 12.2@90M vs this run's 45M checkpoint (100 eps/scenario):** TOTAL 37.5% (12.2) vs 49.0% (45M ckpt), consistent with 12.3.2's own 34.5/50.5 result. But per-scenario pattern **inverted** vs the pool-average comparison: OFFENSIVE 12.2 wins 76-19 (pool-average had this run ahead of 12.2, 74.5 vs 69.9), DEFENSIVE this run wins 72-19 (pool-average had it behind 12.2, 26.4 vs 32.1) — non-transitive matchup dynamics, pool-average and head-to-head tell different stories per scenario.
+
+**Root cause of the 45M→95M collapse: unresolved.** `reset_log_std` 0.4→0.5 is only a ~10% std increase (e^0.5/e^0.4≈1.11), too small on its own to obviously explain the swing, and this run changed both the gate fix and `reset_log_std` simultaneously (confounded) on top of self-play's inherent single-seed variance — no isolated test has been run yet. Own-crash rate was already elevated at 45M (7.2% vs 12.2's 4.8%) before the late-run blowup, suggesting the instability was present from early on, not a late-onset event.
+

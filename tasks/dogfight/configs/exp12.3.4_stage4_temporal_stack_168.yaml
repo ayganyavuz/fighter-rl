@@ -1,0 +1,102 @@
+name: exp12.3.4_stage4_temporal_stack_168
+
+reward_weights:
+  survival_reward: 0.0
+  g_limit_penalty: 1.0
+  action_penalty: 1.0
+  offensive_reward: 1.0
+  delta_energy_reward: 0.1
+  distance_reward: 1.0
+  wez_reward: 1.0
+  crash_penalty: 1.0
+  out_of_bounds_penalty: 1.0
+  victory_reward: 1.0
+  defeat_penalty: 1.0
+  danger_penalty: 1.0
+  collision_penalty: 1.0
+  proximity_penalty: 1.0
+  roll_penalty: 1.0
+  low_altitude_penalty: 1.0
+  time_penalty: 1.0
+  energy_trend_penalty: 1.0
+  recovery_reward: 1.0
+
+offensive_gate_outer_ft: 30000.0
+offensive_gate_span_ft: 24000.0
+
+activation_fn: relu
+net_arch:
+  pi: [256, 128, 64]
+  vf: [256, 256, 128]
+
+lr: 0.0003
+n_steps: 1024
+n_epochs: 5
+ent_coef: 0.0
+batch_size: 16384
+gamma: 0.99
+
+total_timesteps: 100000000
+
+dummy_opponent: false
+stack_size: 1  # env composes its own 6-frame stack internally, see use_temporal_stack/temporal_stack_lags
+num_vec_envs: 256
+clip_reward: 10.0
+
+opponent_behavior: straight  # ignored in league mode
+ic_mode: mixed  # 55% random / 10% offensive / 15% neutral / 20% defensive per reset
+init_from_checkpoint: tasks/dogfight/models_checkpoints/stage3_widened_seed_168/ppo_dogfight_99998720_steps
+
+league: true
+league_snapshot_freq: 5000000
+symmetric_wez: true
+reset_log_std: 0.4
+
+use_temporal_stack: true
+temporal_stack_lags: [100, 50, 3, 2, 1, 0]
+
+notes: >
+  Exp 12.3.4 (Stage 4): adds a second long-lag frame, t-50, alongside 12.3.2/
+  12.3.3's t-100 -- 28x6=168-dim obs total. Motivation: energy_trend_penalty's
+  reward is exactly a function of (specific_energy, ATA, AA) at t and t-100
+  (see dogfight.py's trend_p computation) -- t-100 alone lets the network
+  recompute that exact delta, but gives it no information about the SHAPE of
+  the trend in between (accelerating vs leveling off vs recovering), only the
+  net change. t-50 (window midpoint) adds that curvature signal without
+  touching ENERGY_TREND_WINDOW_STEPS or any reward logic -- t-100 is kept
+  in place, so the exact-match property (network can still reconstruct the
+  reward's own delta precisely) is preserved. Deliberately NOT changing the
+  reward window to e.g. 128 in the same run -- that would confound the
+  observation change with a reward-logic change, exactly the mistake this
+  project already made once (12.3.3 bundled a gate fix with reset_log_std
+  0.4->0.5 and couldn't isolate which one caused its late-run instability).
+
+  Considered giving t-50 only the 3 dims energy_trend_penalty actually reads
+  (norm_ata, norm_aa, norm_my_energy) instead of the full 28 -- would have
+  kept the net at 143 dims instead of 168 and reduced surgery risk further,
+  but decided against it: full 28 dims keeps the code path uniform (no
+  special-cased partial frame) and leaves the door open for the network to
+  use t-50's other dims (e.g. control-surface/rate state) for anything else
+  useful, not just this one reward term.
+
+  reset_log_std reset to 0.4 (not 12.3.3's 0.5) -- 12.3.3 bundled a recovery-
+  reward gate fix (RECOVERY_ALT_THRESHOLD_FT 5000->3000, still in effect,
+  code-level not config) with reset_log_std 0.5 in the same run; that run's
+  45M checkpoint was the best in the project's history on every absolute
+  metric (vs dummy bots and vs the full historical pool) but collapsed by
+  95M (own-crash rate roughly doubled, g_limit_penalty worsened
+  monotonically all run) while Exp 12.2 improved on both fronts over the
+  same step range -- so the regression is specific to that run, not just
+  long self-play training. Root cause (std vs. gate fix vs. seed variance)
+  was never isolated. This run changes reset_log_std back to the established
+  0.4 baseline so a repeat of that instability (or its absence) can be
+  attributed cleanly.
+
+  Widened via a one-off surgery script (112->168, one hop from Stage3's raw
+  checkpoint @100M, `stage3_widened_seed_168`): cols [0:28] (t-100) and
+  [28:56] (t-50) zero-initialized, cols [56:168] (t-3,t-2,t-1,t) copied
+  UNCHANGED from Stage3's own weights. Verified exactly behavior-preserving
+  (max abs diff 0.0 between donor's and the zero-padded target's action
+  means on a synthetic batch). Total policy parameters: 226,695 (vs 140-dim's
+  212,359 and the original 112-dim's 198,023) -- a small MLP, not an LLM-
+  scale model; widening 112->168 grows total parameter count by ~14.5%.

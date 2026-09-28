@@ -1,0 +1,95 @@
+name: exp12.3.2_stage4_temporal_stack_additive
+
+reward_weights:
+  survival_reward: 0.0
+  g_limit_penalty: 1.0
+  action_penalty: 1.0
+  offensive_reward: 1.0
+  delta_energy_reward: 0.1
+  distance_reward: 1.0
+  wez_reward: 1.0
+  crash_penalty: 1.0
+  out_of_bounds_penalty: 1.0
+  victory_reward: 1.0
+  defeat_penalty: 1.0
+  danger_penalty: 1.0
+  collision_penalty: 1.0
+  proximity_penalty: 1.0
+  roll_penalty: 1.0
+  low_altitude_penalty: 1.0
+  time_penalty: 1.0
+  energy_trend_penalty: 1.0
+  recovery_reward: 1.0
+
+offensive_gate_outer_ft: 30000.0
+offensive_gate_span_ft: 24000.0
+
+activation_fn: relu
+net_arch:
+  pi: [256, 128, 64]
+  vf: [256, 256, 128]
+
+lr: 0.0003
+n_steps: 1024
+n_epochs: 5
+ent_coef: 0.0
+batch_size: 16384
+gamma: 0.99
+
+total_timesteps: 100000000
+
+dummy_opponent: false
+stack_size: 1  # env composes its own 5-frame stack internally, see use_temporal_stack/temporal_stack_lags
+num_vec_envs: 256
+clip_reward: 10.0
+
+opponent_behavior: straight  # ignored in league mode
+ic_mode: mixed  # 55% random / 10% offensive / 15% neutral / 20% defensive per reset
+init_from_checkpoint: tasks/dogfight/models_checkpoints/stage3_widened_seed/ppo_dogfight_99998720_steps
+
+league: true
+league_snapshot_freq: 5000000
+symmetric_wez: true
+reset_log_std: 0.5
+
+use_temporal_stack: true
+temporal_stack_lags: [100, 3, 2, 1, 0]
+
+notes: >
+  Exp 12.3.2 (Stage 4): same reward_weights as Exp 12.2/12.3 (unchanged).
+  Same underlying idea as Exp 12.3 -- give the agent visibility into its
+  state from ENERGY_TREND_WINDOW_STEPS (~6.7s) ago, since energy_trend_penalty
+  is computed over that window but the default 4-frame stack only covers
+  ~0.27s -- but fixed to be additive instead of a replacement.
+
+  Exp 12.3 swapped t-3 for t-100 in the 4-frame stack (112-dim, unchanged
+  width, cheap to warm-start). Result: goal not achieved (see Exp 12.3's
+  entry) -- a severe crash spike at every warm-start (Stage3 first, then
+  even the mid-run restart), persistent plateaus/declines that head-to-head
+  checkpoint testing confirmed were real (not just self-play pool
+  non-stationarity, unlike 12.1/12.2), and live telemetry showing a
+  continuous, uninterrupted altitude/energy bleed per episode alongside a
+  steadily worsening g_limit_penalty. Repurposing an existing, already-
+  meaningful input slot gave the inherited network a systematically WRONG
+  prior for that slot, not a neutral one -- a real, recurring cost across
+  two independent training attempts, not a one-off warm-start transient.
+
+  Fix this round: temporal_stack_lags=[100,3,2,1,0] -- t-100 is ADDED as a
+  genuine 5th frame (140-dim total) instead of replacing t-3; the original
+  [t-3,t-2,t-1,t] block is fully preserved. Warm-started from a purpose-built
+  seed checkpoint (`stage3_widened_seed`, built via a one-off surgery script
+  from the Stage3 self-play checkpoint @100M, same base every prior Stage 4
+  experiment warm-starts from): the policy/value nets' first Linear layer
+  was widened from 112->140 inputs, with the new t-100 block zero-initialized
+  and Stage3's own 112 columns copied into the remaining block UNCHANGED.
+  Verified this surgery is exactly behavior-preserving: the seed produces
+  IDENTICAL actions to Stage3's own checkpoint on equivalent state (max abs
+  diff 0.0 on a synthetic batch, and matched real-env actions at reset) --
+  day-1 behavior is mathematically Stage3's own, not a disrupted/repurposed
+  signal, so none of Exp 12.3's crash-spike mechanism should recur.
+  VecNormalize stats reused as-is from Stage3 (reward-only, independent of
+  observation width).
+
+  reset_log_std kept at 0.4 (not 12.3's later 0.5 restart value) -- no
+  reason to add exploration beyond the project's standard kick when this
+  warm-start carries none of 12.3's destabilization risk to begin with.

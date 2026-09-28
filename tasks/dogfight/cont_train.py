@@ -127,6 +127,8 @@ def train(checkpoint_prefix=None, total_timesteps=None, num_cpus=6):
         stack_size=original["stack_size"],
         symmetric_wez=original.get("symmetric_wez", False),
         ic_mode=original.get("ic_mode", "random"),
+        use_temporal_stack=original.get("use_temporal_stack", False),
+        temporal_stack_lags=original.get("temporal_stack_lags"),
     )
     env = ss.black_death_v3(env)
     env = ss.frame_stack_v1(env, stack_size=original["stack_size"])

@@ -115,11 +115,18 @@ def test_dogfight(
         # bu yuzden ortam egitimle ayni kurulumda calistirilmali. `opponent` sadece dummy
         # modda etkili ("straight" = egitim setup'i, "weaving"/"defensive" = eval-time
         # genelleme problari -- bkz. SelfPlayDogfightEnv._drive_scripted_opponent).
+        # Dummy modunda tek RL ajani var; temporal-stack checkpoint'i ise ortam
+        # gozlemi kendisi compose ediyor (egitimdeki gibi frame_stack=1).
+        dummy_temporal = dummy and use_temporal_a
         base_env = SelfPlayDogfightEnv(
-            render_mode="debug", dummy_opponent=dummy, opponent_behavior=opponent
+            render_mode="debug", dummy_opponent=dummy, opponent_behavior=opponent,
+            **(
+                dict(stack_size=1, use_temporal_stack=True, temporal_stack_lags=tuple(lags_a))
+                if dummy_temporal else {}
+            ),
         )
         env = ss.black_death_v3(base_env)
-        env = ss.frame_stack_v1(env, stack_size=4)
+        env = ss.frame_stack_v1(env, stack_size=1 if dummy_temporal else 4)
         env = ss.pettingzoo_env_to_vec_env_v1(env)
         env = ss.concat_vec_envs_v1(
             env, num_vec_envs=1, num_cpus=1, base_class="stable_baselines3"

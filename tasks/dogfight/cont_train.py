@@ -129,6 +129,9 @@ def train(checkpoint_prefix=None, total_timesteps=None, num_cpus=6):
         ic_mode=original.get("ic_mode", "random"),
         use_temporal_stack=original.get("use_temporal_stack", False),
         temporal_stack_lags=original.get("temporal_stack_lags"),
+        # Training reads only episode aggregates (DogfightMetricsCallback);
+        # skipping per-step infos avoids ~1KB/env/step of IPC + deepcopy.
+        info_mode="episode",
     )
     env = ss.black_death_v3(env)
     env = ss.frame_stack_v1(env, stack_size=original["stack_size"])

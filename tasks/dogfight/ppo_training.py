@@ -105,6 +105,9 @@ def train(experiment_name="current", num_cpus=6):
         ic_mode=cfg.ic_mode,
         use_temporal_stack=cfg.use_temporal_stack,
         temporal_stack_lags=cfg.temporal_stack_lags,
+        # Training reads only episode aggregates (DogfightMetricsCallback);
+        # skipping per-step infos avoids ~1KB/env/step of IPC + deepcopy.
+        info_mode="episode",
     )
 
     env = ss.black_death_v3(env)

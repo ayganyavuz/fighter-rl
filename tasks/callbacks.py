@@ -79,140 +79,147 @@ class TimedSAC(SAC):
         self.logger.record("time/train_seconds", time.perf_counter() - t0)
 
 class DogfightMetricsCallback(BaseCallback):
+    """Logs per-episode metrics, reward-component sums and outcome rates.
+
+    Two info formats: SelfPlayDogfightEnv(info_mode="episode") sends one
+    precomputed "episode_summary" on the final step (training, fast path);
+    any other env (curriculum, SAC, info_mode="full") sends per-step telemetry,
+    which is accumulated here and reduced to the same summary at episode end."""
+
+    REWARD_KEYS = (
+        "survival_reward", "g_limit_penalty", "action_penalty", "offensive_reward",
+        "delta_energy_reward", "distance_reward", "wez_reward", "crash_penalty",
+        "out_of_bounds_penalty", "victory_reward", "defeat_penalty", "opponent_crash",
+        "danger_penalty", "collision_penalty", "proximity_penalty", "roll_penalty",
+        "low_altitude_penalty", "time_penalty", "energy_trend_penalty", "recovery_reward",
+    )
+
     def __init__(self, verbose=0):
         super().__init__(verbose)
         self.env_data = {}
 
+    def _new_env_data(self):
+        return {
+            "dists": [],
+            "energies": [],
+            "tracking": [],
+            "jsbsim_times": [],
+            "reward_times": [],
+            "obs_times": [],
+            "rewards": {key: [] for key in self.REWARD_KEYS},
+        }
+
     def _on_step(self) -> bool:
-        n_envs = len(self.locals['dones'])
-
-        if not self.env_data:
-            for i in range(n_envs):
-                self.env_data[i] = {
-                    "dists": [],
-                    "energies": [],
-                    "tracking": [],
-                    "jsbsim_times": [],
-                    "reward_times": [],
-                    "obs_times": [],
-                    "rewards": {
-                        "survival_reward": [],
-                        "g_limit_penalty": [],
-                        "action_penalty": [],
-                        "offensive_reward": [],
-                        "delta_energy_reward": [],
-                        "distance_reward": [],
-                        "wez_reward": [],
-                        "crash_penalty": [],
-                        "out_of_bounds_penalty": [],
-                        "victory_reward": [],
-                        "defeat_penalty": [],
-                        "opponent_crash": [],
-                        "danger_penalty": [],
-                        "collision_penalty": [],
-                        "proximity_penalty": [],
-                        "roll_penalty": [],
-                        "low_altitude_penalty": [],
-                        "time_penalty": [],
-                        "energy_trend_penalty": [],
-                        "recovery_reward": [],
-                    }
-                }
-
         for i, (info, done) in enumerate(zip(self.locals['infos'], self.locals['dones'])):
-            # At a done step the vec env has already auto-reset, so `info` belongs to
-            # the NEXT episode. Opponent attribution must therefore come from the
-            # behavior remembered from the finished episode's earlier steps.
-            if not done:
-                self.env_data[i]["behavior"] = info.get("opponent_behavior")
-                self.env_data[i]["ic_mode"] = info.get("ic_mode")
-            # Raw values only: nan_to_num runs once per episode on the whole array
-            # (below), not per scalar per step -- per-scalar calls were ~100ms of
-            # every 256-env step in profiling, the single largest rollout cost.
-            self.env_data[i]["dists"].append(info.get('dist_ft', 0))
-            self.env_data[i]["energies"].append(info.get('energy', 0))
-            self.env_data[i]["tracking"].append(info.get('tracking_time', 0))
-
-            timing = info.get('sim_timing', {})
-            self.env_data[i]["jsbsim_times"].append(timing.get('jsbsim_s', 0.0))
-            self.env_data[i]["reward_times"].append(timing.get('reward_s', 0.0))
-            self.env_data[i]["obs_times"].append(timing.get('obs_s', 0.0))
-
-            comps = info.get('reward_components', {})
-            for key in self.env_data[i]["rewards"]:
-                self.env_data[i]["rewards"][key].append(comps.get(key, 0.0))
-
-            if done and len(self.env_data[i]["dists"]) > 0:
-                self.logger.record_mean("metrics/avg_distance_ft", np.mean(np.nan_to_num(np.asarray(self.env_data[i]["dists"]))))
-                self.logger.record_mean("metrics/avg_energy", np.mean(np.nan_to_num(np.asarray(self.env_data[i]["energies"]))))
-                self.logger.record_mean("metrics/avg_tracking_time", np.mean(np.nan_to_num(np.asarray(self.env_data[i]["tracking"]))))
-                self.logger.record_mean("metrics/time_jsbsim_ms", np.mean(self.env_data[i]["jsbsim_times"]) * 1000)
-                self.logger.record_mean("metrics/time_reward_ms", np.mean(self.env_data[i]["reward_times"]) * 1000)
-                self.logger.record_mean("metrics/time_obs_ms", np.mean(self.env_data[i]["obs_times"]) * 1000)
-                rw = {k: np.nan_to_num(np.asarray(v)) for k, v in self.env_data[i]["rewards"].items()}
-                for key, values in rw.items():
-                    if values.size:
-                        self.logger.record_mean(f"rewards/{key}", np.sum(values))
-
-                # Episode outcome, classified from the summed reward components the
-                # same way eval_winrate.py does. These are STOCHASTIC training-policy
-                # rates averaged over the logging interval -- they trend with, but
-                # read lower than, the deterministic eval_winrate numbers that decide
-                # experiment gates. Per-opponent splits only exist in dummy mode
-                # (info["opponent_behavior"]).
-                victory = np.sum(rw["victory_reward"]) > 0
-                if victory:
-                    outcome = "victory"
-                elif np.sum(rw["crash_penalty"]) < 0:
-                    outcome = "crash"
-                elif np.sum(rw["out_of_bounds_penalty"]) < 0:
-                    outcome = "out_of_bounds"
-                elif np.sum(rw["opponent_crash"]) > 0:
-                    # League only: the frozen opponent flew into the ground. Not
-                    # the learner's win and not its crash -- its own bucket so the
-                    # learner's true crash rate stays honest.
-                    outcome = "opponent_crash"
-                elif np.sum(rw["defeat_penalty"]) < 0:
-                    # symmetric_wez league only: the frozen opponent held WEZ on
-                    # the learner long enough to score a kill -- the learner lost.
-                    outcome = "defeated"
-                else:
-                    outcome = "truncation"
-                self.logger.record_mean("winrate/overall", float(victory))
-                for oc in ("crash", "out_of_bounds", "truncation", "opponent_crash", "defeated"):
-                    self.logger.record_mean(f"outcome/{oc}", float(outcome == oc))
-                behavior = self.env_data[i].get("behavior")
-                if behavior:
-                    self.logger.record_mean(f"winrate/{behavior}", float(victory))
-                    for oc in ("crash", "out_of_bounds", "truncation"):
-                        self.logger.record_mean(
-                            f"outcome/{behavior}_{oc}", float(outcome == oc)
-                        )
-
-                # Per-scenario split by starting geometry (ic_mode="mixed" resolves
-                # to one of these per episode -- see _get_initial_conditions).
-                # Always present (unlike `behavior`, which is dummy-opponent only),
-                # so this is the one that actually tracks DEFENSIVE/NEUTRAL/OFFENSIVE
-                # progress during Stage 4 self-play training.
-                ic_mode = self.env_data[i].get("ic_mode")
-                if ic_mode:
-                    self.logger.record_mean(f"winrate/ic_{ic_mode}", float(victory))
-                    for oc in ("crash", "out_of_bounds", "truncation", "opponent_crash", "defeated"):
-                        self.logger.record_mean(
-                            f"outcome/ic_{ic_mode}_{oc}", float(outcome == oc)
-                        )
-
-                self.env_data[i] = {
-                    "dists": [],
-                    "energies": [],
-                    "tracking": [],
-                    "jsbsim_times": [],
-                    "reward_times": [],
-                    "obs_times": [],
-                    "rewards": {k: [] for k in self.env_data[i]["rewards"]},
-                }
-
+            summary = info.get("episode_summary")
+            if summary is not None:
+                self._log_episode(summary)
+            elif "reward_components" in info or "dist_ft" in info:
+                summary = self._accumulate_full_info(i, info, done)
+                if summary is not None:
+                    self._log_episode(summary)
         return True
+
+    def _accumulate_full_info(self, i, info, done):
+        """info_mode="full" path: returns the episode summary on a done step."""
+        data = self.env_data.setdefault(i, self._new_env_data())
+        # At a done step the vec env has already auto-reset, so `info` belongs to
+        # the NEXT episode. Opponent attribution must therefore come from the
+        # behavior remembered from the finished episode's earlier steps.
+        if not done:
+            data["behavior"] = info.get("opponent_behavior")
+            data["ic_mode"] = info.get("ic_mode")
+        # Raw values only: nan_to_num runs once per episode on the whole array
+        # (below), not per scalar per step -- per-scalar calls were ~100ms of
+        # every 256-env step in profiling, the single largest rollout cost.
+        data["dists"].append(info.get('dist_ft', 0))
+        data["energies"].append(info.get('energy', 0))
+        data["tracking"].append(info.get('tracking_time', 0))
+
+        timing = info.get('sim_timing', {})
+        data["jsbsim_times"].append(timing.get('jsbsim_s', 0.0))
+        data["reward_times"].append(timing.get('reward_s', 0.0))
+        data["obs_times"].append(timing.get('obs_s', 0.0))
+
+        comps = info.get('reward_components', {})
+        for key in data["rewards"]:
+            data["rewards"][key].append(comps.get(key, 0.0))
+
+        if not done:
+            return None
+
+        summary = {
+            "avg_distance_ft": np.mean(np.nan_to_num(np.asarray(data["dists"]))),
+            "avg_energy": np.mean(np.nan_to_num(np.asarray(data["energies"]))),
+            "avg_tracking_time": np.mean(np.nan_to_num(np.asarray(data["tracking"]))),
+            "time_jsbsim_ms": np.mean(data["jsbsim_times"]) * 1000,
+            "time_reward_ms": np.mean(data["reward_times"]) * 1000,
+            "time_obs_ms": np.mean(data["obs_times"]) * 1000,
+            "reward_sums": {
+                key: np.sum(np.nan_to_num(np.asarray(values)))
+                for key, values in data["rewards"].items()
+            },
+            "ic_mode": data.get("ic_mode"),
+            "opponent_behavior": data.get("behavior"),
+        }
+        self.env_data[i] = self._new_env_data()
+        return summary
+
+    def _log_episode(self, summary):
+        for key in ("avg_distance_ft", "avg_energy", "avg_tracking_time",
+                    "time_jsbsim_ms", "time_reward_ms", "time_obs_ms"):
+            self.logger.record_mean(f"metrics/{key}", summary[key])
+        rw = summary["reward_sums"]
+        for key in self.REWARD_KEYS:
+            self.logger.record_mean(f"rewards/{key}", rw.get(key, 0.0))
+
+        # Episode outcome, classified from the summed reward components the
+        # same way eval_winrate.py does. These are STOCHASTIC training-policy
+        # rates averaged over the logging interval -- they trend with, but
+        # read lower than, the deterministic eval_winrate numbers that decide
+        # experiment gates. Per-opponent splits only exist in dummy mode
+        # (info["opponent_behavior"]).
+        victory = rw.get("victory_reward", 0.0) > 0
+        if victory:
+            outcome = "victory"
+        elif rw.get("crash_penalty", 0.0) < 0:
+            outcome = "crash"
+        elif rw.get("out_of_bounds_penalty", 0.0) < 0:
+            outcome = "out_of_bounds"
+        elif rw.get("opponent_crash", 0.0) > 0:
+            # League only: the frozen opponent flew into the ground. Not
+            # the learner's win and not its crash -- its own bucket so the
+            # learner's true crash rate stays honest.
+            outcome = "opponent_crash"
+        elif rw.get("defeat_penalty", 0.0) < 0:
+            # symmetric_wez league only: the frozen opponent held WEZ on
+            # the learner long enough to score a kill -- the learner lost.
+            outcome = "defeated"
+        else:
+            outcome = "truncation"
+        self.logger.record_mean("winrate/overall", float(victory))
+        for oc in ("crash", "out_of_bounds", "truncation", "opponent_crash", "defeated"):
+            self.logger.record_mean(f"outcome/{oc}", float(outcome == oc))
+        behavior = summary.get("opponent_behavior")
+        if behavior:
+            self.logger.record_mean(f"winrate/{behavior}", float(victory))
+            for oc in ("crash", "out_of_bounds", "truncation"):
+                self.logger.record_mean(
+                    f"outcome/{behavior}_{oc}", float(outcome == oc)
+                )
+
+        # Per-scenario split by starting geometry (ic_mode="mixed" resolves
+        # to one of these per episode -- see _get_initial_conditions).
+        # Always present (unlike `behavior`, which is dummy-opponent only),
+        # so this is the one that actually tracks DEFENSIVE/NEUTRAL/OFFENSIVE
+        # progress during Stage 4 self-play training.
+        ic_mode = summary.get("ic_mode")
+        if ic_mode:
+            self.logger.record_mean(f"winrate/ic_{ic_mode}", float(victory))
+            for oc in ("crash", "out_of_bounds", "truncation", "opponent_crash", "defeated"):
+                self.logger.record_mean(
+                    f"outcome/ic_{ic_mode}_{oc}", float(outcome == oc)
+                )
 
 
 class LeagueSnapshotCallback(BaseCallback):

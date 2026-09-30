@@ -189,8 +189,19 @@ class SelfPlayDogfightEnv(BaseEnv):
         ic_mode="random",
         use_temporal_stack=False,
         temporal_stack_lags=None,
+        info_mode="full",
     ):
         super().__init__(number_of_agents=2, render_mode=render_mode, aircraft="f16")
+
+        # "full": per-step telemetry in every info (eval/debug scripts read it).
+        # "episode": infos stay empty except one "episode_summary" on an agent's
+        # final step -- training only needs episode aggregates, and per-step info
+        # dicts cost ~1KB each to pickle, pipe and deepcopy across 256 envs.
+        if info_mode not in ("full", "episode"):
+            raise ValueError(f"info_mode must be 'full' or 'episode', got '{info_mode}'")
+        self.info_mode = info_mode
+        self._episode_log = {}
+        self._step_done = {}
 
         self.reward_weights = reward_weights or self.DEFAULT_REWARD_WEIGHTS
         self.dummy_opponent = dummy_opponent
@@ -427,6 +438,8 @@ class SelfPlayDogfightEnv(BaseEnv):
             self._energy_history[agent] = deque(maxlen=self.ENERGY_TREND_WINDOW_STEPS)
             self._offensive_score_history[agent] = deque(maxlen=self.ENERGY_TREND_WINDOW_STEPS)
             self._prev_offensive_score[agent] = None
+            self._episode_log[agent] = self._new_episode_log()
+        self._step_done = {}
 
         # 5% chance in league mode to use a scripted opponent (Anchor Agent) to prevent meta-overfitting
         self._is_mixed_league_scripted = False
@@ -768,7 +781,64 @@ class SelfPlayDogfightEnv(BaseEnv):
 
         return np.concatenate(frames)
 
+    def _new_episode_log(self):
+        return {
+            "dists": [],
+            "energies": [],
+            "tracking": [],
+            "jsbsim_times": [],
+            "reward_times": [],
+            "obs_times": [],
+            "rewards": {key: [] for key in self.reward_components["agent_1"]},
+        }
+
+    def _episode_info(self, agent_id):
+        """info_mode="episode": log this step, return {} or the episode summary.
+
+        Same aggregates DogfightMetricsCallback used to compute from per-step
+        infos, but the final step's own values are used -- in "full" mode that
+        step's dist/energy/tracking were overwritten by the auto-reset infos."""
+        if self.is_resetting:
+            return {}
+
+        fdm = self.fdms[agent_id]
+        log = self._episode_log[agent_id]
+        log["dists"].append(self._step_cache[agent_id]["dist_ft"])
+        log["energies"].append(
+            fdm["position/h-sl-ft"] + (fdm["velocities/vt-fps"] ** 2) / (2 * 32.174)
+        )
+        log["tracking"].append(self.tracking_time[agent_id])
+        log["jsbsim_times"].append(self._step_timing["jsbsim_s"])
+        log["reward_times"].append(self._step_timing["reward_s"])
+        log["obs_times"].append(self._step_timing["obs_s"])
+        for key, value in self.reward_components[agent_id].items():
+            log["rewards"][key].append(value)
+
+        if not self._step_done.get(agent_id):
+            return {}
+
+        summary = {
+            "avg_distance_ft": np.mean(np.nan_to_num(np.asarray(log["dists"]))),
+            "avg_energy": np.mean(np.nan_to_num(np.asarray(log["energies"]))),
+            "avg_tracking_time": np.mean(np.nan_to_num(np.asarray(log["tracking"]))),
+            "time_jsbsim_ms": np.mean(log["jsbsim_times"]) * 1000,
+            "time_reward_ms": np.mean(log["reward_times"]) * 1000,
+            "time_obs_ms": np.mean(log["obs_times"]) * 1000,
+            "reward_sums": {
+                key: np.sum(np.nan_to_num(np.asarray(values)))
+                for key, values in log["rewards"].items()
+            },
+            "ic_mode": str(getattr(self, "_active_ic_mode", "random")),
+        }
+        if self.dummy_opponent:
+            summary["opponent_behavior"] = str(self._active_opponent_behavior)
+        self._episode_log[agent_id] = self._new_episode_log()
+        return {"episode_summary": summary}
+
     def _get_info(self, agent_id):
+        if self.info_mode == "episode":
+            return self._episode_info(agent_id)
+
         fdm = self.fdms[agent_id]
         vt_fps = fdm["velocities/vt-fps"]
         alt_ft = fdm["position/h-sl-ft"]
@@ -1285,4 +1355,10 @@ class SelfPlayDogfightEnv(BaseEnv):
                     self.reward_components["agent_1"]["opponent_crash"] = 1.0
                     self._opponent_crashed = True
 
+        # Read by _get_info (info_mode="episode") to emit the episode summary on
+        # an agent's final step -- BaseEnv.step builds infos right after this.
+        self._step_done = {
+            agent: bool(terminations.get(agent) or truncations.get(agent))
+            for agent in self.possible_agents
+        }
         return rewards, terminations, truncations

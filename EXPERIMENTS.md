@@ -1694,3 +1694,9 @@ Restarted (`20260919_141208`) from the 40M checkpoint with a fresh optimizer/lea
 
 **Root cause of the 45M→95M collapse: unresolved.** `reset_log_std` 0.4→0.5 is only a ~10% std increase (e^0.5/e^0.4≈1.11), too small on its own to obviously explain the swing, and this run changed both the gate fix and `reset_log_std` simultaneously (confounded) on top of self-play's inherent single-seed variance — no isolated test has been run yet. Own-crash rate was already elevated at 45M (7.2% vs 12.2's 4.8%) before the late-run blowup, suggesting the instability was present from early on, not a late-onset event.
 
+### Exp 12.3.4: Add t-50 (`20260928_153339`)
+
+**Hypothesis:** t-100 alone gives the net change but not the shape of the energy trend; adding t-50 (window midpoint) should let it learn the curvature too.
+
+**Changes from 12.3.3:** `temporal_stack_lags=(100,50,3,2,1,0)`, 168-dim obs (widened seed `stage3_widened_seed_168`, zero-init t-100/t-50 blocks). `reset_log_std` back to 0.4, `ent_coef` still 0.0 — isolated, nothing else changed vs 12.3.2/12.3.3's known baseline.
+

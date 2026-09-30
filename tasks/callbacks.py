@@ -126,9 +126,12 @@ class DogfightMetricsCallback(BaseCallback):
             if not done:
                 self.env_data[i]["behavior"] = info.get("opponent_behavior")
                 self.env_data[i]["ic_mode"] = info.get("ic_mode")
-            self.env_data[i]["dists"].append(np.nan_to_num(info.get('dist_ft', 0)))
-            self.env_data[i]["energies"].append(np.nan_to_num(info.get('energy', 0)))
-            self.env_data[i]["tracking"].append(np.nan_to_num(info.get('tracking_time', 0)))
+            # Raw values only: nan_to_num runs once per episode on the whole array
+            # (below), not per scalar per step -- per-scalar calls were ~100ms of
+            # every 256-env step in profiling, the single largest rollout cost.
+            self.env_data[i]["dists"].append(info.get('dist_ft', 0))
+            self.env_data[i]["energies"].append(info.get('energy', 0))
+            self.env_data[i]["tracking"].append(info.get('tracking_time', 0))
 
             timing = info.get('sim_timing', {})
             self.env_data[i]["jsbsim_times"].append(timing.get('jsbsim_s', 0.0))
@@ -137,17 +140,18 @@ class DogfightMetricsCallback(BaseCallback):
 
             comps = info.get('reward_components', {})
             for key in self.env_data[i]["rewards"]:
-                self.env_data[i]["rewards"][key].append(np.nan_to_num(comps.get(key, 0.0)))
+                self.env_data[i]["rewards"][key].append(comps.get(key, 0.0))
 
             if done and len(self.env_data[i]["dists"]) > 0:
-                self.logger.record_mean("metrics/avg_distance_ft", np.mean(self.env_data[i]["dists"]))
-                self.logger.record_mean("metrics/avg_energy", np.mean(self.env_data[i]["energies"]))
-                self.logger.record_mean("metrics/avg_tracking_time", np.mean(self.env_data[i]["tracking"]))
+                self.logger.record_mean("metrics/avg_distance_ft", np.mean(np.nan_to_num(np.asarray(self.env_data[i]["dists"]))))
+                self.logger.record_mean("metrics/avg_energy", np.mean(np.nan_to_num(np.asarray(self.env_data[i]["energies"]))))
+                self.logger.record_mean("metrics/avg_tracking_time", np.mean(np.nan_to_num(np.asarray(self.env_data[i]["tracking"]))))
                 self.logger.record_mean("metrics/time_jsbsim_ms", np.mean(self.env_data[i]["jsbsim_times"]) * 1000)
                 self.logger.record_mean("metrics/time_reward_ms", np.mean(self.env_data[i]["reward_times"]) * 1000)
                 self.logger.record_mean("metrics/time_obs_ms", np.mean(self.env_data[i]["obs_times"]) * 1000)
-                for key, values in self.env_data[i]["rewards"].items():
-                    if values:
+                rw = {k: np.nan_to_num(np.asarray(v)) for k, v in self.env_data[i]["rewards"].items()}
+                for key, values in rw.items():
+                    if values.size:
                         self.logger.record_mean(f"rewards/{key}", np.sum(values))
 
                 # Episode outcome, classified from the summed reward components the
@@ -156,7 +160,6 @@ class DogfightMetricsCallback(BaseCallback):
                 # read lower than, the deterministic eval_winrate numbers that decide
                 # experiment gates. Per-opponent splits only exist in dummy mode
                 # (info["opponent_behavior"]).
-                rw = self.env_data[i]["rewards"]
                 victory = np.sum(rw["victory_reward"]) > 0
                 if victory:
                     outcome = "victory"

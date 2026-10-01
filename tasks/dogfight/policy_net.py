@@ -86,6 +86,12 @@ class DogfightPolicyNet(nn.Module):
         shapes; the activation isn't stored as plain tensors, so pass it."""
         with zipfile.ZipFile(path) as zf:
             state = torch.load(io.BytesIO(zf.read("policy.pth")), map_location="cpu", weights_only=True)
+        return cls.from_state_dict(state, activation, source=path)
+
+    @classmethod
+    def from_state_dict(cls, state, activation="relu", source="state_dict"):
+        """Build from SB3-named tensors (extra keys, e.g. SB3 feature extractors
+        or Sample Factory normalizers, are ignored); sizes inferred from shapes."""
 
         def layers(prefix):
             sizes, i = [], 0
@@ -102,7 +108,7 @@ class DogfightPolicyNet(nn.Module):
         own = {k: v for k, v in state.items() if k in net.state_dict()}
         missing = set(net.state_dict()) - set(own)
         if missing:
-            raise ValueError(f"{path}: SB3 policy is missing {sorted(missing)}")
+            raise ValueError(f"{source}: policy weights are missing {sorted(missing)}")
         net.load_state_dict(own)
         return net
 

@@ -12,8 +12,8 @@ normalizes returns (running mean/std) where SB3 used VecNormalize reward scaling
 with clip_reward, and with --async-rl experience is collected under policy lag.
 
 League: the opponent pool lives in <train_dir>/<experiment>/opponent_pool as
-DogfightPolicyNet .pt snapshots, seeded with init_from_checkpoint. Growing the
-pool during training is not implemented yet -- the pool stays at the seed.
+DogfightPolicyNet .pt snapshots, seeded with init_from_checkpoint and grown every
+league_snapshot_freq env steps by LeagueSnapshotObserver (tasks/dogfight_sf/league.py).
 """
 
 import argparse
@@ -23,11 +23,13 @@ from datetime import datetime
 
 from sample_factory.cfg.arguments import parse_full_cfg, parse_sf_args
 from sample_factory.envs.env_utils import register_env
-from sample_factory.train import run_rl
+from sample_factory.algo.utils.misc import ExperimentStatus
+from sample_factory.train import make_runner
 
 from tasks.dogfight.experiment_config import config_to_dict, load_experiment_config
 from tasks.dogfight.policy_net import load_policy
 from tasks.dogfight_sf.env_wrapper import DogfightSFEnv
+from tasks.dogfight_sf.league import LeagueSnapshotObserver
 from tasks.dogfight_sf.model import register_dogfight_model
 from tasks.run_metadata import write_run_metadata
 
@@ -178,7 +180,15 @@ def main():
     parser, _ = parse_sf_args(argv=sf_argv, evaluation=False)
     add_dogfight_args(parser)
     sf_cfg = parse_full_cfg(parser, argv=sf_argv)
-    return run_rl(sf_cfg)
+    sf_cfg, runner = make_runner(sf_cfg)
+    if cfg.league:
+        runner.register_observer(
+            LeagueSnapshotObserver(pool_dir, cfg.league_snapshot_freq, _activation_name(cfg))
+        )
+    status = runner.init()
+    if status == ExperimentStatus.SUCCESS:
+        status = runner.run()
+    return status
 
 
 if __name__ == "__main__":

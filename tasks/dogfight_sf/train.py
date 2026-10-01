@@ -75,6 +75,8 @@ def add_dogfight_args(parser):
     p.add_argument("--dogfight_activation", type=str, default="relu")
     p.add_argument("--dogfight_pi_layers", type=int, nargs="*", default=[256, 128, 64])
     p.add_argument("--dogfight_vf_layers", type=int, nargs="*", default=[256, 256, 128])
+    p.add_argument("--dogfight_learner_threads", type=int, default=16)
+    p.add_argument("--dogfight_inference_threads", type=int, default=4)
 
 
 def build_sf_argv(cfg, args, experiment, train_dir, pool_dir):
@@ -121,6 +123,8 @@ def build_sf_argv(cfg, args, experiment, train_dir, pool_dir):
         f"--dogfight_config={args.experiment_yaml}",
         f"--dogfight_pool_dir={pool_dir}",
         f"--dogfight_activation={_activation_name(cfg)}",
+        f"--dogfight_learner_threads={args.learner_threads}",
+        f"--dogfight_inference_threads={args.inference_threads}",
         "--dogfight_pi_layers", *map(str, cfg.net_arch["pi"]),
         "--dogfight_vf_layers", *map(str, cfg.net_arch["vf"]),
     ]
@@ -141,6 +145,9 @@ def main():
     ap.add_argument("--device", choices=["cpu", "gpu"], default="cpu")
     ap.add_argument("--total-steps", type=int, default=None, help="override total_timesteps (e.g. benchmarks)")
     ap.add_argument("--seed", type=int, default=0)
+    # Machine-resource knobs (like --num-cpus for SB3), not science knobs.
+    ap.add_argument("--learner-threads", type=int, default=16, help="torch threads in the CPU learner")
+    ap.add_argument("--inference-threads", type=int, default=4, help="torch threads in the inference worker")
     ap.add_argument("--train-dir", default="tasks/dogfight_sf/train_dir")
     args = ap.parse_args()
 

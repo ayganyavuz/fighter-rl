@@ -6,6 +6,7 @@ two trainers optimize the same function class. Feed-forward only (use_rnn=False)
 """
 
 import math
+import multiprocessing
 from typing import Dict, Optional
 
 import torch
@@ -15,13 +16,33 @@ from sample_factory.algo.utils.context import global_model_factory
 from sample_factory.algo.utils.tensor_dict import TensorDict
 from sample_factory.model.actor_critic import ActorCritic
 from sample_factory.model.model_utils import model_device
+from sample_factory.utils.utils import log
 
 from tasks.dogfight.policy_net import DogfightPolicyNet, load_policy
+
+
+def _set_process_torch_threads(cfg):
+    """Sample Factory pins learner and inference processes to 1 torch thread
+    (init_torch_runtime, which assumes a GPU learner) right before building the
+    model. On CPU that makes the learner single-threaded -- ~3x slower updates
+    than SB3 with 16 threads. This runs inside model construction, i.e. after
+    that pin, in exactly those two processes (rollout workers build no model)."""
+    name = multiprocessing.current_process().name
+    if name.startswith("learner_proc"):
+        threads = cfg.dogfight_learner_threads
+    elif name.startswith("inference_proc"):
+        threads = cfg.dogfight_inference_threads
+    else:
+        return
+    if threads and cfg.device == "cpu":
+        torch.set_num_threads(threads)
+        log.info(f"{name}: torch threads -> {torch.get_num_threads()}")
 
 
 class DogfightActorCritic(ActorCritic):
     def __init__(self, obs_space, action_space, cfg):
         super().__init__(obs_space, action_space, cfg)
+        _set_process_torch_threads(cfg)
         obs_dim = obs_space["obs"].shape[0]
         act_dim = action_space.shape[0]
 

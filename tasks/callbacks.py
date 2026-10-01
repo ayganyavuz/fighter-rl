@@ -6,6 +6,8 @@ import torch
 from stable_baselines3 import PPO, SAC
 from stable_baselines3.common.callbacks import BaseCallback, CheckpointCallback
 
+from tasks.dogfight.episode_metrics import REWARD_KEYS, flatten_episode_summary
+
 
 class TimedPPO(PPO):
     """PPO subclass that logs wall-clock time spent per iteration in rollout
@@ -86,13 +88,7 @@ class DogfightMetricsCallback(BaseCallback):
     any other env (curriculum, SAC, info_mode="full") sends per-step telemetry,
     which is accumulated here and reduced to the same summary at episode end."""
 
-    REWARD_KEYS = (
-        "survival_reward", "g_limit_penalty", "action_penalty", "offensive_reward",
-        "delta_energy_reward", "distance_reward", "wez_reward", "crash_penalty",
-        "out_of_bounds_penalty", "victory_reward", "defeat_penalty", "opponent_crash",
-        "danger_penalty", "collision_penalty", "proximity_penalty", "roll_penalty",
-        "low_altitude_penalty", "time_penalty", "energy_trend_penalty", "recovery_reward",
-    )
+    REWARD_KEYS = REWARD_KEYS
 
     def __init__(self, verbose=0):
         super().__init__(verbose)
@@ -166,60 +162,8 @@ class DogfightMetricsCallback(BaseCallback):
         return summary
 
     def _log_episode(self, summary):
-        for key in ("avg_distance_ft", "avg_energy", "avg_tracking_time",
-                    "time_jsbsim_ms", "time_reward_ms", "time_obs_ms"):
-            self.logger.record_mean(f"metrics/{key}", summary[key])
-        rw = summary["reward_sums"]
-        for key in self.REWARD_KEYS:
-            self.logger.record_mean(f"rewards/{key}", rw.get(key, 0.0))
-
-        # Episode outcome, classified from the summed reward components the
-        # same way eval_winrate.py does. These are STOCHASTIC training-policy
-        # rates averaged over the logging interval -- they trend with, but
-        # read lower than, the deterministic eval_winrate numbers that decide
-        # experiment gates. Per-opponent splits only exist in dummy mode
-        # (info["opponent_behavior"]).
-        victory = rw.get("victory_reward", 0.0) > 0
-        if victory:
-            outcome = "victory"
-        elif rw.get("crash_penalty", 0.0) < 0:
-            outcome = "crash"
-        elif rw.get("out_of_bounds_penalty", 0.0) < 0:
-            outcome = "out_of_bounds"
-        elif rw.get("opponent_crash", 0.0) > 0:
-            # League only: the frozen opponent flew into the ground. Not
-            # the learner's win and not its crash -- its own bucket so the
-            # learner's true crash rate stays honest.
-            outcome = "opponent_crash"
-        elif rw.get("defeat_penalty", 0.0) < 0:
-            # symmetric_wez league only: the frozen opponent held WEZ on
-            # the learner long enough to score a kill -- the learner lost.
-            outcome = "defeated"
-        else:
-            outcome = "truncation"
-        self.logger.record_mean("winrate/overall", float(victory))
-        for oc in ("crash", "out_of_bounds", "truncation", "opponent_crash", "defeated"):
-            self.logger.record_mean(f"outcome/{oc}", float(outcome == oc))
-        behavior = summary.get("opponent_behavior")
-        if behavior:
-            self.logger.record_mean(f"winrate/{behavior}", float(victory))
-            for oc in ("crash", "out_of_bounds", "truncation"):
-                self.logger.record_mean(
-                    f"outcome/{behavior}_{oc}", float(outcome == oc)
-                )
-
-        # Per-scenario split by starting geometry (ic_mode="mixed" resolves
-        # to one of these per episode -- see _get_initial_conditions).
-        # Always present (unlike `behavior`, which is dummy-opponent only),
-        # so this is the one that actually tracks DEFENSIVE/NEUTRAL/OFFENSIVE
-        # progress during Stage 4 self-play training.
-        ic_mode = summary.get("ic_mode")
-        if ic_mode:
-            self.logger.record_mean(f"winrate/ic_{ic_mode}", float(victory))
-            for oc in ("crash", "out_of_bounds", "truncation", "opponent_crash", "defeated"):
-                self.logger.record_mean(
-                    f"outcome/ic_{ic_mode}_{oc}", float(outcome == oc)
-                )
+        for key, value in flatten_episode_summary(summary).items():
+            self.logger.record_mean(key, value)
 
 
 class LeagueSnapshotCallback(BaseCallback):

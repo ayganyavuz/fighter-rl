@@ -1,4 +1,5 @@
 .venv/
+.venv-sf/
 __pycache__/
 dogfight_tensorboard/
 tensorboard/

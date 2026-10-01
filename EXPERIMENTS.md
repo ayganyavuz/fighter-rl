@@ -1700,3 +1700,29 @@ Restarted (`20260919_141208`) from the 40M checkpoint with a fresh optimizer/lea
 
 **Changes from 12.3.3:** `temporal_stack_lags=(100,50,3,2,1,0)`, 168-dim obs (widened seed `stage3_widened_seed_168`, zero-init t-100/t-50 blocks). `reset_log_std` back to 0.4, `ent_coef` still 0.0 — isolated, nothing else changed vs 12.3.2/12.3.3's known baseline.
 
+
+### Exp 13.0: SB3 vs Sample Factory (sync / async) learning parity on 12.3.2
+
+**Hypothesis:**
+- **H1:** Sample Factory in synchronous mode learns as well as SB3 PPO per env step: at 45M and 90M, TOTAL Win% against the fixed historical pool (`eval_advanced.py`) is within ~3-4 pts of SB3, and the 90M head-to-head between the two is 45-55%.
+- **H2:** Sample Factory async (policy lag ~100-160 versions in benchmarks) may trail SB3 per env step, but reaches SB3's 90M level far earlier in wall-clock time.
+- **Decision rule:** H1 holds -> move training to SF (sync or async per H2). H1 fails -> stay on SB3 and test the known differences below one at a time.
+
+**Why:** throughput work (2026-09-30 / 10-01) took SB3 from 1.1k to ~4.4k fps on a `cpu2dq` node (callback `nan_to_num`, main-process torch threads, per-step infos), and Sample Factory on the same node reaches ~36k fps async / ~20k sync (learner-bound; GPU learner not tried yet). Before relying on that speed, SF must be shown to learn the same task as well.
+
+**Setup:** config `exp13.0_sf_parity.yaml` = Exp 12.3.2 exactly as it ran (run `20260920_085039`'s `config.json`; the 12.3.2 yaml was later edited to `reset_log_std: 0.5`, this uses the original 0.4), except 90M instead of 100M steps. Seed `stage3_widened_seed` rebuilt with `tasks/dogfight/widen_seed.py` from `checkpoints_share/stage3_selfplay` (140-dim, action/value diff vs donor 0.0); the widened zip carries a freshly built policy's optimizer, so both trainers start Adam from scratch. Env code is today's: 12.3.2 + the 12.3.3 recovery gate fix, so the three arms are compared to each other and historical 12.3.2 is only a sanity reference. One run per arm (resource budget):
+
+| Arm | Trainer | Node | Workers / threads |
+|---|---|---|---|
+| A | SB3 PPO (`ppo_training`) | `cpu2dq` | `--num-cpus 32`, main-process torch threads 16 |
+| B | SF sync (`tasks.dogfight_sf.train --no-async-rl`) | `cpu2dq` | 64 workers, learner 32 threads |
+| C | SF async (`--async-rl`) | `cpu2dq` | 32 workers, learner 32 threads |
+
+SF is set up to match SB3 where it can: same `DogfightPolicyNet` (SB3 MlpPolicy weights 1:1), rollout = n_steps = 1024 (same GAE horizon), 16 x 16384 minibatches x 5 epochs, clip 0.2, grad norm 0.5, vf coef 0.5, no obs normalization, actions clipped to [-1, 1], league snapshot every 5M steps (`LeagueSnapshotObserver`).
+
+**Known differences (not equalized):**
+- Reward scaling: SB3 carries Stage3's `VecNormalize` return stats with clip 10; SF uses its own `normalize_returns` from scratch and no reward clipping.
+- League snapshots: SB3 snapshots exactly at each 5M boundary; SF at the first checkpoint after it (up to ~0.5M steps later).
+- Arm C collects experience under policy lag.
+
+**Evaluation:** SF league snapshots (every 5M) double as eval checkpoints, converted to SB3 zips for the existing tools. (1) `eval_advanced.py` cross-play vs the historical pool at 15/30/45/60/90M; (2) head-to-head between the arms' 90M checkpoints, 100 eps/scenario; (3) PEAK/LATE/EARLY tournament per arm (12.3.x method); (4) training curves vs env steps and vs wall-clock as secondary evidence only (pool-relative metrics are misleading under self-play).

@@ -11,7 +11,7 @@ of obs width).
 
     python -m tasks.dogfight.widen_seed <donor_prefix> <out_dir> <new_obs_dim>
 
-e.g. checkpoints_share/stage3_selfplay/ppo_dogfight_99998720_steps -> 140 for
+e.g. the Stage3 self-play checkpoint (ppo_dogfight_99998720_steps) -> 140 for
 temporal_stack_lags=[100,3,2,1,0]. Optimizer state is not carried over (its
 moments have the old shapes); warm-start runs reset log_std anyway.
 """

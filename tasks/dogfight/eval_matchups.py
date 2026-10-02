@@ -14,7 +14,7 @@ is temporal the env runs temporal and a 112-dim model gets the trailing
 
     python -m tasks.dogfight.eval_matchups --config exp13.0_sf_parity \
         --targets A90=path/to/ckpt.zip C90=path/to/snap.pt \
-        --opponents S3=checkpoints_share/stage3_selfplay/ppo_dogfight_99998720_steps.zip --bots \
+        --opponents S3=path/to/stage3/ppo_dogfight_99998720_steps.zip --bots \
         --episodes 20 --procs 100 --out results.json
 """
 

@@ -1726,3 +1726,24 @@ SF is set up to match SB3 where it can: same `DogfightPolicyNet` (SB3 MlpPolicy 
 - Arm C collects experience under policy lag.
 
 **Evaluation:** SF league snapshots (every 5M) double as eval checkpoints, converted to SB3 zips for the existing tools. (1) `eval_advanced.py` cross-play vs the historical pool at 15/30/45/60/90M; (2) head-to-head between the arms' 90M checkpoints, 100 eps/scenario; (3) PEAK/LATE/EARLY tournament per arm (12.3.x method); (4) training curves vs env steps and vs wall-clock as secondary evidence only (pool-relative metrics are misleading under self-play).
+
+**Runs (2026-10-02, `cpu2dq`, all 90.2M steps):** A SB3 `models_checkpoints/20261002_040135` (3h50m, ~6.6k fps — the first cluster run with all of A+B+C throughput fixes; it then hung ~5.5h at exit because the vec env was never closed, fixed in `bf504c6`/`2aca434`); B SF sync `dogfight_sf/train_dir/exp13.0_sf_parity_20261002_013646` (1h14m, ~19k fps); C SF async `..._20261002_022213` (46m, ~35k fps, mean policy lag ~90-140 versions).
+
+**Results** (`tasks/dogfight/eval_results/exp13_532476/`, `eval_matchups.py`). The historical pool used by the 12.x tables is mostly pruned / on another account, so the fixed opponents are the four RL checkpoints still available — Stage3 @100M, 12.0+12.1 @75M (`20260916_204943`), 12.2 @90M (`20260918_040439`), 12.3.3 @45M (`20260921_140802`) — plus the 6 scripted bots. Arms compare fairly with each other; absolute numbers are not comparable to the 12.x tables. 320 episodes per row (4 opponents x 4 ICs x 20) -> 95% CI about ±5.5 pts.
+
+| Win% / Win-Defeat vs 4 RL anchors | 10M | 15M | 30M | 45M | 60M | 90M |
+|---|---|---|---|---|---|---|
+| A SB3 | 33 / -10 | 30 / -6 | 46 / +13 | 56 / +36 | **60 / +43** | 51 / +33 |
+| B SF sync | 18 / -31 | 23 / -21 | 42 / +17 | 45 / +13 | 41 / +5 | **55 / +40** |
+| C SF async | 27 / -22 | 34 / -10 | 33 / -7 | 43 / +11 | 41 / +10 | **51 / +30** |
+
+All three beat the scripted bots ~88% at 90M. Head-to-head at 90M (200 eps, both seats; rest = draws/crashes/timeouts): A 34.0 vs B 21.5; C 29.5 vs A 23.5; C 33.0 vs B 27.5 — non-transitive (A > B, C > A, C > B). LATE(90M)-vs-EARLY win/defeat: A 42/21 vs 10M, 29/19 vs 45M; B 59/8, 42/21; C 66/13, 31/11.
+
+Training curves (pool-relative, secondary): SB3 is far ahead early (episode reward 120 vs ~52 at 10-20M; win rate 0.62 vs 0.50), peaks 30-60M (0.77) and then regresses (0.70, crash 0.03 -> 0.11, `energy_trend_penalty` -20 -> -38). SF sync catches up by ~45M and stays flat to 90M with the best `energy_trend_penalty` (-18) but the worst `g_limit_penalty` (-1.8 vs SB3 -0.7). SF async trails sync per step until ~75M, then matches it.
+
+**Verdict:**
+- **H1 partially holds.** At 90M SF sync is at least as good as SB3 against fixed opponents (55/+40 vs 51/+33, within noise); at 45M it is ~11 pts behind (beyond noise), and SB3 wins their 90M head-to-head. SF learns the task as well, but **starts slower**.
+- **H2 holds.** SF async matches SB3 at 90M against the anchors (51/+30 vs 51/+33), beats both other arms head-to-head, and gets there in 46 min vs 3h50m.
+- **SB3's late regression is real**, not a pool-relative artifact: 60M -> 90M drops 60/+43 -> 51/+33 against fixed opponents and its LATE-vs-EARLY is the weakest of the three — the 12.3.3 collapse pattern reproduces on this config.
+- Likely cause of SF's slow start (untested): SB3 inherits Stage3's `VecNormalize` return stats that the warm-started value head was trained on, while SF's `normalize_returns` starts from scratch, so the value head first has to re-fit a different target scale.
+- Single run per arm — every gap above is one seed. **Next:** move training to SF async; first test warm-starting SF's return normalizer (or a short value-only warm-up) against the slow start, with 3 seeds per arm now that a 90M SF run costs < 1 node-hour.

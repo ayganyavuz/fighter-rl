@@ -188,6 +188,10 @@ def train(checkpoint_prefix=None, total_timesteps=None, num_cpus=6):
     )
 
     model.save("tasks/dogfight/ppo_dogfight_final")
+    # Shut down the SuperSuit worker processes: left open, they keep the
+    # interpreter alive after training and the job holds its node until
+    # the SLURM time limit (Exp 13.0's SB3 arm sat idle ~5.5h this way).
+    env.close()
     run.finish()
 
 

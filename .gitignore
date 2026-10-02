@@ -1,9 +1,11 @@
 .venv/
+.venv-sf/
 __pycache__/
 dogfight_tensorboard/
 tensorboard/
 tasks/dogfight/tensorboard/
 tasks/curriculum_dogfight/tensorboard/
+tasks/dogfight_sf/train_dir/
 *.zip
 *.pdf
 *.pkl

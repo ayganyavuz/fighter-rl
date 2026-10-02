@@ -29,14 +29,21 @@ def _load_opponent_policy(path):
         torch.set_num_threads(1)
         _OPP_THREADS_PINNED = True
     if path not in _OPP_POLICY_CACHE:
-        from stable_baselines3 import PPO
-
         if len(_OPP_POLICY_CACHE) >= _OPP_CACHE_CAP:
             # Drop the oldest cached policy (insertion-ordered dict).
             _OPP_POLICY_CACHE.pop(next(iter(_OPP_POLICY_CACHE)))
-        # Policy net only; the full PPO (optimizer, buffers) isn't needed for
-        # inference and would multiply memory across workers. n_envs=1
-        _OPP_POLICY_CACHE[path] = PPO.load(path, device="cpu", n_envs=1).policy
+        if path.endswith(".pt"):
+            # Framework-agnostic snapshot (Sample Factory league pool): same
+            # .predict(obs, deterministic) interface as an SB3 policy, no SB3 needed.
+            from tasks.dogfight.policy_net import DogfightPolicyNet
+
+            _OPP_POLICY_CACHE[path] = DogfightPolicyNet.load_pt(path)
+        else:
+            from stable_baselines3 import PPO
+
+            # Policy net only; the full PPO (optimizer, buffers) isn't needed for
+            # inference and would multiply memory across workers. n_envs=1
+            _OPP_POLICY_CACHE[path] = PPO.load(path, device="cpu", n_envs=1).policy
     return _OPP_POLICY_CACHE[path]
 
 
@@ -479,7 +486,10 @@ class SelfPlayDogfightEnv(BaseEnv):
         import glob
         import os
 
-        paths = sorted(glob.glob(os.path.join(self.league_pool_dir, "snap_*.zip")))
+        paths = sorted(
+            glob.glob(os.path.join(self.league_pool_dir, "snap_*.zip"))
+            + glob.glob(os.path.join(self.league_pool_dir, "snap_*.pt"))
+        )
         if not paths:
             return None
         return _load_opponent_policy(str(np.random.choice(paths)))

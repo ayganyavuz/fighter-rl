@@ -1,0 +1,130 @@
+{
+ "config": "exp13.0_sf_parity",
+ "episodes": 25,
+ "targets": {
+  "B90": "tasks/dogfight_sf/train_dir/exp13.0_sf_parity_20261002_013646/final_policy.pt"
+ },
+ "opponents": {
+  "B10": "tasks/dogfight_sf/train_dir/exp13.0_sf_parity_20261002_013646/opponent_pool/snap_000010485760.pt",
+  "B45": "tasks/dogfight_sf/train_dir/exp13.0_sf_parity_20261002_013646/opponent_pool/snap_000045350912.pt"
+ },
+ "cells": [
+  {
+   "target": "tasks/dogfight_sf/train_dir/exp13.0_sf_parity_20261002_013646/final_policy.pt",
+   "opponent": "tasks/dogfight_sf/train_dir/exp13.0_sf_parity_20261002_013646/opponent_pool/snap_000010485760.pt",
+   "ic": "random",
+   "counts": {
+    "victory": 16,
+    "collision": 1,
+    "opp_crash": 4,
+    "crash": 3,
+    "defeat": 1
+   },
+   "mean_len": 1098.76,
+   "target_label": "B90",
+   "opponent_label": "B10"
+  },
+  {
+   "target": "tasks/dogfight_sf/train_dir/exp13.0_sf_parity_20261002_013646/final_policy.pt",
+   "opponent": "tasks/dogfight_sf/train_dir/exp13.0_sf_parity_20261002_013646/opponent_pool/snap_000010485760.pt",
+   "ic": "neutral",
+   "counts": {
+    "victory": 19,
+    "opp_crash": 3,
+    "crash": 1,
+    "defeat": 1,
+    "collision": 1
+   },
+   "mean_len": 670.96,
+   "target_label": "B90",
+   "opponent_label": "B10"
+  },
+  {
+   "target": "tasks/dogfight_sf/train_dir/exp13.0_sf_parity_20261002_013646/final_policy.pt",
+   "opponent": "tasks/dogfight_sf/train_dir/exp13.0_sf_parity_20261002_013646/opponent_pool/snap_000010485760.pt",
+   "ic": "offensive",
+   "counts": {
+    "opp_crash": 8,
+    "victory": 12,
+    "defeat": 2,
+    "crash": 1,
+    "collision": 2
+   },
+   "mean_len": 539.56,
+   "target_label": "B90",
+   "opponent_label": "B10"
+  },
+  {
+   "target": "tasks/dogfight_sf/train_dir/exp13.0_sf_parity_20261002_013646/final_policy.pt",
+   "opponent": "tasks/dogfight_sf/train_dir/exp13.0_sf_parity_20261002_013646/opponent_pool/snap_000010485760.pt",
+   "ic": "defensive",
+   "counts": {
+    "victory": 12,
+    "opp_crash": 5,
+    "crash": 4,
+    "defeat": 4
+   },
+   "mean_len": 766.76,
+   "target_label": "B90",
+   "opponent_label": "B10"
+  },
+  {
+   "target": "tasks/dogfight_sf/train_dir/exp13.0_sf_parity_20261002_013646/final_policy.pt",
+   "opponent": "tasks/dogfight_sf/train_dir/exp13.0_sf_parity_20261002_013646/opponent_pool/snap_000045350912.pt",
+   "ic": "random",
+   "counts": {
+    "victory": 13,
+    "crash": 2,
+    "collision": 2,
+    "defeat": 4,
+    "opp_crash": 4
+   },
+   "mean_len": 1230.32,
+   "target_label": "B90",
+   "opponent_label": "B45"
+  },
+  {
+   "target": "tasks/dogfight_sf/train_dir/exp13.0_sf_parity_20261002_013646/final_policy.pt",
+   "opponent": "tasks/dogfight_sf/train_dir/exp13.0_sf_parity_20261002_013646/opponent_pool/snap_000045350912.pt",
+   "ic": "neutral",
+   "counts": {
+    "defeat": 5,
+    "victory": 10,
+    "opp_crash": 7,
+    "crash": 3
+   },
+   "mean_len": 1214.32,
+   "target_label": "B90",
+   "opponent_label": "B45"
+  },
+  {
+   "target": "tasks/dogfight_sf/train_dir/exp13.0_sf_parity_20261002_013646/final_policy.pt",
+   "opponent": "tasks/dogfight_sf/train_dir/exp13.0_sf_parity_20261002_013646/opponent_pool/snap_000045350912.pt",
+   "ic": "offensive",
+   "counts": {
+    "crash": 3,
+    "victory": 14,
+    "defeat": 1,
+    "collision": 1,
+    "opp_crash": 6
+   },
+   "mean_len": 717.48,
+   "target_label": "B90",
+   "opponent_label": "B45"
+  },
+  {
+   "target": "tasks/dogfight_sf/train_dir/exp13.0_sf_parity_20261002_013646/final_policy.pt",
+   "opponent": "tasks/dogfight_sf/train_dir/exp13.0_sf_parity_20261002_013646/opponent_pool/snap_000045350912.pt",
+   "ic": "defensive",
+   "counts": {
+    "defeat": 11,
+    "opp_crash": 6,
+    "victory": 5,
+    "crash": 3
+   },
+   "mean_len": 737.8,
+   "target_label": "B90",
+   "opponent_label": "B45"
+  }
+ ]
+}

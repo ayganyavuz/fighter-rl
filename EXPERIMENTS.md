@@ -1694,11 +1694,83 @@ Restarted (`20260919_141208`) from the 40M checkpoint with a fresh optimizer/lea
 
 **Root cause of the 45M→95M collapse: unresolved.** `reset_log_std` 0.4→0.5 is only a ~10% std increase (e^0.5/e^0.4≈1.11), too small on its own to obviously explain the swing, and this run changed both the gate fix and `reset_log_std` simultaneously (confounded) on top of self-play's inherent single-seed variance — no isolated test has been run yet. Own-crash rate was already elevated at 45M (7.2% vs 12.2's 4.8%) before the late-run blowup, suggesting the instability was present from early on, not a late-onset event.
 
-### Exp 12.3.4: Add t-50 (`20260928_153339`)
+### Exp 12.3.4: Add t-50 + `ent_coef=0.001`, `reset_log_std=0.5` (`20260930_010732`)
 
-**Hypothesis:** t-100 alone gives the net change but not the shape of the energy trend; adding t-50 (window midpoint) should let it learn the curvature too.
+**Hypothesis:** t-100 alone gives the net change but not the shape of the energy trend; adding t-50 (window midpoint) should let it learn the curvature too. Separately: 12.3.3's `train/std` shrank monotonically and unopposed all run (0.49@1M → 0.105@90M, `ent_coef=0.0`), crossing the Gaussian's zero-entropy point `σ=1/√(2πe)≈0.242` right at 30-40M — matching `train/entropy_loss`'s sign flip there exactly (-0.15@30M → +0.41@40M) — while `train/approx_kl` (0.0057→0.0164) and `train/clip_fraction` (0.039→0.219) both rose in lockstep: each fixed-size gradient step causes a growing relative policy shift as σ shrinks. `ent_coef` adds a `+ent_coef/σ` restoring force to the σ-gradient that strengthens as σ shrinks, so it should stop the collapse instead of letting it run unbounded.
 
-**Changes from 12.3.3:** `temporal_stack_lags=(100,50,3,2,1,0)`, 168-dim obs (widened seed `stage3_widened_seed_168`, zero-init t-100/t-50 blocks). `reset_log_std` back to 0.4, `ent_coef` still 0.0 — isolated, nothing else changed vs 12.3.2/12.3.3's known baseline.
+**Changes:** `temporal_stack_lags=(100,50,3,2,1,0)`, 168-dim obs (widened seed `stage3_widened_seed_168`, zero-init t-100/t-50 blocks, 226,695 params vs 140-dim's 212,359). `ent_coef: 0.0→0.001` (calibrated against this project's own loss magnitudes: at `entropy_loss≈2.6`, 90M, `0.001×2.6=0.0026` ≈ same order as `train/policy_gradient_loss`, ~20% of total `train/loss` — a real but non-dominant correction). `reset_log_std: 0.5` (kept at 12.3.3's value rather than reverting to 0.4, since `ent_coef` now provides the restoring force — the long-run equilibrium σ shouldn't depend much on the reset value).
+
+**Results at 55M (`ppo_dogfight_54999296_steps`), vs 12.3.3 (`20260921_140802`, `ent_coef=0`):**
+
+| | 12.3.3@95M | **12.3.4@55M** |
+|---|---|---|
+| `eval_advanced.py` vs historical pool, TOTAL Win% | 40.1 | **60.8** |
+| TOTAL Defeat% | 28.3 | **16.5** |
+| TOTAL own-crash% | 15.7 | **4.4** |
+| vs dummy bots, TOTAL Win% | 65.8 | **85.8** |
+
+**PEAK(30M)/LATE(55M)/EARLY(10M) tournament:** LATE-vs-EARLY **90%**, LATE-vs-PEAK **75%**, PEAK-vs-EARLY **80%** — fully transitive, the cleanest result of the entire temporal-stack lineage (12.3→45%, 12.3 restart→50%, 12.3.2→55%, 12.3.3→45%), matching or exceeding Exp 12.2's own historical "90/65/80" pattern.
+
+**Same tournament with LATE = 100M (final checkpoint), PEAK(30M)/LATE(100M)/EARLY(10M), n=20/pairing:** LATE-vs-EARLY **85%** (17-2-1), LATE-vs-PEAK **70%** (14-3-3), PEAK-vs-EARLY 65% (13-4-3; the same pair scored 80% in the 55M run above, so ±15 pts is the n=20 noise floor) — still fully transitive after the final 45M steps, no non-transitive regression. PEAK is the tensorboard (self-play-relative) peak: smoothed `winrate/overall` tops out at ~28.7M (0.818), nearest saved checkpoint 30M; it is not the strongest checkpoint (55M beats it 75-15 and 100M beats 55M 62-31, see round-robin).
+
+**Direct round-robin at each run's best checkpoint** (all 4 `ic_mode`s, agent_1 = first-listed model; the first three rows 20 eps/scenario = 80/pairing, the 100M rows 25 eps/scenario = 100/pairing):
+
+| Pairing (A vs B) | A win% | B win% | draw% |
+|---|---|---|---|
+| 12.3.4@55M vs 12.3.3@45M | **65.0** (B side) | 18.8 | 16.2 |
+| 12.3.4@55M vs 12.3.5@30M | **56.2** | 35.0 | 8.8 |
+| 12.3.5@30M vs 12.3.3@45M | **51.2** | 41.2 | 7.5 |
+| **12.3.4@100M vs 12.3.4@55M** | **62.0** | 31.0 | 7.0 |
+| **12.3.4@100M vs 12.3.3@45M** | **69.0** | 20.0 | 11.0 |
+| **12.3.4@100M vs 12.3.5@30M** | **60.0** | 34.0 | 6.0 |
+
+(First row: 12.3.3 was agent_1 and lost 18.8%-65.0% to 12.3.4@55M.) Transitive ordering **12.3.4@100M > 12.3.4@55M > 12.3.5@30M ≳ 12.3.3@45M**; the final checkpoint beats its own 55M by 62-31 instead of regressing. Per scenario, 100M vs 55M: RANDOM 19-4, NEUTRAL 14-9, OFFENSIVE 21-1, **DEFENSIVE 8-17** — as agent_1 in DEFENSIVE (the disadvantaged geometry) 100M loses to all three opponents (vs 55M 8-17, vs 12.3.3 8-12, vs 12.3.5 9-13), while winning OFFENSIVE 21-1 / 21-3 / 22-1; sides were not swapped, so read these per-scenario splits as geometry-driven, not model-driven.
+
+**Training curves 55M→100M (tensorboard):**
+
+| | 30M | 55M | 70M | 90M | 100M | 12.3.3@90M |
+|---|---|---|---|---|---|---|
+| `train/std` | 0.287 | 0.205 | 0.177 | 0.148 | **0.136** | 0.105 |
+| `train/entropy_loss` | -0.48 | 0.58 | 1.07 | 1.64 | 1.90 | 2.59 |
+| `train/clip_fraction` | 0.103 | 0.117 | 0.133 | 0.132 | 0.179 | 0.219 |
+| `rewards/g_limit_penalty` | -1.08 | -3.33 | -5.12 | -5.40 | -3.69 | -1.01 |
+| `rewards/recovery_reward` | 2.5 | 5.7 | 18.2 | 22.0 | 14.0 | 2.7 |
+| `winrate/overall` | 0.81 | 0.82 | 0.69 | 0.74 | **0.80** | 0.74 |
+| `rollout/ep_rew_mean` | 294 | 277 | 148 | 212 | **301** | 221 |
+
+**Verdict: `ent_coef=0.001` slows the entropy collapse, it does not stop it.** `train/std` still falls monotonically (0.205→0.136 over 55M→100M, `entropy_loss` crosses zero at ~40M exactly as in 12.3.3) — it is just ~40% higher than 12.3.3's at the same step (0.148 vs 0.105 @90M) and `clip_fraction` ends lower (0.179 vs 0.219). Despite that, the late-run collapse of 12.3.3 did not reproduce: winrate/`ep_rew_mean` dipped at 70M (0.69/148) then recovered to the run's best at 100M (0.80/301), and the final checkpoint is the strongest in direct play. Two soft spots remain: `g_limit_penalty` is ~3-5x worse than 12.3.3's (bounded, nowhere near 12.3.5's -44), and `recovery_reward` drifted up to 14-22 at 70-100M (vs 12.3.3's ~3) — the gate-fix exploit may be partially reopening late in the run. Not yet measured: `eval_advanced.py` (dummy bots / full historical pool, own-crash%) on the 100M checkpoint — that is the test that exposed 12.3.3's late collapse, so it is the open check.
+
+### Exp 12.3.5: Same as 12.3.4 but `reset_log_std=1.0` (`20260930_180100`)
+
+**Hypothesis:** if `ent_coef=0.001` fixes entropy collapse, does starting from an even wider initial σ (1.0 instead of 0.5) help further, since the long-run equilibrium σ shouldn't depend much on the reset value once `ent_coef` is providing a restoring force?
+
+**Changes from 12.3.4:** only `reset_log_std: 0.5→1.0`. Everything else identical (t-50, `ent_coef=0.001`, same seed).
+
+**Result: clear failure — the hypothesis was wrong.** `train/entropy_loss` never even crosses zero through 90M (stays -3.8→-0.05, i.e. never reaches the "collapsed" regime 12.3.3 hit) — but this run is nonetheless the worst of the three:
+
+| Metric (tensorboard) | 40M | 60M | 90M |
+|---|---|---|---|
+| `rewards/g_limit_penalty` | **-16.1** | **-41.3** | **-44.7** |
+| `rollout/ep_rew_mean` | 186 | **-12.8** | **-75.4** |
+| `winrate/overall` | 0.69 | 0.58 | **0.49** (below 50%) |
+| `rewards/recovery_reward` | 29.0 | 31.3 | 23.8 (gate-fix exploit partly reopened) |
+
+Too much initial action noise disrupts the warm-started Stage3 policy badly enough that it never re-converges to competent control — a different, worse failure mode than entropy collapse, not prevented by `ent_coef` at all.
+
+**`eval_advanced.py` vs historical pool, TOTAL (30M, this run's actual peak — see tournament below):**
+
+| | 12.3.3@95M | 12.3.4@55M | **12.3.5@45M** |
+|---|---|---|---|
+| Win% | 40.1 | 60.8 | 51.7–59.1* |
+| Own-crash% | 15.7 | 4.4 | 7.8–11.5* |
+
+*\*Depends on whether the historical pool includes 12.3.5's own other checkpoints: without them, Win%=59.1/Çak%=7.8; with them (facing its own earlier/later selves), Win% drops to 51.7 and own-crash rises to 11.5 — this run specifically struggles against itself at other training points, consistent with a generally fragile, low-control-margin policy that a competent opponent (even its own earlier self) exposes more than an average historical opponent does.*
+
+**PEAK(30M)/LATE(85M)/EARLY(10M) tournament:** LATE-vs-EARLY 65%, **LATE-vs-PEAK only 30%** (12/20 draws — mostly inconclusive/chaotic, not clean wins or losses), PEAK-vs-EARLY 80%. Non-transitive: LATE has regressed below its own PEAK, reproducing (and worsening) the exact failure pattern `ent_coef` was supposed to fix.
+
+**3-way round-robin:** 12.3.5@30M (its real peak, not LATE) still beats 12.3.3@45M 51.2%-41.2%, but loses to 12.3.4@55M 35.0%-56.2% and to 12.3.4@100M 34.0%-60.0% (see the 12.3.4 table).
+
+**Verdict: abandon this `reset_log_std` value.** `ent_coef=0.001` alone (12.3.4, `reset_log_std=0.5`) is the better configuration — pushing the initial exploration further does not help once entropy collapse is already handled, it just introduces a worse, uncorrected failure mode.
 
 
 ### Exp 13.0: SB3 vs Sample Factory (sync / async) learning parity on 12.3.2

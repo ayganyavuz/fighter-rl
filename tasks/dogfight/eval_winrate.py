@@ -11,6 +11,7 @@ Usage (from repo root):
     --episodes    Number of episodes to evaluate (default: 500)
     --num-envs    Parallel environments used to collect episodes (default: 32)
     --num-cpus    Worker processes for the vec env (default: 8)
+    --stochastic  Sample actions (deterministic=False) instead of the policy mean.
     --opponent    Scripted opponent behavior: 'straight' (what every checkpoint was
                   trained against) or 'weaving' (a generalization probe -- the same
                   autopilot plus a slow +-20deg bank oscillation). Default: straight.
@@ -75,6 +76,7 @@ def evaluate(
     max_steps=2_000_000,
     opponent_behavior="straight",
     force_dummy=False,
+    deterministic=True,
 ):
     if checkpoint_prefix is None:
         run_id, checkpoint_prefix = latest_checkpoint()
@@ -103,7 +105,7 @@ def evaluate(
         f"offensive_gate=({cfg['offensive_gate_outer_ft']}, {cfg['offensive_gate_span_ft']})\n"
         f"{forced_note}"
         f"  opponent_behavior={opponent_behavior} (eval-time override, not from config.json)\n"
-        f"  episodes={episodes}, num_envs={num_envs}, num_cpus={num_cpus}, deterministic=True"
+        f"  episodes={episodes}, num_envs={num_envs}, num_cpus={num_cpus}, deterministic={deterministic}"
     )
 
     env = SelfPlayDogfightEnv(
@@ -140,7 +142,7 @@ def evaluate(
     last_rc = [{} for _ in range(num_envs)]
 
     while completed < episodes and steps < max_steps:
-        action, _ = model.predict(obs, deterministic=True)
+        action, _ = model.predict(obs, deterministic=deterministic)
         obs, rewards, dones, infos = env.step(action)
         steps += 1
         for i, (done, info) in enumerate(zip(dones, infos)):
@@ -165,7 +167,8 @@ def evaluate(
             f"WARNING: only {completed}/{episodes} episodes completed within {max_steps} steps."
         )
 
-    print(f"\n--- Deterministic win rate over {completed} episodes ---")
+    mode = "Deterministic" if deterministic else "Stochastic"
+    print(f"\n--- {mode} win rate over {completed} episodes ---")
     for outcome, count in outcomes.items():
         pct = 100.0 * count / completed if completed else 0.0
         print(f"  {outcome:14s} {count:5d}  ({pct:.1f}%)")
@@ -194,6 +197,12 @@ if __name__ == "__main__":
         "Needed to evaluate a league/self-play checkpoint (dummy_opponent=False) "
         "against a scripted opponent, e.g. a catastrophic-forgetting probe.",
     )
+    parser.add_argument(
+        "--stochastic",
+        action="store_true",
+        help="Sample actions from the policy distribution (deterministic=False) "
+        "instead of taking its mean -- matches what test.py / play.py show.",
+    )
     args = parser.parse_args()
     evaluate(
         checkpoint_prefix=args.checkpoint,
@@ -202,4 +211,5 @@ if __name__ == "__main__":
         num_cpus=args.num_cpus,
         opponent_behavior=args.opponent,
         force_dummy=args.dummy_opponent,
+        deterministic=not args.stochastic,
     )

@@ -10,6 +10,10 @@ VeryFine) de matchup-basina zaten birer ortalama oldugu icin, buradaki
 TOPLAM/senaryo degerleri o matchup'lar uzerinden alinan bir ortalamadir
 (her matchup esit sayida -- episodes_per_test -- episode icerdigi icin bu
 basit ortalama, episode-agirlikli ortalamayla ayni sonucu verir).
+
+eval_advanced.py --stochastic ile uretilen dosyalar *_eval_results_stochastic.txt
+adini tasir. Bunlar etikette "-stoch" ile isaretlenir ve model karsilastirmasinda
+deterministic sonuclarla karistirilmaz: iki mod ayri tablolarda kiyaslanir.
 """
 import re
 import sys
@@ -153,7 +157,8 @@ def summarize_file(file_path: Path):
     agg2 = parse_section(sec2)
 
     print(f"\n{'='*100}")
-    print(f"  Model: {file_path.stem}")
+    mode = "stochastic" if _is_stochastic(file_path.name) else "deterministic"
+    print(f"  Model: {file_path.stem}  [{mode}]")
     print(f"{'='*100}")
 
     _fmt_outcome_table(agg1, "BÖLÜM 1: Kural Tabanlı Botlara (Dummy) Karşı")
@@ -170,17 +175,22 @@ MODEL_COMPARISON = [
     ("11.10 (90M)", "20260912_151838_ppo_dogfight_89998848_steps_eval_results.txt"),
 ]
 
-_FNAME_RE = re.compile(r"^(\d{8}_\d{6})_ppo_dogfight_(\d+)_steps_eval_results\.txt$")
+_FNAME_RE = re.compile(r"^(\d{8}_\d{6})_ppo_dogfight_(\d+)_steps_eval_results(_stochastic)?\.txt$")
+
+
+def _is_stochastic(fname: str) -> bool:
+    return fname.endswith("_stochastic.txt")
 
 
 def _label_from_filename(fname: str) -> str:
     """'20260910_131654_ppo_dogfight_99998720_steps_eval_results.txt' ->
-    '20260910_131654@100M'. Kalıba uymayan dosya adları aynen kullanılır."""
+    '20260910_131654@100M' ('..._eval_results_stochastic.txt' ->
+    '20260910_131654@100M-stoch'). Kalıba uymayan dosya adları aynen kullanılır."""
     m = _FNAME_RE.match(fname)
     if not m:
         return fname
-    run_id, steps = m.groups()
-    return f"{run_id}@{round(int(steps) / 1_000_000)}M"
+    run_id, steps, stoch = m.groups()
+    return f"{run_id}@{round(int(steps) / 1_000_000)}M" + ("-stoch" if stoch else "")
 
 
 def compare_models(model_specs=None, results_dir="tasks/dogfight/eval_results"):
@@ -188,11 +198,21 @@ def compare_models(model_specs=None, results_dir="tasks/dogfight/eval_results"):
     results_dir'deki bütün *.txt dosyaları otomatik bulunur ve dosya adından
     türetilen etiketlerle kıyaslanır. Her model icin BOLUM 2 (RL capraz test)
     verisini parse edip, her senaryoda (+ TOPLAM) modelleri yan yana
-    kiyaslayan bir tablo basar."""
+    kiyaslayan bir tablo basar. Otomatik modda deterministic ve stochastic
+    dosyalar ayri ayri kiyaslanir (karisik tablo yaniltici olur)."""
     path = Path(results_dir)
     if model_specs is None:
-        model_specs = [(_label_from_filename(fp.name), fp.name) for fp in sorted(path.glob("*.txt"))]
+        files = sorted(path.glob("*.txt"))
+        for mode, stoch in (("DETERMINISTIC", False), ("STOCHASTIC", True)):
+            specs = [(_label_from_filename(fp.name), fp.name)
+                     for fp in files if _is_stochastic(fp.name) == stoch]
+            if specs:
+                _compare(specs, path, mode)
+        return
+    _compare(model_specs, path, None)
 
+
+def _compare(model_specs, path: Path, mode):
     aggs = {}
     for label, fname in model_specs:
         fp = path / fname
@@ -212,7 +232,8 @@ def compare_models(model_specs=None, results_dir="tasks/dogfight/eval_results"):
         return
 
     print("\n" + "=" * 100)
-    print("      MODEL KARŞILAŞTIRMASI (BÖLÜM 2: Geçmiş Modellere Karşı Çapraz Test)")
+    mode_note = f" [{mode}]" if mode else ""
+    print(f"      MODEL KARŞILAŞTIRMASI (BÖLÜM 2: Geçmiş Modellere Karşı Çapraz Test){mode_note}")
     print("=" * 100)
 
     for ic in IC_MODES + ["TOPLAM"]:

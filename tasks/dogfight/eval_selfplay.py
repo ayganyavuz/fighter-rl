@@ -10,6 +10,7 @@ Usage (from repo root):
                     (mirror match).
     --episodes      Number of episodes (default: 100)
     --max-steps     Safety cap on steps per episode (default: 3000)
+    --stochastic    Both sides sample actions (deterministic=False) instead of the policy mean.
 
 Runs a single (non-vectorized) env so agent index 0/1 == agent_1/agent_2 is
 unambiguous -- slower than eval_winrate.py's batched envs, but avoids relying
@@ -55,7 +56,7 @@ def classify(rc1: dict, rc2: dict) -> str:
     return "truncation"
 
 
-def evaluate(checkpoint_a=None, checkpoint_b=None, episodes=100, max_steps=3000):
+def evaluate(checkpoint_a=None, checkpoint_b=None, episodes=100, max_steps=3000, deterministic=True):
     checkpoint_a = checkpoint_a or latest_checkpoint()
     if checkpoint_a is None:
         raise FileNotFoundError("tasks/dogfight/models_checkpoints/ altinda checkpoint bulunamadi.")
@@ -66,7 +67,7 @@ def evaluate(checkpoint_a=None, checkpoint_b=None, episodes=100, max_steps=3000)
         f"agent_1: {checkpoint_a}.zip\nagent_2: {checkpoint_b}.zip\n"
         f"  env from agent_1's config.json: reward_weights, offensive_gate=({cfg['offensive_gate_outer_ft']}, "
         f"{cfg['offensive_gate_span_ft']}), stack_size={cfg['stack_size']} -- dummy_opponent forced False\n"
-        f"  episodes={episodes}, deterministic=True"
+        f"  episodes={episodes}, deterministic={deterministic}"
     )
 
     env = SelfPlayDogfightEnv(
@@ -91,8 +92,8 @@ def evaluate(checkpoint_a=None, checkpoint_b=None, episodes=100, max_steps=3000)
         last_rc = [{}, {}]
         outcome = "truncation"
         for step in range(max_steps):
-            action_a, _ = model_a.predict(obs[0:1], deterministic=True)
-            action_b, _ = model_b.predict(obs[1:2], deterministic=True)
+            action_a, _ = model_a.predict(obs[0:1], deterministic=deterministic)
+            action_b, _ = model_b.predict(obs[1:2], deterministic=deterministic)
             action = np.concatenate([action_a, action_b], axis=0)
             obs, rewards, dones, infos = env.step(action)
 
@@ -124,6 +125,13 @@ if __name__ == "__main__":
     parser.add_argument("--checkpoint-b", default=None, help="Agent_2's checkpoint prefix (defaults to --checkpoint-a).")
     parser.add_argument("--episodes", type=int, default=100)
     parser.add_argument("--max-steps", type=int, default=3000)
+    parser.add_argument(
+        "--stochastic",
+        action="store_true",
+        help="Sample actions from the policy distribution (deterministic=False) "
+        "instead of taking its mean -- matches what test.py / play.py show.",
+    )
     args = parser.parse_args()
     evaluate(checkpoint_a=args.checkpoint_a, checkpoint_b=args.checkpoint_b,
-              episodes=args.episodes, max_steps=args.max_steps)
+              episodes=args.episodes, max_steps=args.max_steps,
+              deterministic=not args.stochastic)

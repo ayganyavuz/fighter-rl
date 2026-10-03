@@ -42,7 +42,7 @@ def classify(rc_a: dict, rc_b: dict = None) -> str:
 
     return "truncation"
 
-def evaluate_target(target_checkpoint, episodes_per_test=10):
+def evaluate_target(target_checkpoint, episodes_per_test=10, deterministic=True):
     target_path = Path(target_checkpoint)
     if not target_path.exists():
         target_path = Path(target_checkpoint + ".zip")
@@ -51,11 +51,13 @@ def evaluate_target(target_checkpoint, episodes_per_test=10):
 
     cfg = read_run_metadata(str(target_path.parent))
     eval_dir = Path("tasks/dogfight/eval_results") / target_path.parent.name
-    output_file = f"{eval_dir}_{target_path.stem}_eval_results.txt"
+    # Stochastic sonuclar deterministic olanlarin uzerine yazilmasin diye ayri dosya.
+    suffix = "" if deterministic else "_stochastic"
+    output_file = f"{eval_dir}_{target_path.stem}_eval_results{suffix}.txt"
     
     behaviors = ["straight", "weaving", "defensive", "aggressive", "jinking", "break_extend"]
     ic_modes = ["random", "neutral", "offensive", "defensive"]
-    run_folders = ["20260912_151838", "20260914_003101", "20260916_204943", "20260918_040439", "20260920_085039"]
+    run_folders = ["20260914_003101", "20260916_204943", "20260918_040439", "20260921_140802", "20260930_010732", "20260930_180100"]
     base_dir = Path("tasks/dogfight/models_checkpoints")
 
     # Hedef modeli RAM'e 1 kere yüklüyoruz
@@ -63,7 +65,8 @@ def evaluate_target(target_checkpoint, episodes_per_test=10):
     model_a = PPO.load(str(target_path), device="auto")
 
     with open(output_file, "w", encoding="utf-8") as f:
-        f.write(f"=== TEST EDİLEN MODEL: {target_path.parent.name}/{target_path.stem} ===\n\n")
+        f.write(f"=== TEST EDİLEN MODEL: {target_path.parent.name}/{target_path.stem} ===\n")
+        f.write(f"deterministic={deterministic}\n\n")
 
         # ==========================================
         # BÖLÜM 1: SCRIPTED BOTLARA KARŞI TEST
@@ -101,7 +104,7 @@ def evaluate_target(target_checkpoint, episodes_per_test=10):
                     last_info = None
                     
                     while not done and ep_steps < 3000:
-                        action, _ = model_a.predict(obs, deterministic=True)
+                        action, _ = model_a.predict(obs, deterministic=deterministic)
                         obs, _, dones, infos = env.step(action)
                         ep_steps += 1
                         if infos[0].get("reward_components"): last_info = infos[0]
@@ -224,8 +227,8 @@ def evaluate_target(target_checkpoint, episodes_per_test=10):
                         while not done and ep_steps < 3000:
                             model_a_in = obs_a if temporal else stack_a
                             model_b_in = obs_b if temporal else stack_b
-                            action_a, _ = model_a.predict(model_a_in[None, :], deterministic=True)
-                            action_b, _ = model_b.predict(model_b_in[None, :], deterministic=True)
+                            action_a, _ = model_a.predict(model_a_in[None, :], deterministic=deterministic)
+                            action_b, _ = model_b.predict(model_b_in[None, :], deterministic=deterministic)
 
                             obs, _, terms, truncs, infos = env.step(
                                 {"agent_1": action_a[0], "agent_2": action_b[0]}
@@ -291,6 +294,7 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--checkpoint", required=True, help="Test edilecek modelin tam yolu veya adı (örn: tasks/dogfight/models_checkpoints/20260905_230308/ppo_dogfight_99998720_steps)")
     parser.add_argument("--episodes", type=int, default=10, help="Her senaryo için oynanacak maç sayısı")
+    parser.add_argument("--stochastic", action="store_true", help="Aksiyonlari policy dagilimindan ornekle (deterministic=False); test.py/play.py ile ayni davranis")
     args = parser.parse_args()
     
-    evaluate_target(args.checkpoint, args.episodes)
+    evaluate_target(args.checkpoint, args.episodes, deterministic=not args.stochastic)

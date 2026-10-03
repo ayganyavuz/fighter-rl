@@ -28,9 +28,54 @@ def _patched_torch_load(f, *args, **kwargs):
     return _original_torch_load(f, *args, **kwargs)
 torch.load = _patched_torch_load
 
-# SuperSuit fixes (black_death OR bug, time-limit truncation flag for SB3);
-# applied on import -- see tasks/supersuit_patches.py.
-import tasks.supersuit_patches  # noqa: F401
+# SuperSuit black_death_v3 bug fix: env_is_done uses AND instead of OR between
+# terminations/truncations, so a plain termination (e.g. a crash) never flags
+# done on its own step -- the real terminal reward/info lands one step early
+# (mislabeled as non-terminal), then a zero-reward ghost step follows before
+# reset. Patches the OR; harmless no-op if upstream ever fixes it upstream.
+# Also keeps terminations and truncations apart (the original returned the same
+# dict for both) so the time-limit fix below can tell a timeout from a crash.
+# Keep both SuperSuit patches identical in ppo_training.py and cont_train.py
+# (tasks/test_supersuit_patches.py checks this).
+import numpy as _np
+from supersuit.multiagent_wrappers.black_death import black_death_par as _BlackDeathPar
+from supersuit.vector.sb3_vector_wrapper import SB3VecEnvWrapper as _SB3VecEnvWrapper
+
+def _patched_black_death_step(self, actions):
+    active_actions = {agent: actions[agent] for agent in self.env.agents}
+    obss, rews, terms, truncs, infos = self.env.step(active_actions)
+    black_obs = {a: _np.zeros_like(self.observation_space(a).low) for a in self.agents if a not in obss}
+    black_rews = {a: 0.0 for a in self.agents if a not in obss}
+    black_infos = {a: {} for a in self.agents if a not in obss}
+    terminations = _np.fromiter(terms.values(), dtype=bool)
+    truncations = _np.fromiter(truncs.values(), dtype=bool)
+    env_is_done = (terminations | truncations).all()
+    total_obs = {**black_obs, **obss}
+    total_rews = {**black_rews, **rews}
+    total_infos = {**black_infos, **infos}
+    # When the episode ends, an agent that really ended (crash, kill) or was
+    # already dead (black death) is a termination; one still flying when the
+    # time limit hit is a truncation. A same-step termination wins.
+    total_terms = {a: bool(env_is_done and (terms.get(a, False) or a not in obss)) for a in self.agents}
+    total_truncs = {a: bool(env_is_done and not total_terms[a]) for a in self.agents}
+    if env_is_done:
+        self.agents.clear()
+    return total_obs, total_rews, total_terms, total_truncs, total_infos
+_BlackDeathPar.step = _patched_black_death_step
+
+# SuperSuit time-limit fix: SB3VecEnvWrapper folds truncations into SB3's single
+# `dones` array without setting info["TimeLimit.truncated"], so SB3 treated the
+# 180 s limit like a crash (future return 0). Flag truncation-only endings so
+# SB3's rollout bootstraps them with gamma * V(terminal_observation)
+# (Pardo et al. 2018, "Time Limits in Reinforcement Learning").
+def _patched_sb3_step_wait(self):
+    observations, rewards, terminations, truncations, infos = self.venv.step_wait()
+    dones = _np.logical_or(terminations, truncations)
+    for i in range(len(dones)):
+        if truncations[i] and not terminations[i]:
+            infos[i]["TimeLimit.truncated"] = True
+    return observations, rewards, dones, infos
+_SB3VecEnvWrapper.step_wait = _patched_sb3_step_wait
 
 
 def latest_checkpoint():

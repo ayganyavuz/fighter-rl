@@ -11,7 +11,10 @@ numpy<2 Sample Factory environment.
 """
 
 import io
+import json
+import warnings
 import zipfile
+from pathlib import Path
 
 import numpy as np
 import torch
@@ -113,8 +116,31 @@ class DogfightPolicyNet(nn.Module):
         return net
 
 
-def load_policy(path, activation="relu"):
-    """Load a frozen policy from either an SB3 .zip or a DogfightPolicyNet .pt."""
+def _run_activation(zip_path):
+    """Activation an SB3 run was trained with, from the config.json that
+    write_run_metadata leaves next to its checkpoints (None if there is none)."""
+    cfg_path = Path(zip_path).parent / "config.json"
+    if not cfg_path.exists():
+        return None
+    return json.loads(cfg_path.read_text()).get("activation_fn")
+
+
+def load_policy(path, activation=None):
+    """Load a frozen policy from either an SB3 .zip or a DogfightPolicyNet .pt.
+
+    An SB3 zip doesn't store its activation as tensors, so unless one is passed
+    it comes from the run's config.json (relu, with a warning, if the run has
+    none). An explicit activation that disagrees with config.json also warns:
+    the weights were trained for the other one."""
     if str(path).endswith(".pt"):
         return DogfightPolicyNet.load_pt(path)
+    run_activation = _run_activation(path)
+    if activation is None:
+        if run_activation is None:
+            warnings.warn(f"no config.json next to {path}; assuming relu activation")
+        activation = run_activation or "relu"
+    elif run_activation is not None and run_activation != activation:
+        warnings.warn(
+            f"{path} was trained with {run_activation} (config.json) but is being loaded with {activation}"
+        )
     return DogfightPolicyNet.from_sb3_zip(path, activation)

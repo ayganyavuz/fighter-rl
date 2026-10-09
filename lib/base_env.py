@@ -61,7 +61,11 @@ class BaseEnv(ParallelEnv):
         self.is_resetting = True
         self.agents = self.possible_agents[:]
         self.fdms = {}
-        
+
+        # Subclass hook that runs before any FDM exists (e.g. episode-level random
+        # draws that must be known when the FDMs are configured).
+        self._pre_reset()
+
         # Take the initial conditions from the Task subclass. That gives us a vector of conditions for each agent in the env.
         initial_conditions_list: Dict[str, Dict] = self._get_initial_conditions()
         
@@ -88,7 +92,10 @@ class BaseEnv(ParallelEnv):
             fdm['ic/theta-deg'] = initial_conditions['pitch']
             fdm['ic/phi-deg'] = initial_conditions['roll']
             fdm['ic/psi-true-deg'] = initial_conditions['yaw']
-            
+
+            # Subclass hook for properties that only take effect when set before run_ic().
+            self._configure_fdm(agent, fdm)
+
             if self.aircraft == "f15":
                 fdm['propulsion/engine[0]/set-running'] = 1
                 fdm['propulsion/engine[1]/set-running'] = 1
@@ -130,6 +137,10 @@ class BaseEnv(ParallelEnv):
 
         # Take the actions.        
         for agent, action in actions.items():
+            # Actuation-side perturbation (control noise); identity by default. Rewards
+            # still see the commanded `actions`.
+            action = self._perturb_action(agent, action)
+
             # Guvenlik icin kontrol
             if not hasattr(self, '_actual_actions'):
                 self._actual_actions = {}
@@ -213,6 +224,15 @@ class BaseEnv(ParallelEnv):
 
     def _task_reset(self):
         pass # Opsiyonel, sadece ihtiyaç varsa ezilir
+
+    def _pre_reset(self):
+        pass # Opsiyonel: FDM'ler yaratılmadan önce çalışır
+
+    def _configure_fdm(self, agent, fdm):
+        pass # Opsiyonel: run_ic()'ten önce FDM property'leri ayarlamak için
+
+    def _perturb_action(self, agent, action):
+        return action # Opsiyonel: aktüatöre giden aksiyonu bozmak için
 
     def _get_obs(self, agent_id):
         raise NotImplementedError

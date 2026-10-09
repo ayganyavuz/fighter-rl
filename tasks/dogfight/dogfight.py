@@ -3,6 +3,14 @@ from collections import deque
 import numpy as np
 from gymnasium import spaces
 from lib.base_env import BaseEnv
+from tasks.dogfight.disturbances import configure_fdm_disturbances
+from tasks.dogfight.noise_config import (
+    NoiseConfig,
+    opponent_group,
+    plan_from_override,
+    sample_episode_plan,
+)
+from tasks.dogfight.sensors import ControlNoiseModel, SensorModel
 
 # League self-play opponent policies are cached at module (process) scope, not per
 # env instance: concat_vec_envs runs many env instances inside each worker process,
@@ -197,6 +205,10 @@ class SelfPlayDogfightEnv(BaseEnv):
         use_temporal_stack=False,
         temporal_stack_lags=None,
         info_mode="full",
+        scripted_prob=0.05,
+        noise_cfg=None,
+        noise_override=None,
+        noise_progress_path="",
     ):
         super().__init__(number_of_agents=2, render_mode=render_mode, aircraft="f16")
 
@@ -329,6 +341,32 @@ class SelfPlayDogfightEnv(BaseEnv):
             agent: deque(maxlen=self.ENERGY_TREND_WINDOW_STEPS)
             for agent in self.sim_agents
         }
+
+        # Stage 5 noise / disturbances (STAGE5_DESIGN.md). Everything below is inert
+        # (identity, no RNG draws) unless noise_cfg or noise_override is given.
+        #   noise_cfg: NoiseConfig (or dict) -> training: per-episode plan drawn from
+        #     the ramp progress (steps read from noise_progress_path at each reset).
+        #   noise_override: fixed-level plan for evaluation, see
+        #     noise_config.plan_from_override.
+        # scripted_prob: league-mode chance that an episode's opponent is the scripted
+        # dummy; with noise_cfg it comes from the config.
+        self._noise_cfg = NoiseConfig.from_dict(noise_cfg) if noise_cfg is not None else None
+        self._noise_override = noise_override
+        self._noise_active = self._noise_cfg is not None or noise_override is not None
+        self._noise_progress_path = noise_progress_path
+        self.noise_steps = 0  # global training progress; set directly in tests/eval
+        self.scripted_prob = (
+            self._noise_cfg.scripted_prob if self._noise_cfg is not None else scripted_prob
+        )
+        self._sensor_models = {agent: SensorModel() for agent in self.sim_agents}
+        self._ctrl_models = {agent: ControlNoiseModel() for agent in self.sim_agents}
+        self._noise_plan = None
+        # True when _pre_reset already drew this episode's league opponent decision
+        # (scripted or which pool member), so _task_reset must not draw it again.
+        self._pre_decided = False
+        self._pending_scripted = False
+        self._pending_opp_path = None
+
         self.reward_components = {
             agent: {
                 "survival_reward": 0.0,
@@ -448,9 +486,12 @@ class SelfPlayDogfightEnv(BaseEnv):
             self._episode_log[agent] = self._new_episode_log()
         self._step_done = {}
 
-        # 5% chance in league mode to use a scripted opponent (Anchor Agent) to prevent meta-overfitting
+        # Chance (scripted_prob, 5% by default) in league mode to use a scripted
+        # opponent (Anchor Agent) to prevent meta-overfitting
         self._is_mixed_league_scripted = False
-        if self.league and np.random.random() < 0.05:
+        if self._pre_decided:
+            self._is_mixed_league_scripted = self._pending_scripted
+        elif self.league and np.random.random() < self.scripted_prob:
             self._is_mixed_league_scripted = True
 
         # Capture the scripted opponent's starting altitude as its hold target; the
@@ -474,25 +515,95 @@ class SelfPlayDogfightEnv(BaseEnv):
         # observation stack to zeros (matching SuperSuit frame_stack_v1's zero
         # init). _dummy_alt_target is unused here (the opponent flies itself).
         if self.league and not self._is_mixed_league_scripted:
-            self._opp_policy = self._sample_opponent_policy()
+            if self._pre_decided:
+                path = self._pending_opp_path
+                self._opp_policy = _load_opponent_policy(path) if path is not None else None
+            else:
+                self._opp_policy = self._sample_opponent_policy()
             self._opp_stack = np.zeros(28 * self.stack_size, dtype=np.float32)
             self._opponent_crashed = False
             self._opp_tracking_time = 0
+
+        # Stage 5: per-episode sensor / control noise parameters (identity when no
+        # plan: models stay inactive and cost one attribute check per call).
+        plan = self._noise_plan if self._noise_active else None
+        for agent in self.sim_agents:
+            an = plan.agent(agent) if plan is not None else None
+            if an is None:
+                self._sensor_models[agent].reset(0.0, 0.0, 0)
+                self._ctrl_models[agent].reset(0.0, 0.0)
+            else:
+                self._sensor_models[agent].reset(an.sensor_eps, an.sensor_beta, an.delay)
+                self._ctrl_models[agent].reset(an.ctrl_bias, an.ctrl_noise)
+
+    def _list_opponent_paths(self):
+        import glob
+        import os
+
+        return sorted(
+            glob.glob(os.path.join(self.league_pool_dir, "snap_*.zip"))
+            + glob.glob(os.path.join(self.league_pool_dir, "snap_*.pt"))
+        )
 
     def _sample_opponent_policy(self):
         """Sample this episode's frozen opponent uniformly from the pool dir and
         return its policy net (from the process-shared cache), or None if the pool
         is somehow empty."""
-        import glob
-        import os
-
-        paths = sorted(
-            glob.glob(os.path.join(self.league_pool_dir, "snap_*.zip"))
-            + glob.glob(os.path.join(self.league_pool_dir, "snap_*.pt"))
-        )
+        paths = self._list_opponent_paths()
         if not paths:
             return None
         return _load_opponent_policy(str(np.random.choice(paths)))
+
+    def _read_noise_progress(self):
+        """Global training progress (env steps), written by NoiseProgressCallback."""
+        if self._noise_progress_path:
+            try:
+                with open(self._noise_progress_path) as f:
+                    self.noise_steps = int(f.read().strip())
+            except (OSError, ValueError):
+                pass  # keep the last known value (file missing / mid-replace)
+        return self.noise_steps
+
+    def _pre_reset(self):
+        """Runs before the FDMs are created. With noise on, decides the episode's
+        opponent (scripted dummy or which pool member) and noise plan up front: the
+        plan depends on the opponent's pool group, and the wind has to be handed to
+        the FDMs before run_ic()."""
+        self._pre_decided = False
+        self._noise_plan = None
+        if not self._noise_active:
+            return
+        steps = self._read_noise_progress()
+        scripted = bool(self.dummy_opponent)
+        group = "none"
+        if self.league:
+            scripted = bool(np.random.random() < self.scripted_prob)
+            path = None
+            if not scripted:
+                paths = self._list_opponent_paths()
+                path = str(np.random.choice(paths)) if paths else None
+                ramp_steps = self._noise_cfg.ramp_steps if self._noise_cfg is not None else 0
+                group = opponent_group(path, ramp_steps) if path is not None else "legacy"
+            self._pre_decided = True
+            self._pending_scripted = scripted
+            self._pending_opp_path = path
+        if self._noise_override is not None:
+            self._noise_plan = plan_from_override(self._noise_override)
+        else:
+            self._noise_plan = sample_episode_plan(
+                self._noise_cfg, steps, "mature" if group == "none" else group, scripted
+            )
+
+    def _configure_fdm(self, agent, fdm):
+        plan = self._noise_plan
+        if self._noise_active and plan is not None:
+            configure_fdm_disturbances(fdm, plan)
+
+    def _perturb_action(self, agent, action):
+        model = self._ctrl_models.get(agent)
+        if model is not None and model.active:
+            return model.apply(action)
+        return action
 
     def step(self, actions):
         # Drive agent_2 each step before the FDMs are integrated. The `actions`
@@ -527,6 +638,10 @@ class SelfPlayDogfightEnv(BaseEnv):
             self._opp_stack[-28:] = raw
             obs_vec = self._opp_stack
         action, _ = self._opp_policy.predict(obs_vec, deterministic=False)
+        # Control noise of the opponent (Stage 5, both_noisy episodes). Unlike the
+        # learner it has no actuator-lag filter, so this is applied right before
+        # the commands are written.
+        action = self._perturb_action("agent_2", action)
         f2 = self.fdms["agent_2"]
         f2["fcs/aileron-cmd-norm"] = float(action[0])
         f2["fcs/elevator-cmd-norm"] = float(action[1])
@@ -768,6 +883,12 @@ class SelfPlayDogfightEnv(BaseEnv):
 
         obs = np.clip(obs, -1.0, 1.0)
 
+        # Stage 5 sensor model (bias / noise / delay) -- before the frame enters the
+        # history, so the t-3 / t-50 / t-100 lags are noisy readings too.
+        sensor = self._sensor_models.get(agent_id)
+        if sensor is not None and sensor.active:
+            obs = sensor.apply(obs)
+
         if not self.use_temporal_stack:
             return obs
 
@@ -790,6 +911,25 @@ class SelfPlayDogfightEnv(BaseEnv):
         history.append(obs)
 
         return np.concatenate(frames)
+
+    def _noise_summary(self, agent_id):
+        """Stage 5 episode descriptors for logging; empty when noise is off."""
+        plan = self._noise_plan if self._noise_active else None
+        if plan is None:
+            return {}
+        an = plan.agent(agent_id)
+        return {
+            "noise_mode": plan.mode,
+            "opp_group": plan.opp_group,
+            "noise_progress": float(plan.steps),
+            "noise_eps": float(an.sensor_eps),
+            "noise_beta": float(an.sensor_beta),
+            "noise_delay": float(an.delay),
+            "noise_ctrl_bias": float(an.ctrl_bias),
+            "noise_ctrl_noise": float(an.ctrl_noise),
+            "noise_wind_kts": float(plan.wind_kts),
+            "noise_severity": float(plan.severity),
+        }
 
     def _new_episode_log(self):
         return {
@@ -842,6 +982,7 @@ class SelfPlayDogfightEnv(BaseEnv):
         }
         if self.dummy_opponent:
             summary["opponent_behavior"] = str(self._active_opponent_behavior)
+        summary.update(self._noise_summary(agent_id))
         self._episode_log[agent_id] = self._new_episode_log()
         return {"episode_summary": summary}
 
@@ -876,6 +1017,7 @@ class SelfPlayDogfightEnv(BaseEnv):
         # (resolved per episode when ic_mode="mixed") -- consumed by
         # DogfightMetricsCallback for per-scenario win-rate logging.
         info["ic_mode"] = str(getattr(self, "_active_ic_mode", "random"))
+        info.update(self._noise_summary(agent_id))
 
         # In dummy mode the scripted opponent is not an RL agent, so it has no info of
         # its own. Attach its debug telemetry here so a viewer can still render it.

@@ -72,4 +72,22 @@ def flatten_episode_summary(summary):
         out[f"winrate/ic_{ic_mode}"] = float(victory)
         for oc in ("crash", "out_of_bounds", "truncation", "opponent_crash", "defeated"):
             out[f"outcome/ic_{ic_mode}_{oc}"] = float(outcome == oc)
+
+    # Stage 5 noise runs only (the env adds these keys when a noise plan exists):
+    # win / outcome rates per episode mode (clean / learner_noisy / both_noisy /
+    # scripted_noisy / scripted_clean) and per opponent pool group x mode, plus the
+    # noise levels the episode actually ran with.
+    noise_mode = summary.get("noise_mode")
+    if noise_mode:
+        out[f"winrate/noise_{noise_mode}"] = float(victory)
+        for oc in ("crash", "truncation", "opponent_crash", "defeated"):
+            out[f"outcome/noise_{noise_mode}_{oc}"] = float(outcome == oc)
+        group = summary.get("opp_group")
+        if group:
+            out[f"winrate/opp_{group}_{noise_mode}"] = float(victory)
+        for key in ("progress", "eps", "beta", "delay", "ctrl_bias", "ctrl_noise",
+                    "wind_kts", "severity"):
+            value = summary.get(f"noise_{key}")
+            if value is not None:
+                out[f"noise/{key}"] = float(value)
     return out

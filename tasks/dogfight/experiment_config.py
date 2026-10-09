@@ -5,6 +5,7 @@ import torch
 import yaml
 
 from tasks.dogfight.dogfight import SelfPlayDogfightEnv
+from tasks.dogfight.noise_config import NoiseConfig
 
 CONFIG_DIR = Path(__file__).parent / "configs"
 
@@ -80,6 +81,15 @@ class DogfightExperimentConfig:
     # (Exp 12.3's 4-frame replace, [100,2,1,0]). Exp 12.3.2 passes a 5-frame
     # additive set ([100,3,2,1,0], 140-dim) instead.
     temporal_stack_lags: list[int] | None = None
+    # Stage 5 (STAGE5_DESIGN.md): sensor / control noise, wind and turbulence with a
+    # ramp over the first `ramp_steps` env steps. A dict of NoiseConfig fields (any
+    # omitted field takes the design default; `{}` = all defaults); None = no noise
+    # (training identical to before). Needs league or dummy_opponent.
+    noise: dict | None = None
+    # Extra warm-start checkpoints (prefixes, no .zip) copied into the league pool at
+    # step 0 as clean-trained "legacy" opponents (snap_legacy_<name>.zip), next to the
+    # init_from_checkpoint snapshot. Their obs layout must match the learner's.
+    league_extra_seeds: list[str] = field(default_factory=list)
     notes: str = ""
 
     def __post_init__(self):
@@ -112,6 +122,16 @@ class DogfightExperimentConfig:
                 )
         if self.symmetric_wez and not self.league:
             raise ValueError("symmetric_wez requires league mode")
+        if self.noise is not None:
+            if not (self.league or self.dummy_opponent):
+                raise ValueError("noise requires league or dummy_opponent")
+            NoiseConfig.from_dict(self.noise)  # validates field values
+        if self.league_extra_seeds:
+            if not self.league:
+                raise ValueError("league_extra_seeds requires league mode")
+            for prefix in self.league_extra_seeds:
+                if not Path(f"{prefix}.zip").exists():
+                    raise FileNotFoundError(f"league_extra_seeds '{prefix}.zip' does not exist")
         if self.use_temporal_stack and self.stack_size != 1:
             raise ValueError(
                 "use_temporal_stack composes its own observation stack "

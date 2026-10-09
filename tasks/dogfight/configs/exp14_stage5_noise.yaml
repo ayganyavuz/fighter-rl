@@ -1,0 +1,80 @@
+name: exp14_stage5_noise
+
+reward_weights:
+  survival_reward: 0.0
+  g_limit_penalty: 1.0
+  action_penalty: 1.0
+  offensive_reward: 1.0
+  delta_energy_reward: 0.1
+  distance_reward: 1.0
+  wez_reward: 1.0
+  crash_penalty: 1.0
+  out_of_bounds_penalty: 1.0
+  victory_reward: 1.0
+  defeat_penalty: 1.0
+  danger_penalty: 1.0
+  collision_penalty: 1.0
+  proximity_penalty: 1.0
+  roll_penalty: 1.0
+  low_altitude_penalty: 1.0
+  time_penalty: 1.0
+  energy_trend_penalty: 1.0
+  recovery_reward: 1.0
+
+offensive_gate_outer_ft: 30000.0
+offensive_gate_span_ft: 24000.0
+
+activation_fn: relu
+net_arch:
+  pi: [256, 128, 64]
+  vf: [256, 256, 128]
+
+lr: 0.0003
+n_steps: 1024
+n_epochs: 5
+ent_coef: 0.001
+batch_size: 16384
+gamma: 0.99
+
+total_timesteps: 100000000
+
+dummy_opponent: false
+stack_size: 1  # env composes its own 6-frame stack internally, see use_temporal_stack/temporal_stack_lags
+num_vec_envs: 256
+clip_reward: 10.0
+
+opponent_behavior: straight  # ignored in league mode (scripted dummy episodes always sample a random behavior)
+ic_mode: mixed  # 55% random / 10% offensive / 15% neutral / 20% defensive per reset
+init_from_checkpoint: tasks/dogfight/models_checkpoints/20260930_010732/ppo_dogfight_99998720_steps
+
+league: true
+league_snapshot_freq: 5000000
+symmetric_wez: true
+reset_log_std: 0.5
+
+use_temporal_stack: true
+temporal_stack_lags: [100, 50, 3, 2, 1, 0]
+
+# Extra clean-trained "legacy" opponents for the pool (checkpoint prefixes without
+# .zip, same 168-dim layout). init_from_checkpoint (20260930_010732 @ 100M) is always
+# in the pool as the step-0 legacy snapshot, so it is not listed again here (a second
+# copy would double its sampling weight). Starting pool = 4 legacy opponents:
+# 010732@50M, 010732@100M, 010732@110M, 180100@30M.
+league_extra_seeds:
+  - tasks/dogfight/models_checkpoints/20260930_010732/ppo_dogfight_49999360_steps
+  - tasks/dogfight/models_checkpoints/20260930_010732/ppo_dogfight_109998592_steps
+  - tasks/dogfight/models_checkpoints/20260930_180100/ppo_dogfight_29999616_steps
+
+# Stage 5: all defaults of tasks/dogfight/noise_config.py NoiseConfig, i.e. the
+# design in STAGE5_DESIGN.md (30M-step ramp; sensor eps/beta max 0.1; control bias/
+# noise 0.05; wind sigma 8 kts per component; severity {0..4}, delay {0..2} stages;
+# opponent-group mode matrices 20/50/30, 20/30/50, 20/10/70; scripted dummy 8% of
+# episodes, 62.5% of them with a noisy learner).
+noise: {}
+
+notes: >
+  Exp 14 (Stage 5): robustness training. Warm start from the 12.3.4 (run
+  20260930_010732) 100M checkpoint -- the "normal" model trained without any
+  disturbance -- and train on the same task under sensor noise/bias/delay, control
+  noise/bias, wind and MIL-spec turbulence, ramped from 0 over 30M steps. See
+  STAGE5_DESIGN.md for the design, tables and rationale.

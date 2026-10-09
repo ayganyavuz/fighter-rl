@@ -11,8 +11,10 @@ from tasks.callbacks import (
     DogfightMetricsCallback,
     FullStateCheckpointCallback,
     LeagueSnapshotCallback,
+    NoiseProgressCallback,
     TimedPPO,
 )
+from tasks.dogfight.noise_config import NoiseConfig
 from tasks.run_metadata import write_run_metadata
 import wandb
 from wandb.integration.sb3 import WandbCallback
@@ -114,6 +116,26 @@ def train(experiment_name="current", num_cpus=6):
             f"{cfg.init_from_checkpoint}.zip",
             os.path.join(league_pool_dir, "snap_000000000000.zip"),
         )
+        # Stage 5: extra clean-trained "legacy" opponents (noise-group classification
+        # in noise_config.opponent_group goes by the snap_legacy_ prefix).
+        for prefix in cfg.league_extra_seeds:
+            shutil.copy(
+                f"{prefix}.zip",
+                os.path.join(
+                    league_pool_dir,
+                    f"snap_legacy_{os.path.basename(os.path.dirname(prefix))}_{os.path.basename(prefix)}.zip",
+                ),
+            )
+
+    # Stage 5 noise: the ramp position is shared with the env workers through a small
+    # file the NoiseProgressCallback keeps updated (see tasks/callbacks.py).
+    noise_cfg = None
+    noise_progress_path = ""
+    if cfg.noise is not None:
+        noise_cfg = NoiseConfig.from_dict(cfg.noise)
+        noise_progress_path = os.path.join(checkpoint_dir, "noise_progress.txt")
+        with open(noise_progress_path, "w") as f:
+            f.write("0")
 
     env = SelfPlayDogfightEnv(
         render_mode="none",
@@ -128,6 +150,8 @@ def train(experiment_name="current", num_cpus=6):
         ic_mode=cfg.ic_mode,
         use_temporal_stack=cfg.use_temporal_stack,
         temporal_stack_lags=cfg.temporal_stack_lags,
+        noise_cfg=noise_cfg,
+        noise_progress_path=noise_progress_path,
         # Training reads only episode aggregates (DogfightMetricsCallback);
         # skipping per-step infos avoids ~1KB/env/step of IPC + deepcopy.
         info_mode="episode",
@@ -237,6 +261,8 @@ def train(experiment_name="current", num_cpus=6):
         )
 
     callbacks = [checkpoint_callback, WandbCallback(), metrics_callback]
+    if noise_cfg is not None:
+        callbacks.append(NoiseProgressCallback(noise_progress_path, noise_cfg.ramp_steps))
     if cfg.league:
         league_save_freq = max(1, cfg.league_snapshot_freq // env.num_envs)
         callbacks.append(

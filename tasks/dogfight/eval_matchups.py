@@ -30,6 +30,7 @@ import torch
 
 from tasks.dogfight.dogfight import SelfPlayDogfightEnv
 from tasks.dogfight.experiment_config import load_experiment_config
+from tasks.dogfight.noise_config import noise_presets
 from tasks.dogfight.policy_net import load_policy
 
 IC_MODES = ("random", "neutral", "offensive", "defensive")
@@ -102,7 +103,7 @@ def _env_format(dims):
 
 def play_cell(task):
     """One (target, opponent, ic) cell: n episodes -> outcome counts."""
-    config_name, target, opponent, ic, n, seed = task
+    config_name, target, opponent, ic, n, seed, noise_label, opp_noisy = task
     # One process per core: single-sample forwards gain nothing from intra-op
     # threads, and torch's default (one per core) across all procs oversubscribes.
     torch.set_num_threads(1)
@@ -114,9 +115,13 @@ def play_cell(task):
     dims = [net_a.arch["obs_dim"]] + ([] if is_bot else [net_b.arch["obs_dim"]])
     temporal, lags = _env_format(dims)
 
+    override = noise_presets()[noise_label]
+    if override is not None and opp_noisy and not is_bot and "agent_1" in override:
+        override = {**override, "agent_2": dict(override["agent_1"])}
     env = SelfPlayDogfightEnv(
         render_mode="none",
         reward_weights=cfg.reward_weights,
+        noise_override=override,
         dummy_opponent=is_bot,
         opponent_behavior=opponent[4:] if is_bot else "straight",
         offensive_gate_outer_ft=cfg.offensive_gate_outer_ft,
@@ -155,7 +160,8 @@ def play_cell(task):
         counts[classify(last_a["reward_components"], rc_b)] += 1
         lengths.append(steps)
     env.close()
-    return {"target": target, "opponent": opponent, "ic": ic, "counts": dict(counts), "mean_len": float(np.mean(lengths))}
+    return {"target": target, "opponent": opponent, "ic": ic, "noise": noise_label,
+            "counts": dict(counts), "mean_len": float(np.mean(lengths))}
 
 
 def _parse_specs(specs):
@@ -176,8 +182,17 @@ def main():
     ap.add_argument("--episodes", type=int, default=20, help="episodes per (target, opponent, ic) cell")
     ap.add_argument("--procs", type=int, default=os.cpu_count())
     ap.add_argument("--seed", type=int, default=0)
+    ap.add_argument("--noise", nargs="*", default=["clean"],
+                    help='noise presets (names from noise_config.noise_presets()) or "sweep"')
+    ap.add_argument("--opp-noisy", action="store_true",
+                    help="give an RL opponent the target's sensor/control noise too")
     ap.add_argument("--out", required=True)
     args = ap.parse_args()
+    presets = noise_presets()
+    noise_labels = list(presets) if args.noise == ["sweep"] else args.noise
+    unknown = [n for n in noise_labels if n not in presets]
+    if unknown:
+        ap.error(f"unknown noise presets {unknown}; choose from {list(presets)}")
 
     targets, opponents = _parse_specs(args.targets), _parse_specs(args.opponents)
     if args.bots:
@@ -187,8 +202,10 @@ def main():
         for o_label, o_path in opponents.items():
             if args.no_self and o_path == t_path:
                 continue
-            for ic in IC_MODES:
-                tasks.append((args.config, t_path, o_path, ic, args.episodes, args.seed + len(tasks)))
+            for noise_label in noise_labels:
+                for ic in IC_MODES:
+                    tasks.append((args.config, t_path, o_path, ic, args.episodes, args.seed + len(tasks),
+                                  noise_label, args.opp_noisy))
     print(f"{len(tasks)} cells x {args.episodes} episodes on {args.procs} procs")
 
     t0 = time.time()
@@ -206,7 +223,22 @@ def main():
 
 
 def summarize(cells):
-    """Win/defeat % per target vs each opponent (all ICs pooled) and per IC."""
+    """Win/defeat % per target vs each opponent (all ICs pooled) and per IC. With a
+    noise axis the clean cells keep the classic tables and a per-noise table follows."""
+    noise_labels = sorted({c.get("noise", "clean") for c in cells})
+    if noise_labels != ["clean"]:
+        by_noise = {}
+        for c in cells:
+            by_noise.setdefault((c["target_label"], c.get("noise", "clean")), Counter()).update(c["counts"])
+        print("\n-- noise sweep (all opponents and ICs pooled) --")
+        for (t, nz), cnt in sorted(by_noise.items()):
+            n = sum(cnt.values())
+            print(f"{t:>12} {nz:<12} n={n:<5} win {100*cnt['victory']/n:5.1f}%  defeat {100*cnt['defeat']/n:5.1f}%"
+                  f"  crash {100*(cnt['crash']+cnt['mutual_crash'])/n:5.1f}%  timeout {100*cnt['truncation']/n:5.1f}%")
+        print()
+        cells = [c for c in cells if c.get("noise", "clean") == "clean"]
+        if not cells:
+            return
     by = {}
     for c in cells:
         by.setdefault((c["target_label"], c["opponent_label"]), Counter()).update(c["counts"])

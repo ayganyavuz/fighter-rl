@@ -166,6 +166,36 @@ class DogfightMetricsCallback(BaseCallback):
             self.logger.record_mean(key, value)
 
 
+class NoiseProgressCallback(BaseCallback):
+    """Stage 5: publishes the global env-step count to a small file that every env
+    worker reads at episode reset to place itself on the noise ramp (works across
+    SuperSuit worker processes and on any OS; ramp granularity = one rollout)."""
+
+    def __init__(self, path, ramp_steps, verbose=0):
+        super().__init__(verbose)
+        self.path = path
+        self.ramp_steps = ramp_steps
+
+    def _write(self):
+        tmp = self.path + ".tmp"
+        try:
+            with open(tmp, "w") as f:
+                f.write(str(int(self.num_timesteps)))
+            os.replace(tmp, self.path)
+        except OSError:
+            pass  # a reader holding the file open (Windows); next rollout rewrites it
+        self.logger.record("noise/ramp_fraction", min(1.0, self.num_timesteps / self.ramp_steps))
+
+    def _on_training_start(self) -> None:
+        self._write()
+
+    def _on_rollout_start(self) -> None:
+        self._write()
+
+    def _on_step(self) -> bool:
+        return True
+
+
 class LeagueSnapshotCallback(BaseCallback):
     """Dynamic-league self-play: periodically freeze the current learner into the
     opponent pool dir. The env workers glob that dir on each episode reset, so a

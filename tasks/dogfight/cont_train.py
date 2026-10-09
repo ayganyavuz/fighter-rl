@@ -11,9 +11,11 @@ from tasks.callbacks import (
     DogfightMetricsCallback,
     FullStateCheckpointCallback,
     LeagueSnapshotCallback,
+    NoiseProgressCallback,
     TimedPPO,
     load_rng_state,
 )
+from tasks.dogfight.noise_config import NoiseConfig
 from tasks.run_metadata import read_run_metadata
 import wandb
 from wandb.integration.sb3 import WandbCallback
@@ -139,6 +141,16 @@ def train(checkpoint_prefix=None, total_timesteps=None, num_cpus=6):
             f"snapshot_freq={original['league_snapshot_freq']}"
         )
 
+    # Stage 5 noise: resumes on the ramp from the checkpoint's step count
+    # (reset_num_timesteps=False below keeps model.num_timesteps continuous).
+    noise_cfg = None
+    noise_progress_path = ""
+    if original.get("noise") is not None:
+        noise_cfg = NoiseConfig.from_dict(original["noise"])
+        noise_progress_path = os.path.join(checkpoint_dir, "noise_progress.txt")
+        with open(noise_progress_path, "w") as f:
+            f.write(str(int(steps)))
+
     env = SelfPlayDogfightEnv(
         render_mode="none",
         reward_weights=original["reward_weights"],
@@ -152,6 +164,8 @@ def train(checkpoint_prefix=None, total_timesteps=None, num_cpus=6):
         ic_mode=original.get("ic_mode", "random"),
         use_temporal_stack=original.get("use_temporal_stack", False),
         temporal_stack_lags=original.get("temporal_stack_lags"),
+        noise_cfg=noise_cfg,
+        noise_progress_path=noise_progress_path,
         # Training reads only episode aggregates (DogfightMetricsCallback);
         # skipping per-step infos avoids ~1KB/env/step of IPC + deepcopy.
         info_mode="episode",
@@ -194,6 +208,8 @@ def train(checkpoint_prefix=None, total_timesteps=None, num_cpus=6):
     metrics_callback = DogfightMetricsCallback()
 
     callbacks = [checkpoint_callback, WandbCallback(), metrics_callback]
+    if noise_cfg is not None:
+        callbacks.append(NoiseProgressCallback(noise_progress_path, noise_cfg.ramp_steps))
     if original.get("league"):
         league_save_freq = max(1, original["league_snapshot_freq"] // env.num_envs)
         callbacks.append(

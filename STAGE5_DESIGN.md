@@ -130,7 +130,6 @@ Sev 1/2 yüksek irtifada sıfırlanır (sev 1 ~10k ft, sev 2 ~15k ft üstü). Aj
 
 **Rakip dağılımı:** %92 league, %8 dummy (scripted).
 - Dummy: %5 ajan gürültülü, %3 gürültüsüz (dummy'nin kendi sensörü ve kontrol gürültüsü yok, otopilot gerçek durumu okur; rüzgâr/türbülans yine ortak). Rollout başına yaklaşık 22 dummy episode (14 gürültülü, 8 temiz). Dummy scripted olduğu için ölçüm: türbülans + rüzgâr altında 180 episode'da hiç düşmedi.
-- Dummy winrate'i (temiz) izleme alarmı: birkaç rollout art arda %80'in altına inerse eğitim durdurulup dummy oranı gözden geçirilir.
 - League havuzu başlangıçta 4–5 iyi eğitilmiş t-100/t-50 checkpoint ("eski", gürültüsüz eğitilmiş) ile doldurulur. Her 5M adımda yeni snapshot eklenir, eski üye silinmez.
 - Rakip havuzdan **eşit olasılıkla** seçilir (yeniler ağırlıklandırılmaz; havuz büyüdükçe payları zaten artar: 100M'de eski %20, 0–30M snapshot'lar %24, 30M+ snapshot'lar %56).
 

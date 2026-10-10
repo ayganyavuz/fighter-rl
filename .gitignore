@@ -12,3 +12,4 @@ tasks/dogfight_sf/train_dir/
 wandb/
 static/*
 tasks/debug_runs/
+tasks/dogfight_sf_scratch/train_dir/

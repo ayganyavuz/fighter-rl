@@ -1887,3 +1887,15 @@ Timeouts are the dominant sensor-noise failure and Stage 5 did not fix them: sen
 **Changes vs the original chain:** observation only (28-dim x stack -> 294-dim v2 layout), plus Sample Factory instead of SB3 (1024 steps x 256 envs everywhere), Stage 1.1-1.3 reward terms added after Exp 7.1 zeroed (reward as in the original stages), Stage 1.4 = the `20260930_010732` config (ent_coef 0.001, reset_log_std 0.5, mixed ICs). Warm start between stages from `final_policy.pt` (weights only; the originals also carried optimizer state).
 
 **Measure:** per-stage training curves (win / defeat / crash / truncation against each stage's own opponents), then win rate against the six scripted bots (obs-independent) at the end of 1.2 and 1.4, compared with the original Exp 8 / 12.3.4 numbers. Comparison against the old league checkpoints needs the `obs_version` adapter (Stage 1.5), not built yet.
+
+### Exp 16 (observation A/B): is the v2 observation why Stage 1.1 learns ~10x faster? (`exp16_obs_ab_v1` vs `stage1_1_straight`)
+
+**Status:** planned, not yet run. Both arms use `tasks/dogfight_sf_scratch` (Sample Factory, 1024 steps x 256 envs, straight dummy, Exp 7.1 reward), `--total-steps 5000000`, seeds 0, 1, 2 each. v2 arm = `stage1_1_straight` (seed 0 already exists: `v2_smoke_536901`, 5.5M steps), v1 arm = `exp16_obs_ab_v1` (`obs_version: v1`, the original 28 features x 4 stacked frames, verified identical to the original env's observation by `test_v1_matches_original_env`).
+
+**Why:** the first v2 run (Exp 15, Stage 1.1) reached winrate 0.57 at 2.6M and 0.97 at 5.2M steps vs the straight dummy; Exp 7.1 (old observation, SB3, 64 envs) needed ~40M for ~79% and ~80M for ~97%. The two setups differ in several things at once (observation, trainer, env count, stack composition, env code since July), so the speed-up cannot be attributed.
+
+**Hypothesis** (set before the run): the observation is the main cause. The old observation had no signed direction to the target (`ATA` is an unsigned angle; no `los_y`/`los_z`) and no rate signals (`closure_rate`, `ata_rate`), so discovering which way to turn is what made early learning slow; the v2 inputs supply it directly. Prediction: in the same Sample Factory / 256-env setup the v1 arm is clearly slower than v2.
+
+**Measure:** per seed, env steps until the training winrate (`winrate/straight`, 10-window mean) first reaches 0.5 and 0.9; also `outcome/crash`, `train/entropy` and `rewards/*` curves.
+
+**Decision gates** (pre-registered, thresholds are a judgement call): median steps-to-0.5 of v1 >= 3x that of v2 -> the observation is the main cause. v1 within 1.5x of v2 -> trainer / env count / env code explain it, not the observation. In between -> both contribute. Three seeds per arm give a rough read of seed variance, not a significance test; 5M steps only says something about early learning, nothing about the plateau, `std` or jitter (SF does not log `train/std`).

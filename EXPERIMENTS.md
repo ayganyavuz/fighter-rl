@@ -1877,3 +1877,13 @@ Timeouts are the dominant sensor-noise failure and Stage 5 did not fix them: sen
 - Best Stage 5 candidate so far is the ~30M checkpoint (end of the ramp, 30.4M), not the final one.
 
 **Next:** (a) evaluate the 20-45M checkpoints (5M steps) with the same sweep to pick the checkpoint; (b) fix the entropy collapse as its own experiment; (c) `g_limit_penalty` (-0.5/step flat, weight 1.0) is too weak, needs a design change (needs approval); (d) sensor-noise timeouts (ATA noise vs the 15 deg WEZ gate) are the open problem.
+
+### Exp 15 (v2 scratch chain): Stage 1.1-1.4 retrained from scratch on the 294-dim observation (`tasks/dogfight_sf_scratch`)
+
+**Status:** planned, not yet run. Configs `tasks/dogfight_sf_scratch/configs/stage1_{1_straight,2_mixed,3_league,4_stage4}.yaml`, runner `run_chain.sh`.
+
+**Hypothesis** (set before the run): the observation redesign of `inputs.pdf` / `OBSERVATION_DESIGN.md` (re-centred and re-scaled inputs, log-range and sin/cos inputs, `los` / `opp_dir` vectors, `closure_rate`, `ata_rate`, `norm_tti`; lags `(100,50,2,1,0)`; empty enemy / friend slots in 1v1) lets the same four-stage curriculum reach the Exp 12.3.4@100M level at the same step budgets (125M + 100M + 100M + 100M = 425M), and at least matches it on the dimensions the old observation handled worst: lower own-crash rate (the old self-play showed ~20% crashes before the crash-oriented rewards) and fewer timeouts in the WEZ hold. If it only matches, the observation work is neutral and the value is the multi-agent-ready layout; if it falls short at equal budget, the larger / re-scaled input costs sample efficiency (the `t-3` lag removal and the 294-vs-168 width are the first suspects).
+
+**Changes vs the original chain:** observation only (28-dim x stack -> 294-dim v2 layout), plus Sample Factory instead of SB3 (1024 steps x 256 envs everywhere), Stage 1.1-1.3 reward terms added after Exp 7.1 zeroed (reward as in the original stages), Stage 1.4 = the `20260930_010732` config (ent_coef 0.001, reset_log_std 0.5, mixed ICs). Warm start between stages from `final_policy.pt` (weights only; the originals also carried optimizer state).
+
+**Measure:** per-stage training curves (win / defeat / crash / truncation against each stage's own opponents), then win rate against the six scripted bots (obs-independent) at the end of 1.2 and 1.4, compared with the original Exp 8 / 12.3.4 numbers. Comparison against the old league checkpoints needs the `obs_version` adapter (Stage 1.5), not built yet.

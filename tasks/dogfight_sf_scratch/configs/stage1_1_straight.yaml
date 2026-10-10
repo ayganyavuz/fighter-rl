@@ -42,7 +42,9 @@ notes: >
   Stage 1.1 of the v2 scratch chain (TEAM_ENGAGEMENT.md): cold start against the single
   predictable straight-flying dummy. Same science as Exp 7.1 (ent_coef 0, 30k/24k gate,
   ReLU, action_penalty 1) on the v2 294-dim observation (OBSERVATION_DESIGN.md). Reward
-  terms added after Exp 7.1 (danger .. recovery) are zeroed so the reward is Exp 7.1's;
-  survival_reward stays 1.0 like the original. Exp 7.1 ran n_steps 4096 x 64 envs; here
+  weights are Exp 7.1's (terms added later, danger .. recovery, zeroed; survival_reward 1.0), but
+  the reward CODE is today's: action_penalty coefficient 0.1 (was 0.03), wez_reward x1-3 fine-aim
+  multiplier, reversal bonus inside offensive_reward, head-on cap and advantage gating on
+  distance_reward, delta_energy_reward only above 3000 ft -- none of these have a weight to zero. Exp 7.1 ran n_steps 4096 x 64 envs; here
   1024 x 256 (the same 262144 samples per update, Exp 7.3p's recipe) for Sample Factory
   throughput. 125M = the Exp 7.1 checkpoint that seeded Exp 8.

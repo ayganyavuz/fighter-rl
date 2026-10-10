@@ -30,7 +30,7 @@ from tasks.dogfight_sf_scratch.experiment_config import config_to_dict, load_exp
 from tasks.dogfight_sf_scratch.policy_net import load_policy
 from tasks.dogfight_sf_scratch.env_wrapper import DogfightSFEnv
 from sample_factory.algo.learning.learner import Learner
-from tasks.dogfight_sf_scratch.bot_eval import BotEvalObserver, run_final_eval
+from tasks.dogfight_sf_scratch.bot_eval import BotEvalObserver, EarlyExitObserver, run_final_eval
 from tasks.dogfight_sf_scratch.league import LeagueSnapshotObserver, export_latest_checkpoint
 from tasks.dogfight_sf_scratch.model import register_dogfight_model
 from tasks.run_metadata import write_run_metadata
@@ -217,6 +217,17 @@ def main():
         LeagueSnapshotObserver(snapshot_dir, cfg.league_snapshot_freq, _activation_name(cfg))
     )
     eval_dir = os.path.join(run_dir, "bot_eval")
+    early_exit = None
+    if cfg.early_exit is not None:
+        ee = cfg.early_exit
+        early_exit = EarlyExitObserver(
+            snapshot_dir, os.path.join(run_dir, "early_exit_eval"), args.experiment_yaml,
+            os.path.join(run_dir, "early_exit.json"),
+            bots=ee["bots"], every_steps=ee["every_steps"], episodes=ee.get("episodes", 10),
+            consecutive=ee.get("consecutive", 3), min_win_rate=ee.get("min_win_rate", 1.0),
+            procs=args.eval_procs,
+        )
+        runner.register_observer(early_exit)
     bot_eval = None
     if args.eval_every_steps > 0:
         bot_eval = BotEvalObserver(snapshot_dir, eval_dir, args.experiment_yaml, args.eval_every_steps,
@@ -225,8 +236,9 @@ def main():
     status = runner.init()
     if status == ExperimentStatus.SUCCESS:
         status = runner.run()
-    if bot_eval is not None:
-        bot_eval.finish()
+    for observer in (bot_eval, early_exit):
+        if observer is not None:
+            observer.finish()
     # The next stage warm-starts from this file (init_from_checkpoint).
     final_path = os.path.join(run_dir, "final_policy.pt")
     steps = export_latest_checkpoint(Learner.checkpoint_dir(sf_cfg, 0), final_path, _activation_name(cfg))

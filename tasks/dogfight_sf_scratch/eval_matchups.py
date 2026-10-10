@@ -137,6 +137,7 @@ def main():
     ap.add_argument("--targets", nargs="+", required=True, help="label=path (.pt)")
     ap.add_argument("--opponents", nargs="*", default=[], help="label=path (.pt)")
     ap.add_argument("--bots", action="store_true", help="also play the 6 scripted bots")
+    ap.add_argument("--only-bots", nargs="+", choices=BOTS, help="play just these scripted bots")
     ap.add_argument("--no-self", action="store_true", help="skip target-vs-same-path matches")
     ap.add_argument("--episodes", type=int, default=20, help="episodes per (target, opponent, ic) cell")
     ap.add_argument("--procs", type=int, default=os.cpu_count())
@@ -144,8 +145,8 @@ def main():
     ap.add_argument("--out", required=True)
     args = ap.parse_args()
     targets, opponents = _parse_specs(args.targets), _parse_specs(args.opponents)
-    if args.bots:
-        opponents.update({f"bot_{b}": f"bot:{b}" for b in BOTS})
+    bots = BOTS if args.bots else (args.only_bots or ())
+    opponents.update({f"bot_{b}": f"bot:{b}" for b in bots})
     tasks = []
     for t_label, t_path in targets.items():
         for o_label, o_path in opponents.items():

@@ -1,6 +1,6 @@
 name: stage1_2_mixed
 reward_weights:
-  survival_reward: 1.0
+  survival_reward: 0.0
   g_limit_penalty: 1.0
   action_penalty: 1.0
   offensive_reward: 1.0
@@ -11,14 +11,14 @@ reward_weights:
   out_of_bounds_penalty: 1.0
   victory_reward: 1.0
   defeat_penalty: 1.0
-  danger_penalty: 0.0
-  collision_penalty: 0.0
-  proximity_penalty: 0.0
-  roll_penalty: 0.0
-  low_altitude_penalty: 0.0
-  time_penalty: 0.0
-  energy_trend_penalty: 0.0
-  recovery_reward: 0.0
+  danger_penalty: 1.0
+  collision_penalty: 1.0
+  proximity_penalty: 1.0
+  roll_penalty: 1.0
+  low_altitude_penalty: 1.0
+  time_penalty: 1.0
+  energy_trend_penalty: 1.0
+  recovery_reward: 1.0
 offensive_gate_outer_ft: 30000.0
 offensive_gate_span_ft: 24000.0
 activation_fn: relu
@@ -39,6 +39,9 @@ dummy_opponent: true
 opponent_behavior: mixed
 init_from_checkpoint: tasks/dogfight_sf_scratch/train_dir/stage1_1_straight/final_policy.pt
 league_snapshot_freq: 5000000
+early_exit: {bots: all, every_steps: 5000000, episodes: 10, consecutive: 3, min_win_rate: 1.0}
 notes: >
-  Stage 1.2 (Exp 8 equivalent): six scripted behaviors sampled per episode, warm-started
-  from Stage 1.1's final policy. Reward and hyperparameters as Stage 1.1.
+  Stage 1.2 (Exp 8 equivalent): the six scripted behaviors sampled per episode, warm-started
+  from Stage 1.1's final policy, same reward (the full Exp 12.3.4 set) and hyperparameters.
+  Early exit: every 5M steps the newest snapshot plays all six bots deterministically; 3
+  evaluations in a row at 100% wins end the stage. total_timesteps 100M is the cap.

@@ -49,12 +49,27 @@ def summarize_cells(cells):
     return metrics
 
 
-def _eval_command(config_name, policy_path, out_json, episodes, procs):
+def _eval_command(config_name, policy_path, out_json, episodes, procs, bots=None):
+    """bots: None / "all" = the six scripted bots, or a list of bot names."""
+    bot_args = ["--bots"] if bots in (None, "all") else ["--only-bots", *bots]
     return [
         sys.executable, "-m", "tasks.dogfight_sf_scratch.eval_matchups",
         "--config", config_name, "--targets", f"policy={policy_path}",
-        "--bots", "--episodes", str(episodes), "--procs", str(procs), "--out", out_json,
+        *bot_args, "--episodes", str(episodes), "--procs", str(procs), "--out", out_json,
     ]
+
+
+def log_scalars(scalars, step_name, env_steps):
+    """wandb.log of {name: value} against its own x axis `step_name` (no-op without a run)."""
+    try:
+        import wandb
+    except ImportError:
+        return
+    if wandb.run is None:
+        return
+    wandb.define_metric(step_name)
+    wandb.define_metric(f"{step_name.rsplit('/', 1)[0]}/*", step_metric=step_name)
+    wandb.log({**scalars, step_name: env_steps})
 
 
 def log_metrics(metrics, env_steps):
@@ -96,7 +111,8 @@ def _snapshot_steps(path):
 
 
 class BotEvalObserver(AlgoObserver):
-    def __init__(self, snapshot_dir, out_dir, config_name, every_steps, episodes, procs, policy_id=0):
+    def __init__(self, snapshot_dir, out_dir, config_name, every_steps, episodes, procs, policy_id=0, bots=None):
+        self.bots = bots
         self.snapshot_dir = snapshot_dir
         self.out_dir = out_dir
         self.config_name = config_name
@@ -119,6 +135,7 @@ class BotEvalObserver(AlgoObserver):
 
         if self.running is not None:
             self._poll()
+        self._runner = runner
         if self.running is None and self.queue:
             self._launch()
 
@@ -137,7 +154,7 @@ class BotEvalObserver(AlgoObserver):
             return
         os.makedirs(self.out_dir, exist_ok=True)
         out_json = os.path.join(self.out_dir, f"eval_{steps:012d}.json")
-        cmd = _eval_command(self.config_name, path, out_json, self.episodes, self.procs)
+        cmd = _eval_command(self.config_name, path, out_json, self.episodes, self.procs, self.bots)
         log.info(f"[bot_eval] evaluating snapshot @{steps} (boundary {boundary}) on {self.procs} procs")
         self.running = (subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL), out_json, steps)
 
@@ -151,7 +168,10 @@ class BotEvalObserver(AlgoObserver):
             log.error(f"[bot_eval] evaluation of snapshot @{steps} failed (exit {code})")
             return
         self.last_evaluated = steps
-        log_metrics(summarize_cells(_load_cells(out_json)), steps)
+        self._on_cells(_load_cells(out_json), steps)
+
+    def _on_cells(self, cells, steps):
+        log_metrics(summarize_cells(cells), steps)
 
     def finish(self):
         """Called by train.py once the runner has returned: wait for an in-flight
@@ -161,3 +181,42 @@ class BotEvalObserver(AlgoObserver):
         if self.running is not None:
             self.running[0].wait()
             self._poll()
+
+
+def all_won(cells, min_win_rate=1.0):
+    """(passed, win_rate) over every evaluated episode of `cells`; passed needs a pooled win
+    rate >= min_win_rate and, at the default 1.0, every single cell fully won."""
+    wins = sum(c["counts"].get("victory", 0) for c in cells)
+    total = sum(sum(c["counts"].values()) for c in cells)
+    rate = wins / total if total else 0.0
+    return rate >= min_win_rate, rate
+
+
+class EarlyExitObserver(BotEvalObserver):
+    """Stop the stage once the policy beats the scripted `bots` every time (win rate >=
+    min_win_rate) in `consecutive` evaluations in a row. The evaluations are the same
+    background `eval_matchups` runs as BotEvalObserver's (newest snapshot past each
+    `every_steps` boundary); on success the training end condition is forced and a
+    marker file records why the stage stopped."""
+
+    def __init__(self, snapshot_dir, out_dir, config_name, marker_path, *, bots, every_steps, episodes,
+                 consecutive, min_win_rate, procs, policy_id=0):
+        super().__init__(snapshot_dir, out_dir, config_name, every_steps, episodes, procs, policy_id, bots=bots)
+        self.marker_path = marker_path
+        self.consecutive = consecutive
+        self.min_win_rate = min_win_rate
+        self.streak = 0
+        self.exited = False
+
+    def _on_cells(self, cells, steps):
+        passed, rate = all_won(cells, self.min_win_rate)
+        self.streak = self.streak + 1 if passed else 0
+        log.info(f"[early_exit] @{steps}: win rate {rate:.3f} vs {self.bots}, streak {self.streak}/{self.consecutive}")
+        log_scalars({"early_exit/win_rate": rate, "early_exit/streak": self.streak}, "early_exit/env_steps", steps)
+        if self.streak >= self.consecutive and not self.exited:
+            self.exited = True
+            with open(self.marker_path, "w") as f:
+                json.dump({"env_steps": steps, "win_rate": rate, "consecutive": self.consecutive,
+                           "bots": self.bots, "min_win_rate": self.min_win_rate}, f, indent=1)
+            log.info(f"[early_exit] {self.consecutive} evaluations in a row at >= {self.min_win_rate}: stopping the stage")
+            self._runner.cfg.train_for_env_steps = 0  # _should_end_training fires on the next iteration

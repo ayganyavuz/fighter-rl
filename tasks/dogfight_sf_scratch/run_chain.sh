@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Run the v2 scratch chain (TEAM_ENGAGEMENT.md Stage 1.1 -> 1.4) back to back with Sample Factory.
+# Run the v2 scratch chain (TEAM_ENGAGEMENT.md Stage 1.1 -> 1.2 -> 1.4; 1.3 is skipped) back to back with Sample Factory.
 # Each stage warm-starts from the previous stage's <train_dir>/<stage>/final_policy.pt (static
 # paths in the YAMLs), so --run-name is the bare config name.
 #
@@ -14,7 +14,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 
-STAGES=(stage1_1_straight stage1_2_mixed stage1_3_league stage1_4_stage4)
+STAGES=(stage1_1_straight stage1_2_mixed stage1_4_stage4)
 FIRST="${1:-${STAGES[0]}}"
 PY="${PY:-.venv-sf/bin/python}"
 TRAIN_DIR="${TRAIN_DIR:-tasks/dogfight_sf_scratch/train_dir}"

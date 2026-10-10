@@ -77,6 +77,14 @@ class DogfightExperimentConfig:
     # Rudder as a 4th action channel (aileron, elevator, throttle, rudder). False = the original
     # 3-dim action (Exp 16 and earlier runs).
     use_rudder: bool = True
+    # Early exit (bot_eval.EarlyExitObserver): every `every_steps` env steps the newest policy
+    # snapshot is played deterministically against the scripted `bots` (list of names, or "all"),
+    # `episodes` per (bot, initial-condition) cell; once the win rate is >= `min_win_rate`
+    # (default 1.0) in `consecutive` evaluations in a row the stage stops and exports its final
+    # policy. Keys: bots, every_steps, episodes, consecutive, min_win_rate. None = train to
+    # total_timesteps. every_steps should be a multiple of league_snapshot_freq (the snapshots
+    # are what gets evaluated).
+    early_exit: dict | None = None
     # Stage 5 (STAGE5_DESIGN.md): sensor / control noise, wind and turbulence with a
     # ramp over the first `ramp_steps` env steps. A dict of NoiseConfig fields (any
     # omitted field takes the design default; `{}` = all defaults); None = no noise
@@ -128,6 +136,16 @@ class DogfightExperimentConfig:
                     raise FileNotFoundError(f"league_extra_seeds '{path}' does not exist")
         if self.obs_version not in ("v1", "v2"):
             raise ValueError(f"obs_version '{self.obs_version}' not in ('v1', 'v2')")
+        if self.early_exit is not None:
+            unknown = set(self.early_exit) - {"bots", "every_steps", "episodes", "consecutive", "min_win_rate"}
+            if unknown:
+                raise ValueError(f"early_exit: unknown keys {sorted(unknown)}")
+            bots = self.early_exit.get("bots")
+            valid = SelfPlayDogfightEnv.SCRIPTED_BEHAVIORS
+            if bots != "all" and not (isinstance(bots, list) and bots and set(bots) <= set(valid)):
+                raise ValueError(f"early_exit.bots must be 'all' or a non-empty list of {valid}, got {bots!r}")
+            if self.early_exit.get("every_steps", 0) % self.league_snapshot_freq:
+                raise ValueError("early_exit.every_steps must be a multiple of league_snapshot_freq")
         if self.reset_log_std is not None:
             if not self.init_from_checkpoint:
                 raise ValueError(

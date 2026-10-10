@@ -198,6 +198,17 @@ def test_rudder_action_and_observation():
     assert np.all(run(False, 0.0)[:, i_rud] == 0.0)
 
 
+def test_early_exit_win_check():
+    from tasks.dogfight_sf_scratch.bot_eval import all_won
+
+    cell = lambda w, n: {"counts": {"victory": w, "truncation": n - w} if n > w else {"victory": w}}
+    assert all_won([cell(10, 10), cell(10, 10)]) == (True, 1.0)
+    passed, rate = all_won([cell(10, 10), cell(9, 10)])
+    assert not passed and abs(rate - 0.95) < 1e-9
+    assert all_won([cell(9, 10)], min_win_rate=0.9)[0]
+    assert all_won([]) == (False, 0.0)
+
+
 def rollout_stats(episodes=6, steps=400):
     from tasks.dogfight_sf_scratch.dogfight import SelfPlayDogfightEnv
 

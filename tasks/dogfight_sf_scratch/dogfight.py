@@ -10,7 +10,14 @@ from tasks.dogfight_sf_scratch.noise_config import (
     plan_from_override,
     sample_episode_plan,
 )
-from tasks.dogfight_sf_scratch.observation import DEFAULT_LAGS, ObservationBuilder, obs_dim, read_state
+from tasks.dogfight_sf_scratch.observation import (
+    DEFAULT_LAGS,
+    ObservationBuilder,
+    ObservationBuilderV1,
+    obs_dim,
+    obs_dim_v1,
+    read_state,
+)
 from tasks.dogfight_sf_scratch.sensors import ControlNoiseModel, SensorModel
 
 # League self-play opponent policies are cached at module (process) scope, not per
@@ -203,6 +210,7 @@ class SelfPlayDogfightEnv(BaseEnv):
         symmetric_wez=False,
         ic_mode="random",
         temporal_stack_lags=None,
+        obs_version="v2",
         info_mode="full",
         scripted_prob=0.05,
         noise_cfg=None,
@@ -243,6 +251,11 @@ class SelfPlayDogfightEnv(BaseEnv):
         self.temporal_stack_lags = (
             tuple(temporal_stack_lags) if temporal_stack_lags is not None else DEFAULT_LAGS
         )
+        # "v2": 294-dim multi-agent layout (observation.py). "v1": the original 28-dim frame
+        # x 4 stacked frames, for the observation A/B (Exp 16) and pre-v2 checkpoints.
+        if obs_version not in ("v1", "v2"):
+            raise ValueError(f"obs_version must be 'v1' or 'v2', got '{obs_version}'")
+        self.obs_version = obs_version
         # Opponent policies are cached at module scope (shared across this worker's
         # env instances) -- see _load_opponent_policy. Per-episode handle + obs
         # stack live on the instance.
@@ -278,7 +291,7 @@ class SelfPlayDogfightEnv(BaseEnv):
             self.action_spaces = {"agent_1": self.action_spaces["agent_1"]}
             self._dummy_alt_target = 0.0
 
-        obs_size = obs_dim(self.temporal_stack_lags)
+        obs_size = obs_dim_v1() if obs_version == "v1" else obs_dim(self.temporal_stack_lags)
         self.observation_spaces = {
             agent: spaces.Box(low=-1.0, high=1.0, shape=(obs_size,), dtype=np.float32)
             for agent in self.possible_agents
@@ -331,7 +344,11 @@ class SelfPlayDogfightEnv(BaseEnv):
         # agent_2 needs its own in league mode even though it sits outside
         # possible_agents there (see _drive_league_opponent).
         self._obs_builders = {
-            agent: ObservationBuilder(self.temporal_stack_lags, dt=self.substeps / self.sim_rate_hz)
+            agent: (
+                ObservationBuilderV1()
+                if obs_version == "v1"
+                else ObservationBuilder(self.temporal_stack_lags, dt=self.substeps / self.sim_rate_hz)
+            )
             for agent in self.sim_agents
         }
 
@@ -758,7 +775,11 @@ class SelfPlayDogfightEnv(BaseEnv):
 
         # 1v1: the single enemy is the designated target; the extra enemy / friend
         # slots stay empty (zeros + validity flag 0). See observation.py.
-        obs = self._obs_builders[agent_id].build(own, target)
+        if self.obs_version == "v1":
+            cache = self._step_cache[agent_id]  # ata / aa / dist from the reward pass, as originally
+            obs = self._obs_builders[agent_id].build(own, target, cache["ata_rad"], cache["aa_rad"], cache["dist_ft"])
+        else:
+            obs = self._obs_builders[agent_id].build(own, target)
 
         sensor = self._sensor_models.get(agent_id)
         if sensor is not None and sensor.active:

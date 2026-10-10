@@ -72,6 +72,8 @@ class DogfightExperimentConfig:
     # Observation lags (frames of the own and target blocks); None = observation.DEFAULT_LAGS
     # (100, 50, 2, 1, 0). The env composes the stack itself, see observation.py.
     temporal_stack_lags: list[int] | None = None
+    # "v2" (294-dim, default) or "v1" (the original 28-dim x 4 stacked frames, observation A/B).
+    obs_version: str = "v2"
     # Stage 5 (STAGE5_DESIGN.md): sensor / control noise, wind and turbulence with a
     # ramp over the first `ramp_steps` env steps. A dict of NoiseConfig fields (any
     # omitted field takes the design default; `{}` = all defaults); None = no noise
@@ -121,6 +123,8 @@ class DogfightExperimentConfig:
             for path in self.league_extra_seeds:
                 if not Path(path).exists():
                     raise FileNotFoundError(f"league_extra_seeds '{path}' does not exist")
+        if self.obs_version not in ("v1", "v2"):
+            raise ValueError(f"obs_version '{self.obs_version}' not in ('v1', 'v2')")
         if self.reset_log_std is not None:
             if not self.init_from_checkpoint:
                 raise ValueError(

@@ -131,6 +131,35 @@ def test_slots():
     assert tail[44 + ob.FRIEND_NAMES.index("los_y")] < -0.9
 
 
+def test_v1_matches_original_env():
+    """obs_version="v1" must reproduce the original env's 28-dim observation exactly, and
+    stack 4 frames like SuperSuit's frame_stack_v1 (zeros at reset, oldest first)."""
+    from tasks.dogfight.dogfight import SelfPlayDogfightEnv as OldEnv
+    from tasks.dogfight_sf_scratch.dogfight import SelfPlayDogfightEnv as NewEnv
+
+    old = OldEnv(render_mode="none", dummy_opponent=True, info_mode="episode")
+    new = NewEnv(render_mode="none", dummy_opponent=True, info_mode="episode", obs_version="v1")
+    assert new.observation_spaces["agent_1"].shape == (112,)
+    rng = np.random.default_rng(1)
+    for seed in (3, 4):
+        np.random.seed(seed)
+        o_old, _ = old.reset()
+        np.random.seed(seed)
+        o_new, _ = new.reset()
+        frames = [o_old["agent_1"]]
+        stacked = o_new["agent_1"]
+        assert np.allclose(stacked[-28:], frames[-1], atol=1e-6)
+        assert np.all(stacked[:84] == 0.0), "stack must start with zero frames"
+        for _ in range(12):
+            a = rng.uniform(-1, 1, 3).astype(np.float32)
+            o_old, *_ = old.step({"agent_1": a})
+            o_new, *_ = new.step({"agent_1": a})
+            frames.append(o_old["agent_1"])
+            stacked = o_new["agent_1"]
+            expect = np.concatenate(([np.zeros(28, np.float32)] * 4 + frames)[-4:])
+            assert np.allclose(stacked, expect, atol=1e-6), np.abs(stacked - expect).max()
+
+
 def rollout_stats(episodes=6, steps=400):
     from tasks.dogfight_sf_scratch.dogfight import SelfPlayDogfightEnv
 

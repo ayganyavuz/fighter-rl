@@ -5,9 +5,9 @@ from each starting geometry, with the same match rules as eval_advanced.py:
 deterministic actions, 3000-step cap, outcome via eval_advanced.classify.
 Policies load through DogfightPolicyNet (Sample Factory snapshots / final_policy.pt).
 
-Every policy must take the v2 observation (observation.obs_dim() inputs); older
-formats need the obs_version adapter, which does not exist yet. Noise presets are not
-ported (sensor noise is not implemented in the v2 env).
+Every policy must take the observation layout of --config (its `obs_version`: v2 =
+observation.obs_dim() inputs, v1 = the original 28 x 4); one match cannot mix layouts.
+Noise presets are not ported (sensor noise is not implemented in the v2 env).
 
     python -m tasks.dogfight_sf_scratch.eval_matchups --config exp13.0_sf_parity \
         --targets A=path/to/final_policy.pt B=path/to/snap.pt \
@@ -27,7 +27,7 @@ import torch
 
 from tasks.dogfight_sf_scratch.dogfight import SelfPlayDogfightEnv
 from tasks.dogfight_sf_scratch.experiment_config import load_experiment_config
-from tasks.dogfight_sf_scratch.observation import DEFAULT_LAGS, obs_dim
+from tasks.dogfight_sf_scratch.observation import DEFAULT_LAGS, obs_dim, obs_dim_v1
 from tasks.dogfight_sf_scratch.policy_net import load_policy
 
 IC_MODES = ("random", "neutral", "offensive", "defensive")
@@ -77,8 +77,9 @@ def play_cell(task):
     is_bot = opponent.startswith("bot:")
     net_b = None if is_bot else _policy(opponent)
     for path, net in ((target, net_a), (opponent, net_b)):
-        if net is not None and net.arch["obs_dim"] != obs_dim(cfg.temporal_stack_lags or DEFAULT_LAGS):
-            raise ValueError(f"{path}: obs_dim {net.arch['obs_dim']} is not the v2 layout")
+        expected = obs_dim_v1() if cfg.obs_version == "v1" else obs_dim(cfg.temporal_stack_lags or DEFAULT_LAGS)
+        if net is not None and net.arch["obs_dim"] != expected:
+            raise ValueError(f"{path}: obs_dim {net.arch['obs_dim']} != {expected} ({cfg.obs_version} layout)")
     env = SelfPlayDogfightEnv(
         render_mode="none",
         reward_weights=cfg.reward_weights,
@@ -87,6 +88,7 @@ def play_cell(task):
         offensive_gate_outer_ft=cfg.offensive_gate_outer_ft,
         offensive_gate_span_ft=cfg.offensive_gate_span_ft,
         temporal_stack_lags=cfg.temporal_stack_lags,
+        obs_version=cfg.obs_version,
     )
     env.ic_mode = ic
 

@@ -53,6 +53,7 @@ def env_kwargs_from_config(cfg, pool_dir):
         symmetric_wez=cfg.symmetric_wez,
         ic_mode=cfg.ic_mode,
         temporal_stack_lags=cfg.temporal_stack_lags,
+        obs_version=cfg.obs_version,
     )
 
 

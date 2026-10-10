@@ -303,3 +303,53 @@ class ObservationBuilder:
         parts.append(np.array(flags))
         self._prev = seen
         return np.concatenate(parts).astype(np.float32)
+
+
+# --- v1: the original 28-dim observation, kept for the observation A/B (Exp 16) and for
+# --- evaluating / playing against pre-v2 checkpoints. Mirrors tasks/dogfight's _get_obs.
+
+V1_FRAME_DIM = 28
+V1_STACK = 4  # SuperSuit frame_stack_v1(4) of the original trainer
+
+
+def obs_dim_v1(stack=V1_STACK):
+    return V1_FRAME_DIM * stack
+
+
+def v1_frame(own, target, ata, aa, dist):
+    """The 28 original features. `ata`/`aa`/`dist` come from the env's step cache exactly
+    like the original code (its distance is not the flat-earth one)."""
+    e_own, e_opp = specific_energy(own), specific_energy(target)
+    frame = np.array(
+        [
+            own["alt"] / 50000.0, own["vc_kts"] / 1500.0, own["mach"] / 2.0,
+            own["phi"] / np.pi, own["theta"] / np.pi,
+            own["p"] / np.pi, own["q"] / np.pi, own["r"] / np.pi, own["hdot"] / 1000.0,
+            own["alpha"] / np.pi, own["beta"] / np.pi, own["nz"] / 12.0,
+            own["qbar"] / 2500.0, own["thrust"] / 30000.0,
+            own["elev"], own["ail"], own["rud"], own["thr"],
+            dist / 100000.0, (target["alt"] - own["alt"]) / 30000.0, ata / np.pi, aa / np.pi,
+            target["vc_kts"] / 1000.0, target["phi"] / np.pi, target["theta"] / np.pi,
+            e_own / 120000.0, e_opp / 120000.0, (e_own - e_opp) / 50000.0,
+        ],
+        dtype=np.float32,
+    )
+    return np.clip(np.nan_to_num(frame, nan=0.0, posinf=1.0, neginf=-1.0), -1.0, 1.0)
+
+
+class ObservationBuilderV1:
+    """Original observation: 28-dim frame, SuperSuit-style 4-frame stack (zeros at reset,
+    oldest frame first)."""
+
+    def __init__(self, stack=V1_STACK):
+        self.stack = int(stack)
+        self.dim = obs_dim_v1(self.stack)
+        self.reset()
+
+    def reset(self):
+        self._buf = np.zeros(self.dim, dtype=np.float32)
+
+    def build(self, own, target, ata, aa, dist):
+        self._buf[:-V1_FRAME_DIM] = self._buf[V1_FRAME_DIM:]
+        self._buf[-V1_FRAME_DIM:] = v1_frame(own, target, ata, aa, dist)
+        return self._buf.copy()

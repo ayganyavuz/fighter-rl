@@ -30,6 +30,7 @@ from tasks.dogfight_sf_scratch.experiment_config import config_to_dict, load_exp
 from tasks.dogfight_sf_scratch.policy_net import load_policy
 from tasks.dogfight_sf_scratch.env_wrapper import DogfightSFEnv
 from sample_factory.algo.learning.learner import Learner
+from tasks.dogfight_sf_scratch.bot_eval import BotEvalObserver, run_final_eval
 from tasks.dogfight_sf_scratch.league import LeagueSnapshotObserver, export_latest_checkpoint
 from tasks.dogfight_sf_scratch.model import register_dogfight_model
 from tasks.run_metadata import write_run_metadata
@@ -154,6 +155,16 @@ def main():
     ap.add_argument("--learner-threads", type=int, default=16, help="torch threads in the CPU learner")
     ap.add_argument("--inference-threads", type=int, default=4, help="torch threads in the inference worker")
     ap.add_argument("--train-dir", default="tasks/dogfight_sf_scratch/train_dir")
+    ap.add_argument("--wandb", action=argparse.BooleanOptionalAction, default=False,
+                    help="log training curves and bot evaluations to Weights & Biases (needs `wandb login`)")
+    ap.add_argument("--wandb-project", default="f16-dogfight-v2-scratch")
+    ap.add_argument("--wandb-group", default="stage1-chain")
+    # Scripted-bot evaluation (bot_eval.py); procs are a machine-resource knob like --num-workers.
+    ap.add_argument("--eval-every-steps", type=int, default=50_000_000,
+                    help="evaluate against the six scripted bots every N env steps (0 = off); "
+                    "uses the first policy snapshot past each boundary")
+    ap.add_argument("--eval-episodes", type=int, default=10, help="episodes per (bot, initial-condition) cell")
+    ap.add_argument("--eval-procs", type=int, default=8)
     args = ap.parse_args()
 
     cfg = load_experiment_config(args.experiment_yaml)
@@ -183,6 +194,18 @@ def main():
         extra={"trainer": "sample_factory", "sf_argv": sf_argv, "cli": vars(args)},
     )
 
+    if args.wandb:
+        # Not Sample Factory's --with_wandb: its init passes Settings(start_method="fork"),
+        # which wandb >= 0.2x rejects. Initialised before the runner so the tensorboard
+        # summaries it creates are synced; bot evaluations log into the same run.
+        import wandb
+
+        wandb.init(
+            project=args.wandb_project, group=args.wandb_group, job_type=cfg.name, name=experiment,
+            id=experiment, resume="allow", config=config_to_dict(cfg), sync_tensorboard=True,
+            dir=run_dir,
+        )
+
     register_components()
     parser, _ = parse_sf_args(argv=sf_argv, evaluation=False)
     add_dogfight_args(parser)
@@ -191,13 +214,25 @@ def main():
     runner.register_observer(
         LeagueSnapshotObserver(snapshot_dir, cfg.league_snapshot_freq, _activation_name(cfg))
     )
+    eval_dir = os.path.join(run_dir, "bot_eval")
+    bot_eval = None
+    if args.eval_every_steps > 0:
+        bot_eval = BotEvalObserver(snapshot_dir, eval_dir, args.experiment_yaml, args.eval_every_steps,
+                                   args.eval_episodes, args.eval_procs)
+        runner.register_observer(bot_eval)
     status = runner.init()
     if status == ExperimentStatus.SUCCESS:
         status = runner.run()
+    if bot_eval is not None:
+        bot_eval.finish()
     # The next stage warm-starts from this file (init_from_checkpoint).
     final_path = os.path.join(run_dir, "final_policy.pt")
     steps = export_latest_checkpoint(Learner.checkpoint_dir(sf_cfg, 0), final_path, _activation_name(cfg))
     print(f"final policy ({steps} env steps) -> {final_path}")
+    if args.eval_every_steps > 0 and steps is not None:
+        run_final_eval(args.experiment_yaml, final_path, eval_dir, steps, args.eval_episodes, args.eval_procs)
+    if args.wandb:
+        wandb.finish()
     return status
 
 

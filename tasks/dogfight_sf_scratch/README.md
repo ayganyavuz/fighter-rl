@@ -14,5 +14,6 @@ packages are untouched. Design: `OBSERVATION_DESIGN.md`, plan: `TEAM_ENGAGEMENT.
   `init_from_checkpoint` is a policy **file** (`final_policy.pt` of the previous stage); every run
   writes periodic `.pt` snapshots and `final_policy.pt` into its run dir.
 - `configs/stage1_*.yaml` + `run_chain.sh`: Stage 1.1 -> 1.4 (125M + 100M + 100M + 100M).
+- `bot_eval.py`: every `--eval-every-steps` (default 50M) env steps the first policy snapshot past the boundary is played against the six scripted bots in a background `eval_matchups` process; one more evaluation of `final_policy.pt` at the end. Results go to `<run_dir>/bot_eval/*.json` and, with `--wandb`, to the run as `eval/*` (x axis `eval/env_steps`; `--wandb-project`, default `f16-dogfight-v2-scratch`). Sample Factory's own `--with_wandb` is not used (incompatible with the installed wandb); `train.py` initialises wandb itself.
 - `eval_matchups.py`: parallel fixed-opponent / scripted-bot evaluation of `.pt` policies (v2 observation only, no noise presets yet).
 - `test_observation.py`: unit checks, `.venv-sf/bin/python -m tasks.dogfight_sf_scratch.test_observation [--stats]`.

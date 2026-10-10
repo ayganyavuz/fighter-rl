@@ -7,6 +7,9 @@
 #   tasks/dogfight_sf_scratch/run_chain.sh stage1_3_league                              # resume from a stage
 #
 # ASYNC=--async-rl (default --no-async-rl) trades SB3-like on-policy data for throughput.
+# WANDB=1 logs training curves + the scripted-bot evaluations (every EVAL_EVERY env steps, default
+# 50M, plus one at the end of each stage) to Weights & Biases; needs `wandb login`. EVAL_PROCS /
+# EVAL_EPISODES set the evaluation's CPU use and size (episodes per bot x initial-condition cell).
 # NUM_WORKERS must divide num_vec_envs (256) and give an even envs-per-worker count.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
@@ -26,6 +29,10 @@ for stage in "${STAGES[@]}"; do
     --num-workers "${NUM_WORKERS:-32}" \
     --learner-threads "${LEARNER_THREADS:-16}" \
     --inference-threads "${INFERENCE_THREADS:-4}" \
+    --eval-every-steps "${EVAL_EVERY:-50000000}" \
+    --eval-episodes "${EVAL_EPISODES:-10}" \
+    --eval-procs "${EVAL_PROCS:-8}" \
+    $([[ "${WANDB:-0}" == "1" ]] && echo --wandb || echo --no-wandb) \
     "${ASYNC:---no-async-rl}"
   [[ -f "$TRAIN_DIR/$stage/final_policy.pt" ]] || { echo "no final_policy.pt after $stage" >&2; exit 1; }
 done

@@ -6,6 +6,7 @@ from stable_baselines3 import PPO
 import numpy as np
 import rerun as rr
 from tasks.dogfight.dogfight import SelfPlayDogfightEnv
+from tasks.dogfight.noise_config import noise_presets
 from tasks.run_metadata import read_run_metadata
 from scipy.spatial.transform import Rotation as R
 import torch
@@ -53,11 +54,19 @@ def _agent_format(checkpoint_path):
 
 
 def test_dogfight(
-    dummy=True, opponent="straight", checkpoint_a=None, checkpoint_b=None
+    dummy=True, opponent="straight", checkpoint_a=None, checkpoint_b=None,
+    noise="clean", noise_both=False,
 ):
     print("Egitilmis Dogfight modeli test ediliyor...")
 
     checkpoint_a = checkpoint_a or latest_checkpoint()
+    # Stage 5 noise preset (noise_config.noise_presets). Sensor/control/delay noise
+    # targets agent_1 (checkpoint_a, blue); noise_both mirrors it onto agent_2 (red)
+    # in RL-vs-RL mode. Wind and turbulence hit both aircraft either way.
+    noise_override = noise_presets()[noise]
+    if noise_override is not None and noise_both and not dummy and "agent_1" in noise_override:
+        noise_override = {**noise_override, "agent_2": dict(noise_override["agent_1"])}
+    print(f"Gurultu preset: {noise}" + (" (iki ucak)" if noise_both and not dummy else ""))
     model = None
     model_b = None
     try:
@@ -109,6 +118,7 @@ def test_dogfight(
         env = SelfPlayDogfightEnv(
             render_mode="debug", dummy_opponent=False,
             stack_size=1, use_temporal_stack=True, temporal_stack_lags=lags,
+            noise_override=noise_override,
         )
     else:
         # 1. Ortami baslat. Dummy modunda agent_1 tek RL ajani, agent_2 scripted rakip;
@@ -120,6 +130,7 @@ def test_dogfight(
         dummy_temporal = dummy and use_temporal_a
         base_env = SelfPlayDogfightEnv(
             render_mode="debug", dummy_opponent=dummy, opponent_behavior=opponent,
+            noise_override=noise_override,
             **(
                 dict(stack_size=1, use_temporal_stack=True, temporal_stack_lags=tuple(lags_a))
                 if dummy_temporal else {}
@@ -319,10 +330,24 @@ if __name__ == "__main__":
         help="agent_1's checkpoint, for self-play (--dummy not set) with two different models. "
         "Omit for a mirror match (checkpoint_a controls both sides).",
     )
+    parser.add_argument(
+        "--noise",
+        choices=list(noise_presets()),
+        default="clean",
+        help="Stage 5 noise preset (noise_config.noise_presets), e.g. all_train = training maximum. "
+        "Sensor/control/delay noise applies to agent_0 (checkpoint_a); wind/turbulence to both.",
+    )
+    parser.add_argument(
+        "--noise-both",
+        action="store_true",
+        help="Also give agent_1 (checkpoint_b) the same sensor/control/delay noise (RL vs RL only).",
+    )
     args = parser.parse_args()
     test_dogfight(
         dummy=args.dummy,
         opponent=args.opponent,
         checkpoint_a=args.checkpoint_a,
         checkpoint_b=args.checkpoint_b,
+        noise=args.noise,
+        noise_both=args.noise_both,
     )

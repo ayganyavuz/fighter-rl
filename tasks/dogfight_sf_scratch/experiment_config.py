@@ -131,9 +131,13 @@ class DogfightExperimentConfig:
                 raise ValueError("reset_log_std must be > 0 (it is a standard deviation)")
 
 
-def load_experiment_config(name_or_path: str) -> DogfightExperimentConfig:
+def load_experiment_config(name_or_path: str, eval_only: bool = False) -> DogfightExperimentConfig:
     """Resolve an experiment name (looked up in tasks/dogfight_sf_scratch/configs/<name>.yaml)
-    or an explicit path to a YAML file, and return the parsed config."""
+    or an explicit path to a YAML file, and return the parsed config.
+
+    eval_only: the caller only needs the env settings (reward weights, gates, lags), not a
+    runnable training config -- drop the warm-start / league fields so a stage config can be
+    used for evaluation before its predecessor stage has produced its final_policy.pt."""
     path = Path(name_or_path)
     if not path.exists():
         path = CONFIG_DIR / f"{name_or_path}.yaml"
@@ -142,6 +146,9 @@ def load_experiment_config(name_or_path: str) -> DogfightExperimentConfig:
 
     raw = yaml.safe_load(path.read_text())
     raw["activation_fn"] = ACTIVATIONS[raw["activation_fn"]]
+    if eval_only:
+        for key in ("init_from_checkpoint", "league", "symmetric_wez", "reset_log_std", "league_extra_seeds"):
+            raw.pop(key, None)
     return DogfightExperimentConfig(**raw)
 
 

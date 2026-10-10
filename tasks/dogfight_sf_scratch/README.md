@@ -14,4 +14,5 @@ packages are untouched. Design: `OBSERVATION_DESIGN.md`, plan: `TEAM_ENGAGEMENT.
   `init_from_checkpoint` is a policy **file** (`final_policy.pt` of the previous stage); every run
   writes periodic `.pt` snapshots and `final_policy.pt` into its run dir.
 - `configs/stage1_*.yaml` + `run_chain.sh`: Stage 1.1 -> 1.4 (125M + 100M + 100M + 100M).
+- `eval_matchups.py`: parallel fixed-opponent / scripted-bot evaluation of `.pt` policies (v2 observation only, no noise presets yet).
 - `test_observation.py`: unit checks, `.venv-sf/bin/python -m tasks.dogfight_sf_scratch.test_observation [--stats]`.

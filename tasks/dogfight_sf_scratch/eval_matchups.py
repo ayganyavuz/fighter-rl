@@ -89,6 +89,7 @@ def play_cell(task):
         offensive_gate_span_ft=cfg.offensive_gate_span_ft,
         temporal_stack_lags=cfg.temporal_stack_lags,
         obs_version=cfg.obs_version,
+        use_rudder=cfg.use_rudder,
     )
     env.ic_mode = ic
 

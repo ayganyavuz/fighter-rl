@@ -138,7 +138,7 @@ def test_v1_matches_original_env():
     from tasks.dogfight_sf_scratch.dogfight import SelfPlayDogfightEnv as NewEnv
 
     old = OldEnv(render_mode="none", dummy_opponent=True, info_mode="episode")
-    new = NewEnv(render_mode="none", dummy_opponent=True, info_mode="episode", obs_version="v1")
+    new = NewEnv(render_mode="none", dummy_opponent=True, info_mode="episode", obs_version="v1", use_rudder=False)
     assert new.observation_spaces["agent_1"].shape == (112,)
     rng = np.random.default_rng(1)
     for seed in (3, 4):
@@ -158,6 +158,44 @@ def test_v1_matches_original_env():
             stacked = o_new["agent_1"]
             expect = np.concatenate(([np.zeros(28, np.float32)] * 4 + frames)[-4:])
             assert np.allclose(stacked, expect, atol=1e-6), np.abs(stacked - expect).max()
+
+
+def test_rudder_action_and_observation():
+    """use_rudder adds a 4th action channel; its (actuator-lagged) command shows up in the
+    observation's `rud` input and moves the aircraft; use_rudder=False keeps the 3-dim interface."""
+    from tasks.dogfight_sf_scratch.dogfight import SelfPlayDogfightEnv
+
+    i_rud = (len(ob.DEFAULT_LAGS) - 1) * ob.OWN_DIM + ob.OWN_NAMES.index("rud")  # newest own frame
+    i_r = (len(ob.DEFAULT_LAGS) - 1) * ob.OWN_DIM + ob.OWN_NAMES.index("norm_r")
+    i_beta = (len(ob.DEFAULT_LAGS) - 1) * ob.OWN_DIM + ob.OWN_NAMES.index("norm_beta")
+
+    def run(use_rudder, rudder):
+        env = SelfPlayDogfightEnv(render_mode="none", dummy_opponent=True, info_mode="episode",
+                                  use_rudder=use_rudder)
+        np.random.seed(5)
+        o, _ = env.reset()
+        dim = 4 if use_rudder else 3
+        assert env.action_space("agent_1").shape == (dim,)
+        trace = []
+        for _ in range(20):
+            a = np.zeros(dim, dtype=np.float32)
+            a[2] = 0.5
+            if use_rudder:
+                a[3] = rudder
+            o, *_ = env.step({"agent_1": a})
+            trace.append(o["agent_1"])
+        return np.array(trace)
+
+    base, pos, neg = run(True, 0.0), run(True, 1.0), run(True, -1.0)
+    assert np.all(base[:, i_rud] == 0.0)
+    # Actuator lag alpha=0.25: after n steps the commanded rudder is 1 - 0.75**n.
+    assert np.allclose(pos[:, i_rud], [1 - 0.75 ** n for n in range(1, 21)], atol=1e-5)
+    assert np.allclose(neg[:, i_rud], -pos[:, i_rud], atol=1e-5)
+    # The rudder acts on the aircraft: sideslip / yaw rate differ from the centred run, with opposite signs.
+    d_pos = (pos[-1, [i_r, i_beta]] - base[-1, [i_r, i_beta]])
+    d_neg = (neg[-1, [i_r, i_beta]] - base[-1, [i_r, i_beta]])
+    assert np.abs(d_pos).max() > 1e-3 and np.all(d_pos * d_neg <= 0.0), (d_pos, d_neg)
+    assert np.all(run(False, 0.0)[:, i_rud] == 0.0)
 
 
 def rollout_stats(episodes=6, steps=400):

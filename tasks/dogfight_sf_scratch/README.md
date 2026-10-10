@@ -10,6 +10,7 @@ packages are untouched. Design: `OBSERVATION_DESIGN.md`, plan: `TEAM_ENGAGEMENT.
 - `dogfight.py`: `SelfPlayDogfightEnv` (old env, `_get_obs` now delegates to `observation.py`; `obs_version="v1"` restores the original 28 x 4 observation (observation A/B, old checkpoints);
   `use_temporal_stack` / `stack_size` are gone, the stack is always composed by the env).
   Sensor noise is not ported yet (raises `NotImplementedError`); control noise and wind are unchanged.
+- Action: `(aileron, elevator, throttle, rudder)`, `use_rudder: false` in a config restores the original 3-dim action. `base_env.py` is a copy of `lib/base_env.py` with the 4th channel (actuator lag alpha 0.25 like the others); the observation's `rud` input reads the resulting command. Reward logic is unchanged: the rudder is not part of the action penalty.
 - `train.py`: Sample Factory entry point, `.venv-sf/bin/python -m tasks.dogfight_sf_scratch.train <config>`.
   `init_from_checkpoint` is a policy **file** (`final_policy.pt` of the previous stage); every run
   writes periodic `.pt` snapshots and `final_policy.pt` into its run dir.

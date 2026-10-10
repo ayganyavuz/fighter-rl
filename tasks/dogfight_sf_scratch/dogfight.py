@@ -2,7 +2,7 @@ from collections import deque
 
 import numpy as np
 from gymnasium import spaces
-from lib.base_env import BaseEnv
+from tasks.dogfight_sf_scratch.base_env import BaseEnv
 from tasks.dogfight_sf_scratch.disturbances import configure_fdm_disturbances
 from tasks.dogfight_sf_scratch.noise_config import (
     NoiseConfig,
@@ -211,13 +211,20 @@ class SelfPlayDogfightEnv(BaseEnv):
         ic_mode="random",
         temporal_stack_lags=None,
         obs_version="v2",
+        use_rudder=True,
         info_mode="full",
         scripted_prob=0.05,
         noise_cfg=None,
         noise_override=None,
         noise_progress_path="",
     ):
-        super().__init__(number_of_agents=2, render_mode=render_mode, aircraft="f16")
+        # Action channels: (aileron, elevator, throttle, rudder). use_rudder=False restores the
+        # original 3-dim interface (no rudder command; Exp 16 and earlier runs).
+        self.use_rudder = bool(use_rudder)
+        super().__init__(
+            number_of_agents=2, render_mode=render_mode, aircraft="f16",
+            action_dim=4 if self.use_rudder else 3,
+        )
 
         # "full": per-step telemetry in every info (eval/debug scripts read it).
         # "episode": infos stay empty except one "episode_summary" on an agent's
@@ -320,7 +327,7 @@ class SelfPlayDogfightEnv(BaseEnv):
 
         # Previous action per agent, for the rate-based (jitter) action penalty.
         self._prev_action = {
-            agent: np.zeros(3, dtype=np.float32) for agent in self.possible_agents
+            agent: np.zeros(self.action_dim, dtype=np.float32) for agent in self.possible_agents
         }
 
         # Previous offensive_score per agent, for the reversal bonus (Exp
@@ -369,7 +376,7 @@ class SelfPlayDogfightEnv(BaseEnv):
             self._noise_cfg.scripted_prob if self._noise_cfg is not None else scripted_prob
         )
         self._sensor_models = {agent: SensorModel() for agent in self.sim_agents}
-        self._ctrl_models = {agent: ControlNoiseModel() for agent in self.sim_agents}
+        self._ctrl_models = {agent: ControlNoiseModel(self.action_dim) for agent in self.sim_agents}
         self._noise_plan = None
         # True when _pre_reset already drew this episode's league opponent decision
         # (scripted or which pool member), so _task_reset must not draw it again.
@@ -489,7 +496,7 @@ class SelfPlayDogfightEnv(BaseEnv):
             for key in self.reward_components[agent]:
                 self.reward_components[agent][key] = 0.0
             self._step_cache[agent] = {"ata_rad": 0.0, "aa_rad": 0.0, "dist_ft": 0.0}
-            self._prev_action[agent] = np.zeros(3, dtype=np.float32)
+            self._prev_action[agent] = np.zeros(self.action_dim, dtype=np.float32)
             self._energy_history[agent] = deque(maxlen=self.ENERGY_TREND_WINDOW_STEPS)
             self._offensive_score_history[agent] = deque(maxlen=self.ENERGY_TREND_WINDOW_STEPS)
             self._prev_offensive_score[agent] = None
@@ -645,6 +652,10 @@ class SelfPlayDogfightEnv(BaseEnv):
         f2["fcs/aileron-cmd-norm"] = float(action[0])
         f2["fcs/elevator-cmd-norm"] = float(action[1])
         f2["fcs/throttle-cmd-norm[0]"] = float((action[2] + 1.0) / 2.0)
+        # A rudder channel only if both the env and the frozen policy have one (a pre-rudder
+        # 3-dim policy leaves the rudder centred).
+        if self.use_rudder and len(action) > 3:
+            f2["fcs/rudder-cmd-norm"] = float(np.clip(action[3], -1.0, 1.0))
 
     def _fill_opponent_geometry(self):
         # _get_obs reads ata/aa/dist from _step_cache[agent_id]; the reward loop

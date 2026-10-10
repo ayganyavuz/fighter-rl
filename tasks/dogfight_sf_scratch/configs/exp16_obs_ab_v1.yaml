@@ -33,6 +33,7 @@ gamma: 0.99
 num_vec_envs: 256
 clip_reward: 10.0
 obs_version: v1  # the original 28-dim frame x 4 stacked frames (112-dim)
+use_rudder: false  # the 3-dim action Exp 16 was run with
 ent_coef: 0.0
 total_timesteps: 125000000
 dummy_opponent: true

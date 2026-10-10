@@ -1,0 +1,44 @@
+name: exp16_obs_ab_v2
+reward_weights:
+  survival_reward: 1.0
+  g_limit_penalty: 1.0
+  action_penalty: 1.0
+  offensive_reward: 1.0
+  delta_energy_reward: 0.1
+  distance_reward: 1.0
+  wez_reward: 1.0
+  crash_penalty: 1.0
+  out_of_bounds_penalty: 1.0
+  victory_reward: 1.0
+  defeat_penalty: 1.0
+  danger_penalty: 0.0
+  collision_penalty: 0.0
+  proximity_penalty: 0.0
+  roll_penalty: 0.0
+  low_altitude_penalty: 0.0
+  time_penalty: 0.0
+  energy_trend_penalty: 0.0
+  recovery_reward: 0.0
+offensive_gate_outer_ft: 30000.0
+offensive_gate_span_ft: 24000.0
+activation_fn: relu
+net_arch:
+  pi: [256, 128, 64]
+  vf: [256, 256, 128]
+lr: 0.0003
+n_steps: 1024
+n_epochs: 5
+batch_size: 16384
+gamma: 0.99
+num_vec_envs: 256
+clip_reward: 10.0
+temporal_stack_lags: [100, 50, 2, 1, 0]
+use_rudder: false  # the 3-dim action Exp 15/16 were run with (stage1_1_straight now has the rudder)
+ent_coef: 0.0
+total_timesteps: 125000000
+dummy_opponent: true
+opponent_behavior: straight
+league_snapshot_freq: 5000000  # periodic .pt snapshots (evaluation checkpoints), no league
+notes: >
+  Exp 16 observation A/B, v2 arm: stage1_1_straight as it was run for Exp 15/16 (3-dim
+  action, no rudder). Run with --total-steps 5000000 and several --seed values.

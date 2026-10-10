@@ -74,6 +74,9 @@ class DogfightExperimentConfig:
     temporal_stack_lags: list[int] | None = None
     # "v2" (294-dim, default) or "v1" (the original 28-dim x 4 stacked frames, observation A/B).
     obs_version: str = "v2"
+    # Rudder as a 4th action channel (aileron, elevator, throttle, rudder). False = the original
+    # 3-dim action (Exp 16 and earlier runs).
+    use_rudder: bool = True
     # Stage 5 (STAGE5_DESIGN.md): sensor / control noise, wind and turbulence with a
     # ramp over the first `ramp_steps` env steps. A dict of NoiseConfig fields (any
     # omitted field takes the design default; `{}` = all defaults); None = no noise

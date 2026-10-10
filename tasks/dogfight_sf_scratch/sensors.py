@@ -2,7 +2,7 @@
 
 SensorModel corrupts a normalised 28-dim observation frame: per-episode Gaussian
 bias, per-step Gaussian noise (both scaled by a fixed per-input std table) and a
-common integer-step delay. ControlNoiseModel corrupts the 3-dim action with a
+common integer-step delay. ControlNoiseModel corrupts the action (3 or 4 channels) with a
 per-episode Gaussian bias and per-step Gaussian noise. Both are inactive (identity,
 no RNG draws) until `reset` is called with non-zero parameters.
 """
@@ -83,7 +83,8 @@ class ControlNoiseModel:
     """a_applied = clip(a + b + eta, -1, 1), b ~ N(0, bias_sigma^2) per episode and
     channel, eta_t ~ N(0, noise_sigma^2) per step and channel."""
 
-    def __init__(self):
+    def __init__(self, dim=3):
+        self.dim = int(dim)
         self.reset(0.0, 0.0)
 
     def reset(self, bias_sigma, noise_sigma):
@@ -91,12 +92,12 @@ class ControlNoiseModel:
         self.noise_sigma = float(noise_sigma)
         self.active = self.bias_sigma > 0.0 or self.noise_sigma > 0.0
         if self.bias_sigma > 0.0:
-            self.bias = np.random.normal(0.0, self.bias_sigma, 3)
+            self.bias = np.random.normal(0.0, self.bias_sigma, self.dim)
         else:
-            self.bias = np.zeros(3)
+            self.bias = np.zeros(self.dim)
 
     def apply(self, action):
         if not self.active:
             return action
         a = np.asarray(action, dtype=np.float64)
-        return np.clip(a + self.bias + np.random.normal(0.0, self.noise_sigma, 3), -1.0, 1.0)
+        return np.clip(a + self.bias + np.random.normal(0.0, self.noise_sigma, self.dim), -1.0, 1.0)

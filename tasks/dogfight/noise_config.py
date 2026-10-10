@@ -215,7 +215,7 @@ def noise_presets():
     presets["ctrl_isaac"] = {"agent_1": {"ctrl_bias": 0.015, "ctrl_noise": 0.05}}
     presets["ctrl_train"] = {"agent_1": {"ctrl_bias": 0.05, "ctrl_noise": 0.05}}
     presets["ctrl_stress"] = {"agent_1": {"ctrl_bias": 0.1, "ctrl_noise": 0.1}}
-    for w in (4, 8, 16):
+    for w in (4, 8, 10, 16):
         presets[f"wind_{w}"] = {"wind_sigma_kts": float(w)}
     for sev in (1, 2, 3, 4, 6):
         presets[f"turb_{sev}"] = {"severity": sev}

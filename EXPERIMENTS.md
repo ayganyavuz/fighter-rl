@@ -1819,3 +1819,61 @@ Training curves (pool-relative, secondary): SB3 is far ahead early (episode rewa
 - **SB3's late regression is real**, not a pool-relative artifact: 60M -> 90M drops 60/+43 -> 51/+33 against fixed opponents and its LATE-vs-EARLY is the weakest of the three — the 12.3.3 collapse pattern reproduces on this config.
 - Likely cause of SF's slow start (untested): SB3 inherits Stage3's `VecNormalize` return stats that the warm-started value head was trained on, while SF's `normalize_returns` starts from scratch, so the value head first has to re-fit a different target scale.
 - Single run per arm — every gap above is one seed. **Next:** move training to SF async; first test warm-starting SF's return normalizer (or a short value-only warm-up) against the slow start, with 3 seeds per arm now that a 90M SF run costs < 1 node-hour.
+
+
+### Exp 14 (Stage 5): sensor/control noise + wind + turbulence robustness training (`20261009_232229`)
+
+**Hypothesis** (STAGE5_DESIGN.md, set before the run; Form-2 Objective 3 / Output 3): warm-starting the clean-trained 12.3.4@100M policy and training it under noise ramped 0 -> 30M should (1) keep its clean play (win rate vs fixed clean opponents and vs the scripted dummy does not fall), (2) cut the noisy-condition losses relative to 12.3.4@100M (higher win rate, fewer own crashes at the training-max noise), and (3) not collapse worse than 12.3.4 (`ent_coef=0.001` already only slows it). If (2) fails, domain randomization alone is not enough for the noise that matters (sensor).
+
+**Changes vs 12.3.5 config:** `init_from_checkpoint` = `20260930_010732`@100M, `reset_log_std: 0.5`, `ent_coef: 0.001`, 100M steps, 256 envs, same reward/obs (168-dim, lags 100/50/3/2/1/0). Per-episode noise from `tasks/dogfight/noise_config.py`, ramped over 30M steps: sensor noise/bias `eps,beta <= 0.1` x per-input std (24 inputs), delay {0,1,2} steps, control bias/noise 0.05, wind `sigma=8 kts`/component, MIL-spec turbulence severity {0..4}. League pool = 4 clean-trained "legacy" opponents (010732@50M/100M/110M, 180100@30M) + a snapshot every 5M; condition mix (clean / learner-noisy / both-noisy): legacy 20/50/30, snapshots <=30M 20/30/50, >30M 20/10/70; scripted dummy 8% of episodes (5% noisy learner). Applied levels matched the design (mean over episodes at full ramp: eps 0.039, delay 0.66, severity 1.25, wind 3.9 kts).
+
+**Training curves (tensorboard, 10M-window means; pool-relative):**
+
+| | 10M | 30M | 50M | 70M | 100M | 12.3.4@100M |
+|---|---|---|---|---|---|---|
+| `train/std` | 0.427 | 0.293 | 0.222 | 0.177 | **0.136** | 0.142 |
+| `train/clip_fraction` | 0.062 | 0.087 | 0.110 | 0.133 | **0.163** | 0.159 |
+| `train/approx_kl` | 0.0060 | 0.0076 | 0.0092 | 0.0110 | 0.0134 | 0.0140 |
+| `winrate/overall` | 0.611 | 0.530 | 0.497 | 0.483 | 0.433 | 0.738 |
+| `outcome/defeated` | 0.133 | 0.162 | 0.193 | 0.218 | 0.211 | 0.110 |
+| `outcome/truncation` | 0.199 | 0.241 | 0.269 | 0.260 | 0.278 | 0.074 |
+| `outcome/crash` | 0.027 | 0.026 | 0.011 | 0.012 | 0.035 | 0.043 |
+| `rewards/g_limit_penalty` | -7.0 | -17.4 | -28.0 | -28.0 | **-31.3** | -4.1 |
+| `rewards/action_penalty` | -52.7 | -35.5 | -30.1 | -25.5 | -21.7 | -14.3 |
+| `rewards/offensive_reward` | 146.9 | 103.6 | 86.8 | 76.1 | 72.2 | 112.0 |
+
+std crosses 0.242 at 38M (entropy_loss > 0), same trajectory as 12.3.4; `explained_variance` 0.95-0.97, max `approx_kl` 0.0176 (87.8M), no divergence. Winrate/defeat/truncation are not comparable with 12.3.4's (its pool was only its own weaker snapshots; here 4 strong legacy models).
+
+**Pool-relative, last 10M window (90-100M):**
+
+| Condition | Win | Defeat | Truncation | Own crash | Win-Defeat |
+|---|---|---|---|---|---|
+| clean | 0.481 | 0.183 | 0.288 | 0.018 | **+0.30** |
+| learner noisy | 0.430 | 0.236 | 0.271 | 0.028 | +0.19 |
+| both noisy | 0.356 | 0.244 | 0.298 | 0.045 | +0.11 |
+| scripted dummy, clean / noisy (win) | 0.860 / 0.763 | | | | |
+
+Fixed legacy opponents (the only pool-independent signal), win rate 10M -> 100M: clean 0.600 -> **0.746**, learner-noisy 0.593 -> 0.544, both-noisy 0.591 -> 0.484; clean-vs-noisy gap ~0.12 at 30-40M, ~0.20 at 100M (clean keeps improving, noisy stays flat after the ramp). Own crash 1% at 35-70M, ~3.5% after 75M (with `low_altitude_penalty` and `recovery_reward` both x2).
+
+**Head-to-head, fixed opponents (R55, N110 = 12.3.4@55M/110M; bots aggressive, jinking), noise on the target only, 128 eps/cell (SE ~4.4 pts), deterministic:**
+
+| Win% / own-crash% | N100 (12.3.4@100M) | S30 (Stage 5@30M) | S100 (Stage 5@100M) |
+|---|---|---|---|
+| clean | 60.2 / 7.0 | **66.4** / 0.0 | 64.1 / 0.8 |
+| sensor 0.1 | 45.3 / 6.2 | 46.9 / 4.7 | 46.1 / 2.3 |
+| sensor 0.2 (2x train max) | 22.7 / 13.3 | **31.2** / 5.5 | 25.0 / 5.5 |
+| delay 2 / delay 3 | 57.8 / 53.9 | **60.9 / 51.6** | 53.9 / 52.3 |
+| control (train max) | 58.6 / **10.2** | 61.7 / 0.8 | 61.7 / 1.6 |
+| wind 8 kts / turbulence 4 | 64.1 / 66.4 | 63.3 / 68.0 | 64.8 / 62.5 |
+| all at train max | 36.7 / 7.8 | **44.5** / 2.3 | 39.1 / 3.1 |
+| all at stress (eps 0.2, delay 3, ctrl 0.1, wind 16, sev 6) | 10.2 / 22.7 | 19.5 / 18.0 | 14.8 / 21.9 |
+
+Timeouts are the dominant sensor-noise failure and Stage 5 did not fix them: sensor 0.1 raises timeouts from 4-11% to ~20% for all three models (0.2: ~38%). Vs scripted bots under sensor noise Stage 5 helps: 0.1 -> 62.5 / 70.3 / 73.4, 0.2 -> 34.4 / 48.4 / 39.1 (N100 / S30 / S100). vs RL opponents (clean): win 26.6 / 40.6 / 35.9, own crash 14.1 / 0 / 0, G-limit steps 1.1 / 2.9 / 6.2%. G-limit exceedance (>9 g, all opponents, clean): 0.5 / 1.5 / **2.9%** of steps. Defensive start, clean: defeat 15.6 / 25.0 / **34.4%**. Per-cell n is small (64-128), single seed.
+
+**Verdict:**
+- (1) holds: clean play not forgotten (vs legacy-clean 0.60 -> 0.75, dummy 0.86, clean eval 64-66% vs N100 60%).
+- (2) holds only partly: the clear gain is **safety** (own crash 7-10% -> 0-3%, incl. control noise), plus +8-14 pts vs bots under sensor noise; win rate vs RL opponents under noise improves little (all-at-train-max +2.4 S100 / +7.8 S30, within noise) and the sensor-noise **timeout** problem (cannot finish the WEZ hold) is unchanged. Wind and turbulence do not affect any model.
+- (3) fails: same entropy-collapse trajectory as 12.3.4 (`std` 0.136, `clip_fraction` 0.163). **Training past ~30M did not help and cost something**: S30 > S100 in 7 of 10 conditions, equal in 1 (mean +3.0 pts), G-limit exceedance doubled (1.5 -> 2.9%, 6% vs RL), defensive-start defeats 25 -> 34%, training truncation 24 -> 28%.
+- Best Stage 5 candidate so far is the ~30M checkpoint (end of the ramp, 30.4M), not the final one.
+
+**Next:** (a) evaluate the 20-45M checkpoints (5M steps) with the same sweep to pick the checkpoint; (b) fix the entropy collapse as its own experiment; (c) `g_limit_penalty` (-0.5/step flat, weight 1.0) is too weak, needs a design change (needs approval); (d) sensor-noise timeouts (ATA noise vs the 15 deg WEZ gate) are the open problem.

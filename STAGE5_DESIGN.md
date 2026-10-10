@@ -82,13 +82,13 @@ b   ~ N(0, 0.05²)   episode başına bir kez, her kanal için ayrı
 ## 5. Rüzgâr
 
 ```
-w_kuzey, w_doğu ~ N(0, σ_w²),  σ_w = 8 kts ;  w_dikey = 0
+w_kuzey, w_doğu ~ N(0, σ_w²),  σ_w = 10 kts (Exp 14: 8) ;  w_dikey = 0
 ```
 
-- Hız Rayleigh dağılır: ortalama ~10 kts, %95 ~19.6 kts, %99 ~24.3 kts. Yön kendiliğinden eşit dağılır.
-- **İki uçağa aynı vektör**, `run_ic()`'ten önce IC property'leriyle (`ic/vw-mag-fps`, `ic/vw-dir-deg`) verilir. Ölçüm: `atmosphere/wind-*` `run_ic()`'ten önce set edilirse JSBSim sessizce yok sayar, sonra set edilirse ilk saniyede hava hızı sıçrar. IC hızı yer hızı olarak yorumlanır; bu yüzden başlangıç hava hızı rüzgârın burun doğrultusundaki bileşeni kadar kayar (%95 rüzgârda ≤ ~20 kts, IC'nin zaten geniş olan hız aralığının içinde).
-- Ramp: σ_w 0 → 8 kts.
-- Sabit rüzgâr göreli konumu etkilemez ama ATA/AA yere göre hız vektöründen hesaplandığı için yengeç açısı kadar kayar (~2° @500 kts, ~7° @150 kts, %95 rüzgârda).
+- Hız Rayleigh dağılır: σ_w=10 kts için ortalama ~12.5 kts, %95 ~24.5 kts, %99 ~30.3 kts (Exp 14'te σ_w=8: 10 / 19.6 / 24.3). Yön kendiliğinden eşit dağılır.
+- **İki uçağa aynı vektör**, `run_ic()`'ten önce IC property'leriyle (`ic/vw-mag-fps`, `ic/vw-dir-deg`) verilir. Ölçüm: `atmosphere/wind-*` `run_ic()`'ten önce set edilirse JSBSim sessizce yok sayar, sonra set edilirse ilk saniyede hava hızı sıçrar. IC hızı yer hızı olarak yorumlanır; bu yüzden başlangıç hava hızı rüzgârın burun doğrultusundaki bileşeni kadar kayar (%95 rüzgârda ≤ ~25 kts, IC'nin zaten geniş olan hız aralığının içinde).
+- Ramp: σ_w 0 → 10 kts (Exp 14: 8). Rüzgâr hiçbir modeli etkilemediği için (σ 16–48 kts süpürmesi: kazanma oranı değişmedi) bu değişiklik kıyası bozmaz.
+- Sabit rüzgâr göreli konumu etkilemez ama ATA/AA yere göre hız vektöründen hesaplandığı için yengeç açısı kadar kayar (~2.8° @500 kts, ~9.4° @150 kts, σ_w=10'da %95 rüzgârda).
 - Sinüs/darbeli rüzgâr eğitime eklenmedi; darbeli bileşen türbülans.
 
 ## 6. Türbülans
@@ -157,7 +157,7 @@ Her bozucu tek başına ve hepsi birden, aynı 200 senaryo (4 ic_mode × 50) üz
 | Sensör ε = β | 0, 0.05, 0.1, **0.2, 0.4** (son ikisi eğitimde görülmemiş stres) |
 | Gecikme | 0, 1, 2, **3** (stres) |
 | Kontrol (bias=gürültü σ) | 0, 0.015/0.05 (Isaac Lab), 0.05 (eğitim tavanı), 0.1 (stres); `g = 0.8` stres testi henüz yok |
-| Rüzgâr σ_w | 0, 4, 8 (eğitim tavanı), 16 (stres) kts |
+| Rüzgâr σ_w | 0, 4, 8, 10 (Exp 14.1 tavanı), 16 (stres) kts |
 | Türbülans severity | 0, 1, 2, 3, 4, **6** (stres) |
 
 Raporlanacaklar: pool-bağımsız mutlak ölçümler (dummy winrate, sabit eski havuza winrate, head-to-head), çarpma ve stall oranı, bozulma eğrisi.
@@ -206,4 +206,4 @@ python -m tasks.dogfight.eval_matchups --config exp12.3.5_stage4_ent_coef --targ
 - Etkinlik çarpanı `g = 0.8` stres testi uygulanmadı (action'ı ölçekleyen ayrı bir hook gerekir); `--noise` preset'lerinde yok.
 - Alt/enerji kanalları için çarpma oranı ramp sırasında izlenecek; belirgin yükselirse sınır gözden geçirilir.
 - `std_i` değerleri 12.3.4@100M davranışına göre ölçüldü; Stage 5 modeli farklı bir irtifa/hız dağılımına kayarsa tablo yeniden ölçülebilir.
-- Tüm sayılar (ε 0.1, kontrol 0.05, σ_w 8 kts, ağırlıklar) literatür kaynağı olmadan seçildi, ramp checkpoint eğrisi ve sweep ile gerekirse ayarlanır. Yapısal referanslar: Dulac-Arnold ve ark. (action gürültüsü/gecikmesi), Isaac Lab gürültü modeli (bias + gürültü), saha İHA çalışması (rüzgâr, gecikme, domain randomization), MIL-F-8785C (türbülans).
+- Tüm sayılar (ε 0.1, kontrol 0.05, σ_w 10 kts, ağırlıklar) literatür kaynağı olmadan seçildi, ramp checkpoint eğrisi ve sweep ile gerekirse ayarlanır. Yapısal referanslar: Dulac-Arnold ve ark. (action gürültüsü/gecikmesi), Isaac Lab gürültü modeli (bias + gürültü), saha İHA çalışması (rüzgâr, gecikme, domain randomization), MIL-F-8785C (türbülans).

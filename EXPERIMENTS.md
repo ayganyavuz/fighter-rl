@@ -1890,7 +1890,7 @@ Timeouts are the dominant sensor-noise failure and Stage 5 did not fix them: sen
 
 ### Exp 16 (observation A/B): is the v2 observation why Stage 1.1 learns ~10x faster? (`exp16_obs_ab_v1` vs `stage1_1_straight`)
 
-**Status:** planned, not yet run. Both arms use `tasks/dogfight_sf_scratch` (Sample Factory, 1024 steps x 256 envs, straight dummy, Exp 7.1 reward), `--total-steps 5000000`, seeds 0, 1, 2 each. v2 arm = `stage1_1_straight` (seed 0 already exists: `v2_smoke_536901`, 5.5M steps), v1 arm = `exp16_obs_ab_v1` (`obs_version: v1`, the original 28 features x 4 stacked frames, verified identical to the original env's observation by `test_v1_matches_original_env`).
+**Status:** 5M-step arms done (UHEM jobs 536909-536913 + `v2_smoke_536901`); the pre-registered gate is not resolved yet (v1 never reached 0.5, see Result). Both arms use `tasks/dogfight_sf_scratch` (Sample Factory, 1024 steps x 256 envs, straight dummy, Exp 7.1 reward), `--total-steps 5000000`, seeds 0, 1, 2 each. v2 arm = `stage1_1_straight` (seed 0 already exists: `v2_smoke_536901`, 5.5M steps), v1 arm = `exp16_obs_ab_v1` (`obs_version: v1`, the original 28 features x 4 stacked frames, verified identical to the original env's observation by `test_v1_matches_original_env`).
 
 **Why:** the first v2 run (Exp 15, Stage 1.1) reached winrate 0.57 at 2.6M and 0.97 at 5.2M steps vs the straight dummy; Exp 7.1 (old observation, SB3, 64 envs) needed ~40M for ~79% and ~80M for ~97%. The two setups differ in several things at once (observation, trainer, env count, stack composition, env code since July), so the speed-up cannot be attributed.
 
@@ -1899,3 +1899,18 @@ Timeouts are the dominant sensor-noise failure and Stage 5 did not fix them: sen
 **Measure:** per seed, env steps until the training winrate (`winrate/straight`, 10-window mean) first reaches 0.5 and 0.9; also `outcome/crash`, `train/entropy` and `rewards/*` curves.
 
 **Decision gates** (pre-registered, thresholds are a judgement call): median steps-to-0.5 of v1 >= 3x that of v2 -> the observation is the main cause. v1 within 1.5x of v2 -> trainer / env count / env code explain it, not the observation. In between -> both contribute. Three seeds per arm give a rough read of seed variance, not a significance test; 5M steps only says something about early learning, nothing about the plateau, `std` or jitter (SF does not log `train/std`).
+
+**Result (5.2M steps, 3 seeds per arm, `winrate/straight` = training winrate vs the straight dummy):**
+
+| Run | steps to 0.5 (10-window mean) | winrate @2.5M | winrate @5.2M | avg dist (ft, last 10) | truncation | crash |
+|---|---|---|---|---|---|---|
+| v2 seed 0 | 3.67M | 0.57 | 0.97 | 18.8k | 0.08 | 0.00 |
+| v2 seed 1 | not before the last points | 0.01 | 0.83 | 18.9k | 0.58 | 0.00 |
+| v2 seed 2 | 4.46M | 0.05 | 0.92 | 18.2k | 0.19 | 0.00 |
+| v1 seed 0 | never | 0.00 | 0.00 | 52.8k | 0.82 | 0.14 |
+| v1 seed 1 | never | 0.00 | 0.00 | 62.7k | 0.88 | 0.00 |
+| v1 seed 2 | never | 0.00 | 0.00 | 56.1k | 0.95 | 0.00 |
+
+All v2 seeds learn within 5.2M steps (0.83-0.97 winrate, mean distance down to ~18k ft), though when it takes off varies a lot between seeds (0.57 vs 0.01 at 2.5M). All three v1 seeds are at 0.00 winrate at 5.2M, flying without closing in (mean distance 53-63k ft, 82-95% timeouts; episodes start at ~45-56k ft). Policy entropy is the same across arms (~3.7-3.8). Exp 7.1 (old observation, SB3, 64 envs) was at the same place at 5M (victory 0.2%, mean distance 46k ft) and reached 6.6% at 20M, 79% at 40M, so v1 under Sample Factory / 256 envs learns no faster than the original trainer did.
+
+**Verdict (partial):** direction as predicted: with trainer, env count, reward and env code held equal, v1 is far slower than v2 (0/3 vs 3/3 seeds learning by 5.2M). The 3x gate cannot be evaluated because v1 is censored at 5.2M (the lower bound on its steps-to-0.5 is only ~1.2x the v2 median of ~4.5M). Not isolated by this experiment: which part of the v2 observation matters (signed direction `los`, rate features, rescaling, the lag set). Next: extend the v1 arm to 20M steps (3 seeds, ~20 min each); if v1 still has not reached 0.5 by ~14M (3x the v2 median) the gate says the observation is the main cause. Then optionally split the v2 observation (e.g. v1 + `los`/rate features) to find which inputs carry it.

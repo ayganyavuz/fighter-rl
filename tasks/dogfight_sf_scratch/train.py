@@ -1,0 +1,205 @@
+"""Train the dogfight policy with Sample Factory, from the same experiment YAMLs
+as tasks.dogfight_sf_scratch.ppo_training.
+
+    .venv-sf/bin/python -m tasks.dogfight_sf_scratch.train <name-or-yaml> --num-workers 32 [--async-rl]
+
+Hyperparameters are mapped so a synchronous run (--no-async-rl, the default)
+matches SB3 PPO as closely as Sample Factory allows: rollout == n_steps (same
+GAE horizon), n_steps * num_vec_envs samples per update split into
+batch_size minibatches, SB3's clip range / grad-norm / vf coef defaults, no
+observation normalization. Known remaining differences: Sample Factory
+normalizes returns (running mean/std) where SB3 used VecNormalize reward scaling
+with clip_reward, and with --async-rl experience is collected under policy lag.
+
+League: the opponent pool lives in <train_dir>/<experiment>/opponent_pool as
+DogfightPolicyNet .pt snapshots, seeded with init_from_checkpoint and grown every
+league_snapshot_freq env steps by LeagueSnapshotObserver (tasks/dogfight_sf_scratch/league.py).
+"""
+
+import argparse
+import os
+import sys
+from datetime import datetime
+
+from sample_factory.cfg.arguments import parse_full_cfg, parse_sf_args
+from sample_factory.envs.env_utils import register_env
+from sample_factory.algo.utils.misc import ExperimentStatus
+from sample_factory.train import make_runner
+
+from tasks.dogfight_sf_scratch.experiment_config import config_to_dict, load_experiment_config
+from tasks.dogfight_sf_scratch.policy_net import load_policy
+from tasks.dogfight_sf_scratch.env_wrapper import DogfightSFEnv
+from sample_factory.algo.learning.learner import Learner
+from tasks.dogfight_sf_scratch.league import LeagueSnapshotObserver, export_latest_checkpoint
+from tasks.dogfight_sf_scratch.model import register_dogfight_model
+from tasks.run_metadata import write_run_metadata
+
+ENV_NAME = "dogfight"
+
+
+def _activation_name(cfg):
+    return cfg.activation_fn.__name__.lower()  # torch.nn.ReLU -> "relu"
+
+
+def env_kwargs_from_config(cfg, pool_dir):
+    return dict(
+        reward_weights=cfg.reward_weights,
+        dummy_opponent=cfg.dummy_opponent,
+        offensive_gate_outer_ft=cfg.offensive_gate_outer_ft,
+        offensive_gate_span_ft=cfg.offensive_gate_span_ft,
+        opponent_behavior=cfg.opponent_behavior,
+        league_pool_dir=pool_dir if cfg.league else "",
+        symmetric_wez=cfg.symmetric_wez,
+        ic_mode=cfg.ic_mode,
+        temporal_stack_lags=cfg.temporal_stack_lags,
+    )
+
+
+def make_dogfight_env(full_env_name, sf_cfg, env_config, render_mode=None):
+    exp_cfg = load_experiment_config(sf_cfg.dogfight_config)
+    env_id = getattr(env_config, "env_id", None) if env_config is not None else None
+    seed = None if env_id is None else (sf_cfg.seed or 0) * 100_003 + env_id
+    return DogfightSFEnv(env_kwargs_from_config(exp_cfg, sf_cfg.dogfight_pool_dir), seed=seed)
+
+
+def register_components():
+    register_env(ENV_NAME, make_dogfight_env)
+    register_dogfight_model()
+
+
+def add_dogfight_args(parser):
+    p = parser
+    p.add_argument("--dogfight_config", type=str, required=True, help="experiment YAML (name or path)")
+    p.add_argument("--dogfight_pool_dir", type=str, default="", help="league opponent pool dir")
+    p.add_argument("--dogfight_init_policy", type=str, default="", help="SB3 .zip or DogfightPolicyNet .pt")
+    p.add_argument("--dogfight_reset_log_std", type=float, default=None)
+    p.add_argument("--dogfight_activation", type=str, default="relu")
+    p.add_argument("--dogfight_pi_layers", type=int, nargs="*", default=[256, 128, 64])
+    p.add_argument("--dogfight_vf_layers", type=int, nargs="*", default=[256, 256, 128])
+    p.add_argument("--dogfight_learner_threads", type=int, default=16)
+    p.add_argument("--dogfight_inference_threads", type=int, default=4)
+
+
+def build_sf_argv(cfg, args, experiment, train_dir, pool_dir):
+    samples_per_update = cfg.n_steps * cfg.num_vec_envs
+    if samples_per_update % cfg.batch_size:
+        raise ValueError(f"n_steps*num_vec_envs={samples_per_update} not divisible by batch_size={cfg.batch_size}")
+    if cfg.num_vec_envs % args.num_workers:
+        raise ValueError(f"num_vec_envs={cfg.num_vec_envs} not divisible by --num-workers={args.num_workers}")
+    envs_per_worker = cfg.num_vec_envs // args.num_workers
+    if envs_per_worker % args.worker_num_splits:
+        raise ValueError(f"{envs_per_worker} envs/worker not divisible by worker_num_splits={args.worker_num_splits}")
+
+    argv = [
+        f"--env={ENV_NAME}",
+        f"--experiment={experiment}",
+        f"--train_dir={train_dir}",
+        "--device=cpu" if args.device == "cpu" else "--device=gpu",
+        f"--num_workers={args.num_workers}",
+        f"--num_envs_per_worker={envs_per_worker}",
+        f"--worker_num_splits={args.worker_num_splits}",
+        f"--rollout={args.rollout or cfg.n_steps}",
+        f"--batch_size={cfg.batch_size}",
+        f"--num_batches_per_epoch={samples_per_update // cfg.batch_size}",
+        f"--num_epochs={cfg.n_epochs}",
+        f"--learning_rate={cfg.lr}",
+        f"--gamma={cfg.gamma}",
+        "--gae_lambda=0.95",
+        "--ppo_clip_ratio=0.2",
+        "--value_loss_coeff=0.5",
+        f"--exploration_loss_coeff={cfg.ent_coef}",
+        "--max_grad_norm=0.5",
+        "--normalize_input=False",
+        "--normalize_returns=True",
+        "--use_rnn=False",
+        # SB3 starts all envs together; Sample Factory's default instead burns
+        # env_i * rollout warm-up steps per env (~500k steps/worker at rollout=1024).
+        "--decorrelate_envs_on_one_worker=False",
+        "--adaptive_stddev=False",
+        f"--async_rl={args.async_rl}",
+        f"--train_for_env_steps={args.total_steps or cfg.total_timesteps}",
+        "--save_every_sec=600",
+        "--keep_checkpoints=3",
+        f"--seed={args.seed}",
+        f"--dogfight_config={args.experiment_yaml}",
+        f"--dogfight_pool_dir={pool_dir}",
+        f"--dogfight_activation={_activation_name(cfg)}",
+        f"--dogfight_learner_threads={args.learner_threads}",
+        f"--dogfight_inference_threads={args.inference_threads}",
+        "--dogfight_pi_layers", *map(str, cfg.net_arch["pi"]),
+        "--dogfight_vf_layers", *map(str, cfg.net_arch["vf"]),
+    ]
+    if cfg.init_from_checkpoint:
+        argv.append(f"--dogfight_init_policy={cfg.init_from_checkpoint}")
+    if cfg.reset_log_std is not None:
+        argv.append(f"--dogfight_reset_log_std={cfg.reset_log_std}")
+    return argv
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("experiment_yaml", help="tasks/dogfight_sf_scratch/configs/<name>.yaml name, or a path")
+    ap.add_argument("--num-workers", type=int, default=8)
+    ap.add_argument("--worker-num-splits", type=int, default=2)
+    ap.add_argument("--rollout", type=int, default=None, help="default: n_steps (SB3-equivalent GAE horizon)")
+    ap.add_argument("--async-rl", action=argparse.BooleanOptionalAction, default=False)
+    ap.add_argument("--device", choices=["cpu", "gpu"], default="cpu")
+    ap.add_argument("--total-steps", type=int, default=None, help="override total_timesteps (e.g. benchmarks)")
+    ap.add_argument("--seed", type=int, default=0)
+    ap.add_argument("--run-name", default=None,
+                    help="run directory name under --train-dir (default <config name>_<timestamp>). "
+                    "The stage chain uses the bare config name so the next stage's "
+                    "init_from_checkpoint path is static.")
+    # Machine-resource knobs (like --num-cpus for SB3), not science knobs.
+    ap.add_argument("--learner-threads", type=int, default=16, help="torch threads in the CPU learner")
+    ap.add_argument("--inference-threads", type=int, default=4, help="torch threads in the inference worker")
+    ap.add_argument("--train-dir", default="tasks/dogfight_sf_scratch/train_dir")
+    args = ap.parse_args()
+
+    cfg = load_experiment_config(args.experiment_yaml)
+    experiment = args.run_name or f"{cfg.name}_{datetime.now().strftime('%Y%m%d_%H%M%S')}"
+    run_dir = os.path.join(args.train_dir, experiment)
+    pool_dir = os.path.join(run_dir, "opponent_pool")
+    os.makedirs(pool_dir, exist_ok=True)
+    # Non-league runs keep the same periodic .pt snapshots (evaluation checkpoints) in
+    # their own dir -- not the pool dir, which env workers sample opponents from.
+    snapshot_dir = pool_dir if cfg.league else os.path.join(run_dir, "policy_snapshots")
+    os.makedirs(snapshot_dir, exist_ok=True)
+    os.makedirs(os.path.join(run_dir, "dogfight_run"), exist_ok=True)
+
+    if cfg.league:
+        # Seed the pool with the warm-start policy as-is (reset_log_std only
+        # re-inflates the learner), mirroring ppo_training's snap_000000000000.zip.
+        load_policy(cfg.init_from_checkpoint, _activation_name(cfg)).save_pt(
+            os.path.join(pool_dir, "snap_000000000000.pt")
+        )
+
+    sf_argv = build_sf_argv(cfg, args, experiment, args.train_dir, pool_dir)
+    # Not run_dir/config.json: Sample Factory owns that file (its own cfg, which
+    # it would otherwise load as an "existing experiment" config and overwrite).
+    write_run_metadata(
+        os.path.join(run_dir, "dogfight_run"),
+        config_to_dict(cfg),
+        extra={"trainer": "sample_factory", "sf_argv": sf_argv, "cli": vars(args)},
+    )
+
+    register_components()
+    parser, _ = parse_sf_args(argv=sf_argv, evaluation=False)
+    add_dogfight_args(parser)
+    sf_cfg = parse_full_cfg(parser, argv=sf_argv)
+    sf_cfg, runner = make_runner(sf_cfg)
+    runner.register_observer(
+        LeagueSnapshotObserver(snapshot_dir, cfg.league_snapshot_freq, _activation_name(cfg))
+    )
+    status = runner.init()
+    if status == ExperimentStatus.SUCCESS:
+        status = runner.run()
+    # The next stage warm-starts from this file (init_from_checkpoint).
+    final_path = os.path.join(run_dir, "final_policy.pt")
+    steps = export_latest_checkpoint(Learner.checkpoint_dir(sf_cfg, 0), final_path, _activation_name(cfg))
+    print(f"final policy ({steps} env steps) -> {final_path}")
+    return status
+
+
+if __name__ == "__main__":
+    sys.exit(main())

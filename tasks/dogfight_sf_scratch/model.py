@@ -1,0 +1,107 @@
+"""Sample Factory ActorCritic wrapping DogfightPolicyNet.
+
+Same parameterization as the SB3 policy (separate pi/vf MLPs, Gaussian with a
+state-independent log_std, unsquashed means), so SB3 weights load 1:1 and the
+two trainers optimize the same function class. Feed-forward only (use_rnn=False).
+"""
+
+import math
+import multiprocessing
+from typing import Dict, Optional
+
+import torch
+from torch import Tensor
+
+from sample_factory.algo.utils.context import global_model_factory
+from sample_factory.algo.utils.tensor_dict import TensorDict
+from sample_factory.model.actor_critic import ActorCritic
+from sample_factory.model.model_utils import model_device
+from sample_factory.utils.utils import log
+
+from tasks.dogfight_sf_scratch.policy_net import DogfightPolicyNet, load_policy
+
+
+def _set_process_torch_threads(cfg):
+    """Sample Factory pins learner and inference processes to 1 torch thread
+    (init_torch_runtime, which assumes a GPU learner) right before building the
+    model. On CPU that makes the learner single-threaded -- ~3x slower updates
+    than SB3 with 16 threads. This runs inside model construction, i.e. after
+    that pin, in exactly those two processes (rollout workers build no model)."""
+    name = multiprocessing.current_process().name
+    if name.startswith("learner_proc"):
+        threads = cfg.dogfight_learner_threads
+    elif name.startswith("inference_proc"):
+        threads = cfg.dogfight_inference_threads
+    else:
+        return
+    if threads and cfg.device == "cpu":
+        torch.set_num_threads(threads)
+        log.info(f"{name}: torch threads -> {torch.get_num_threads()}")
+
+
+class DogfightActorCritic(ActorCritic):
+    def __init__(self, obs_space, action_space, cfg):
+        super().__init__(obs_space, action_space, cfg)
+        _set_process_torch_threads(cfg)
+        obs_dim = obs_space["obs"].shape[0]
+        act_dim = action_space.shape[0]
+
+        if cfg.dogfight_init_policy:
+            # Warm start (cold-start weights are SB3-style torch defaults otherwise).
+            # A resumed Sample Factory run overwrites these from its own checkpoint.
+            self.net = load_policy(cfg.dogfight_init_policy, cfg.dogfight_activation)
+            if self.net.arch["obs_dim"] != obs_dim or self.net.arch["act_dim"] != act_dim:
+                raise ValueError(f"init policy arch {self.net.arch} doesn't match env ({obs_dim}, {act_dim})")
+            if cfg.dogfight_reset_log_std is not None:
+                with torch.no_grad():
+                    self.net.log_std.fill_(math.log(cfg.dogfight_reset_log_std))
+        else:
+            self.net = DogfightPolicyNet(
+                obs_dim, act_dim, cfg.dogfight_pi_layers, cfg.dogfight_vf_layers, cfg.dogfight_activation
+            )
+    # The base class asks encoders[0] for these; there is no separate encoder here.
+    def device_for_input_tensor(self, input_tensor_name: str) -> torch.device:
+        return model_device(self)
+
+    def type_for_input_tensor(self, input_tensor_name: str) -> torch.dtype:
+        return torch.float32
+
+    def forward_head(self, normalized_obs_dict: Dict[str, Tensor]) -> Tensor:
+        return normalized_obs_dict["obs"]
+
+    def forward_core(self, head_output, rnn_states):
+        return head_output, rnn_states
+
+    def forward_tail(
+        self, core_output, values_only: bool, sample_actions: bool, action_mask: Optional[Tensor] = None
+    ) -> TensorDict:
+        values = self.net.value(core_output).squeeze(-1)
+        result = TensorDict(values=values)
+        if values_only:
+            return result
+
+        means = self.net.action_mean(core_output)
+        log_std = self.net.log_std.expand_as(means)
+        # Sample Factory's ContinuousActionDistribution takes cat(means, log_std).
+        action_distribution_params = torch.cat((means, log_std), dim=1)
+        from sample_factory.algo.utils.action_distributions import get_action_distribution
+
+        self.last_action_distribution = get_action_distribution(self.action_space, action_distribution_params)
+        result["action_logits"] = action_distribution_params
+        self._maybe_sample_actions(sample_actions, result)
+        return result
+
+    def forward(self, normalized_obs_dict, rnn_states, values_only=False, action_mask: Optional[Tensor] = None):
+        x = self.forward_head(normalized_obs_dict)
+        x, new_rnn_states = self.forward_core(x, rnn_states)
+        result = self.forward_tail(x, values_only, sample_actions=True, action_mask=action_mask)
+        result["new_rnn_states"] = new_rnn_states
+        return result
+
+
+def make_dogfight_actor_critic(cfg, obs_space, action_space):
+    return DogfightActorCritic(obs_space, action_space, cfg)
+
+
+def register_dogfight_model():
+    global_model_factory().register_actor_critic_factory(make_dogfight_actor_critic)

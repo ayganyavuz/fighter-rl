@@ -1,0 +1,174 @@
+"""Checks for observation.py (v2 layout). No pytest in .venv-sf, so plain asserts:
+
+    .venv-sf/bin/python -m tasks.dogfight_sf_scratch.test_observation          # unit checks
+    .venv-sf/bin/python -m tasks.dogfight_sf_scratch.test_observation --stats  # + rollout feature stats
+"""
+
+import sys
+
+import numpy as np
+
+from tasks.dogfight_sf_scratch import observation as ob
+
+DT = 1.0 / 15.0
+FT_PER_RAD = ob.R_FT
+
+
+def state(lat_ft=0.0, lon_ft=0.0, alt=10000.0, psi=0.0, phi=0.0, theta=0.0, speed_fps=600.0, hdot=0.0):
+    """Aircraft at (north, east) ft from the origin flying along its heading."""
+    v_ned = np.array([speed_fps * np.cos(psi), speed_fps * np.sin(psi), -hdot])
+    return {
+        "alt": alt, "lat": lat_ft / FT_PER_RAD, "lon": lon_ft / FT_PER_RAD,
+        "vc_kts": 350.0, "vt_fps": speed_fps, "mach": 0.6, "phi": phi, "theta": theta, "psi": psi,
+        "p": 0.0, "q": 0.0, "r": 0.0, "hdot": hdot, "alpha": 0.05, "beta": 0.0, "nz": 1.0,
+        "qbar": 500.0, "thrust": 8000.0, "elev": 0.0, "ail": 0.0, "rud": 0.0, "thr": 0.5, "v_ned": v_ned,
+    }
+
+
+def test_dims_and_layout():
+    assert ob.obs_dim() == 294
+    assert ob.obs_dim((0,)) == 23 + 22 + 44 + 20 + 5
+    b = ob.ObservationBuilder()
+    vec = b.build(state(), state(lat_ft=5000.0))
+    assert vec.shape == (294,) and vec.dtype == np.float32
+    assert np.all(np.abs(vec) <= 1.0) and np.isfinite(vec).all()
+    tail = vec[-(2 * 22 + 2 * 10 + 5):]
+    assert np.all(tail[:64] == 0.0), "empty enemy/friend slots must be zero"
+    assert list(tail[64:]) == [1.0, 0.0, 0.0, 0.0, 0.0], "only the target flag is set in 1v1"
+
+
+def test_body_frame_signs():
+    own = state()  # heading north, level
+    for name, tgt, expect in [
+        ("ahead", state(lat_ft=6000.0), (1, 0, 0)),
+        ("right", state(lon_ft=6000.0), (0, 1, 0)),
+        ("above", state(alt=16000.0), (0, 0, -1)),
+        ("behind", state(lat_ft=-6000.0), (-1, 0, 0)),
+    ]:
+        los = ob.geometry(own, tgt)["los_b"]
+        assert np.allclose(los, expect, atol=1e-6), (name, los)
+    # Rolled 90 deg right (right wing down): a target to the right is now "above" in z (z points down).
+    rolled = state(phi=np.pi / 2)
+    los = ob.geometry(rolled, state(lon_ft=6000.0))["los_b"]
+    assert np.allclose(los, (0, 0, -1), atol=1e-6), los
+
+
+def test_ata_aa_and_dir():
+    own = state()
+    tgt = state(lat_ft=6000.0, psi=0.0)  # ahead, flying away
+    g = ob.geometry(own, tgt)
+    assert abs(g["ata"]) < 1e-6 and abs(g["aa"]) < 1e-6
+    assert np.allclose(g["dir_b"], (1, 0, 0), atol=1e-6)
+    tgt = state(lat_ft=6000.0, psi=np.pi)  # ahead, head-on
+    g = ob.geometry(own, tgt)
+    assert abs(g["aa"] - np.pi) < 1e-6 and np.allclose(g["dir_b"], (-1, 0, 0), atol=1e-6)
+
+
+def test_roll_continuity():
+    a = ob.own_features(state(phi=np.pi - 1e-3))
+    b = ob.own_features(state(phi=-np.pi + 1e-3))
+    i_sin, i_cos = ob.OWN_NAMES.index("roll_sin"), ob.OWN_NAMES.index("roll_cos")
+    assert abs(a[i_sin] - b[i_sin]) < 3e-3 and abs(a[i_cos] - b[i_cos]) < 1e-5
+
+
+def test_tti():
+    i = ob.OWN_NAMES.index("norm_tti")
+    assert ob.own_features(state())[i] == -1.0  # level flight: tti = inf
+    dive = state(alt=3000.0, hdot=-1000.0)  # 2000 ft above the floor, sinking 1000 fps -> 2 s
+    assert abs(ob.own_features(dive)[i] - (2.0 * np.exp(-0.2) - 1.0)) < 1e-9
+    assert abs(ob.own_features(state(alt=1000.0, hdot=-500.0))[i] - 1.0) < 1e-9  # at the floor: 0 s -> +1
+
+
+def test_rates():
+    b = ob.ObservationBuilder()
+    names = ob.ENEMY_NAMES
+    j_close, j_rate = names.index("closure_rate"), names.index("ata_rate")
+    own = state(speed_fps=0.0)
+    first = b.build(own, state(lat_ft=10000.0))
+    tgt0 = (ob.OWN_DIM * len(b.lags))
+    assert first[tgt0 + j_close] == 0.0 and first[tgt0 + j_rate] == 0.0
+    # Target moved 100 ft closer in one step -> 100 / DT / 2200 closure.
+    second = b.build(own, state(lat_ft=9900.0))
+    t_last = tgt0 + (len(b.lags) - 1) * ob.ENEMY_DIM  # newest frame of the target stack
+    assert abs(second[t_last + j_close] - 100.0 / DT / 2200.0) < 1e-5
+    # Target slides sideways -> ATA grows -> positive ata_rate.
+    third = b.build(own_moving := state(speed_fps=600.0), state(lat_ft=9900.0, lon_ft=500.0))
+    fourth = b.build(own_moving, state(lat_ft=9900.0, lon_ft=1500.0))
+    assert fourth[t_last + j_rate] > 0.0
+
+
+def test_lag_stacking():
+    b = ob.ObservationBuilder()
+    i_alt = ob.OWN_NAMES.index("norm_alt")
+    n = len(b.lags)
+    alts = [5000.0 + 50.0 * k for k in range(130)]
+    outs = [b.build(state(alt=a), state(alt=a, lat_ft=8000.0)) for a in alts]
+    own_block = lambda vec, slot: vec[slot * ob.OWN_DIM + i_alt]  # slot index into lags
+    expect = lambda a: ob.own_features(state(alt=a))[i_alt]
+    # Early on (< 100 steps of history) the t-100 / t-50 slots fall back to the current frame.
+    assert abs(own_block(outs[10], 0) - expect(alts[10])) < 1e-6
+    assert abs(own_block(outs[10], 1) - expect(alts[10])) < 1e-6
+    # With enough history each slot holds the frame `lag` steps ago.
+    k = 120
+    for slot, lag in enumerate(b.lags):
+        assert abs(own_block(outs[k], slot) - expect(alts[k - lag])) < 1e-6, (lag,)
+    b.reset()
+    first = b.build(state(alt=7000.0), state(lat_ft=8000.0))
+    assert abs(own_block(first, 0) - expect(7000.0)) < 1e-6
+
+
+def test_slots():
+    b = ob.ObservationBuilder()
+    own = state()
+    enemies = [("e1", state(lat_ft=9000.0)), ("e2", state(lon_ft=12000.0)), ("e3", state(lat_ft=-3000.0))]
+    friends = [("f1", state(lon_ft=-800.0, alt=10100.0))]
+    vec = b.build(own, state(lat_ft=5000.0), extra_enemies=enemies, friends=friends)
+    tail = vec[-(2 * 22 + 2 * 10 + 5):]
+    assert np.any(tail[:22] != 0) and np.any(tail[22:44] != 0)  # enemy 3 is dropped (2 slots)
+    assert np.any(tail[44:54] != 0) and np.all(tail[54:64] == 0)  # one friend only
+    assert list(tail[64:]) == [1.0, 1.0, 1.0, 1.0, 0.0]
+    # Friend directly to the left, 800 ft: los_y < 0 (body y points right).
+    assert tail[44 + ob.FRIEND_NAMES.index("los_y")] < -0.9
+
+
+def rollout_stats(episodes=6, steps=400):
+    from tasks.dogfight_sf_scratch.dogfight import SelfPlayDogfightEnv
+
+    env = SelfPlayDogfightEnv(render_mode="none", dummy_opponent=True, info_mode="episode", opponent_behavior="mixed")
+    clipped = np.zeros(ob.OWN_DIM + ob.ENEMY_DIM)
+    total = 0
+    rng = np.random.default_rng(0)
+    own_raw, tgt_raw = [], []
+    orig_own, orig_clean = ob.own_features, ob._clean
+
+    for ep in range(episodes):
+        env.reset(seed=ep)
+        for _ in range(steps):
+            action = np.clip(rng.normal(0.0, 0.3, 3), -1, 1).astype(np.float32)
+            obs, _, term, trunc, _ = env.step({"agent_1": action})
+            if "agent_1" not in obs:
+                break
+            hist = env._obs_builders["agent_1"]
+            frame = np.concatenate([hist._own_hist[-1], hist._tgt_hist[-1]])
+            clipped += (np.abs(frame) >= 1.0 - 1e-9)
+            total += 1
+            if term.get("agent_1") or trunc.get("agent_1"):
+                break
+    names = ob.OWN_NAMES + ob.ENEMY_NAMES
+    print(f"{total} frames; share of frames at the +-1 clip per feature (>1%):")
+    for n, c in zip(names, clipped / max(total, 1)):
+        if c > 0.01:
+            print(f"  {n:16s} {c:.3f}")
+
+
+def main():
+    tests = [v for k, v in sorted(globals().items()) if k.startswith("test_")]
+    for t in tests:
+        t()
+        print(f"ok  {t.__name__}")
+    if "--stats" in sys.argv:
+        rollout_stats()
+
+
+if __name__ == "__main__":
+    main()

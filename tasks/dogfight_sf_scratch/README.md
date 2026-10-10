@@ -1,0 +1,17 @@
+# dogfight_sf_scratch
+
+Sample Factory trainer + environment for the **v2 observation** (294-dim, multi-agent-ready),
+trained from scratch. Independent copy of `tasks/dogfight` + `tasks/dogfight_sf`; the old
+packages are untouched. Design: `OBSERVATION_DESIGN.md`, plan: `TEAM_ENGAGEMENT.md`.
+
+- `observation.py`: the 45 per-frame features (inputs.pdf) and the slot / lag layout
+  `[own(23) x5 | target(22) x5 | enemy_1(22) | enemy_2(22) | friend_1(10) | friend_2(10) | flags(5)]`,
+  lags `(100, 50, 2, 1, 0)`. The env is still 1v1: the extra slots are zeros with flag 0.
+- `dogfight.py`: `SelfPlayDogfightEnv` (old env, `_get_obs` now delegates to `observation.py`;
+  `use_temporal_stack` / `stack_size` are gone, the stack is always composed by the env).
+  Sensor noise is not ported yet (raises `NotImplementedError`); control noise and wind are unchanged.
+- `train.py`: Sample Factory entry point, `.venv-sf/bin/python -m tasks.dogfight_sf_scratch.train <config>`.
+  `init_from_checkpoint` is a policy **file** (`final_policy.pt` of the previous stage); every run
+  writes periodic `.pt` snapshots and `final_policy.pt` into its run dir.
+- `configs/stage1_*.yaml` + `run_chain.sh`: Stage 1.1 -> 1.4 (125M + 100M + 100M + 100M).
+- `test_observation.py`: unit checks, `.venv-sf/bin/python -m tasks.dogfight_sf_scratch.test_observation [--stats]`.

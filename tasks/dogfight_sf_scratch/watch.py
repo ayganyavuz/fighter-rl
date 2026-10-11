@@ -54,7 +54,7 @@ def read_pose(fdm):
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--blue", required=True, help="agent_1's policy (.pt)")
-    ap.add_argument("--red", required=True, help="agent_2's policy (.pt)")
+    ap.add_argument("--red", required=True, help="agent_2's policy: a v2 .pt, or an old pre-v2 checkpoint (.zip / .pt, see legacy.py)")
     ap.add_argument("--config", default="stage1_4_stage4", help="config for the env settings (reward weights, obs, rudder)")
     ap.add_argument("--ic", default="mixed", choices=["random", "neutral", "offensive", "defensive", "mixed"])
     ap.add_argument("--episodes", type=int, default=5)
@@ -67,7 +67,8 @@ def main():
     cfg = load_experiment_config(args.config, eval_only=True)
     blue = load_policy(args.blue)
     pool = tempfile.mkdtemp(prefix="watch_pool_")
-    shutil.copy(args.red, f"{pool}/snap_000000000000.pt")  # the env samples its league opponent from this dir
+    # the env samples its league opponent from this dir (an old .zip checkpoint works too)
+    shutil.copy(args.red, f"{pool}/snap_000000000000{Path(args.red).suffix}")
     env = SelfPlayDogfightEnv(
         render_mode="none", reward_weights=cfg.reward_weights,
         offensive_gate_outer_ft=cfg.offensive_gate_outer_ft, offensive_gate_span_ft=cfg.offensive_gate_span_ft,

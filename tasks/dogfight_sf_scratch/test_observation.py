@@ -5,6 +5,7 @@
 """
 
 import sys
+from pathlib import Path
 
 import numpy as np
 
@@ -158,6 +159,61 @@ def test_v1_matches_original_env():
             stacked = o_new["agent_1"]
             expect = np.concatenate(([np.zeros(28, np.float32)] * 4 + frames)[-4:])
             assert np.allclose(stacked, expect, atol=1e-6), np.abs(stacked - expect).max()
+
+
+def test_legacy_builders_match_original_env():
+    """The 140 / 168-dim legacy temporal stacks reproduce the original env's use_temporal_stack
+    observation exactly (including the t-100 / t-50 lags once the history is long enough)."""
+    from tasks.dogfight.dogfight import SelfPlayDogfightEnv as OldEnv
+    from tasks.dogfight_sf_scratch.dogfight import SelfPlayDogfightEnv as NewEnv
+
+    for dim, lags in ob.LEGACY_LAGS.items():
+        old = OldEnv(render_mode="none", dummy_opponent=True, info_mode="episode",
+                     stack_size=1, use_temporal_stack=True, temporal_stack_lags=lags)
+        new = NewEnv(render_mode="none", dummy_opponent=True, info_mode="episode",
+                     obs_version="v1", use_rudder=False, legacy_obs={"agent_1": dim})
+        np.random.seed(11)
+        o_old, _ = old.reset()
+        np.random.seed(11)
+        o_new, _ = new.reset()
+        assert o_new["agent_1"].shape == (dim,)
+        assert np.allclose(o_new["agent_1"], o_old["agent_1"], atol=1e-6)
+        a = np.array([0.0, 0.0, 0.5], dtype=np.float32)
+        for k in range(130):
+            o_old, _, t1, _, _ = old.step({"agent_1": a})
+            o_new, _, t2, _, _ = new.step({"agent_1": a})
+            assert "agent_1" in o_old and "agent_1" in o_new, f"episode ended at step {k}"
+            assert np.allclose(o_new["agent_1"], o_old["agent_1"], atol=1e-6), (dim, k)
+
+
+def test_legacy_opponent_in_league_env():
+    """An original-observation checkpoint (.zip) as the league opponent: the env builds its 140-dim
+    observation, per episode, and the match runs. Skipped without the anchor files."""
+    import shutil
+    import tempfile
+
+    anchor = Path(__file__).parent / "watch_ckpts/anchors/E1233_12.3.3_45M.zip"
+    if not anchor.exists():
+        print("   (skipped: no anchor zip)")
+        return
+    from tasks.dogfight_sf_scratch.dogfight import SelfPlayDogfightEnv
+
+    pool = tempfile.mkdtemp()
+    shutil.copy(anchor, f"{pool}/snap_000000000000.zip")
+    env = SelfPlayDogfightEnv(render_mode="none", league_pool_dir=pool, symmetric_wez=True, scripted_prob=0.0)
+    np.random.seed(2)
+    o, _ = env.reset()
+    assert o["agent_1"].shape == (ob.obs_dim(),)
+    builder = env._obs_builders["agent_2"]
+    assert getattr(builder, "legacy", False) and builder.dim == 140
+    steps = 0
+    for _ in range(60):
+        o, *_ = env.step({"agent_1": np.zeros(4, dtype=np.float32)})
+        steps += 1
+        if "agent_1" not in o:
+            break
+    assert len(env._obs_builders["agent_2"]._hist) >= min(steps, 50), "the legacy observation was built every step"
+    shutil.rmtree(pool, ignore_errors=True)
 
 
 def test_rudder_action_and_observation():

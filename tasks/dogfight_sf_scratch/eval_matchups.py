@@ -27,7 +27,7 @@ import torch
 
 from tasks.dogfight_sf_scratch.dogfight import SelfPlayDogfightEnv
 from tasks.dogfight_sf_scratch.experiment_config import load_experiment_config
-from tasks.dogfight_sf_scratch.observation import DEFAULT_LAGS, obs_dim, obs_dim_v1
+from tasks.dogfight_sf_scratch.observation import DEFAULT_LAGS, LEGACY_DIMS, obs_dim, obs_dim_v1
 from tasks.dogfight_sf_scratch.policy_net import load_policy
 
 IC_MODES = ("random", "neutral", "offensive", "defensive")
@@ -39,7 +39,7 @@ _POLICIES = {}
 
 def _policy(path):
     if path not in _POLICIES:
-        _POLICIES[path] = load_policy(path)
+        _POLICIES[path] = load_policy(path, "relu" if path.endswith(".zip") else None)
     return _POLICIES[path]
 
 
@@ -76,10 +76,16 @@ def play_cell(task):
     net_a = _policy(target)
     is_bot = opponent.startswith("bot:")
     net_b = None if is_bot else _policy(opponent)
-    for path, net in ((target, net_a), (opponent, net_b)):
-        expected = obs_dim_v1() if cfg.obs_version == "v1" else obs_dim(cfg.temporal_stack_lags or DEFAULT_LAGS)
-        if net is not None and net.arch["obs_dim"] != expected:
-            raise ValueError(f"{path}: obs_dim {net.arch['obs_dim']} != {expected} ({cfg.obs_version} layout)")
+    expected = obs_dim_v1() if cfg.obs_version == "v1" else obs_dim(cfg.temporal_stack_lags or DEFAULT_LAGS)
+    if net_a.arch["obs_dim"] != expected:
+        raise ValueError(f"{target}: obs_dim {net_a.arch['obs_dim']} != {expected} ({cfg.obs_version} layout)")
+    # An opponent may be a pre-v2 checkpoint (112 / 140 / 168 inputs, see legacy.py): the env then
+    # builds its original observation. Pre-v2 policies can only be opponents.
+    legacy_b = None
+    if net_b is not None and net_b.arch["obs_dim"] != expected:
+        if net_b.arch["obs_dim"] not in LEGACY_DIMS:
+            raise ValueError(f"{opponent}: obs_dim {net_b.arch['obs_dim']} is neither {expected} nor a legacy width {LEGACY_DIMS}")
+        legacy_b = net_b.arch["obs_dim"]
     env = SelfPlayDogfightEnv(
         render_mode="none",
         reward_weights=cfg.reward_weights,
@@ -90,6 +96,7 @@ def play_cell(task):
         temporal_stack_lags=cfg.temporal_stack_lags,
         obs_version=cfg.obs_version,
         use_rudder=cfg.use_rudder,
+        legacy_obs={"agent_2": legacy_b} if legacy_b else None,
     )
     env.ic_mode = ic
 
@@ -103,7 +110,10 @@ def play_cell(task):
         while not done and steps < MAX_STEPS:
             actions = {"agent_1": net_a.predict(in_a, deterministic=True)[0]}
             if not is_bot:
-                actions["agent_2"] = net_b.predict(in_b, deterministic=True)[0]
+                act_b = np.asarray(net_b.predict(in_b, deterministic=True)[0])
+                if act_b.shape[0] < env.action_dim:  # pre-rudder policy: rudder stays centred
+                    act_b = np.concatenate([act_b, np.zeros(env.action_dim - act_b.shape[0])])
+                actions["agent_2"] = act_b
             obs, _, terms, truncs, infos = env.step(actions)
             steps += 1
             if infos.get("agent_1", {}).get("reward_components"):

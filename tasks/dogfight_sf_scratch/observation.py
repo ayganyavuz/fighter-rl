@@ -341,6 +341,8 @@ class ObservationBuilderV1:
     """Original observation: 28-dim frame, SuperSuit-style 4-frame stack (zeros at reset,
     oldest frame first)."""
 
+    legacy = True  # built from the env's step cache (ata / aa / dist), see SelfPlayDogfightEnv._get_obs
+
     def __init__(self, stack=V1_STACK):
         self.stack = int(stack)
         self.dim = obs_dim_v1(self.stack)
@@ -353,3 +355,45 @@ class ObservationBuilderV1:
         self._buf[:-V1_FRAME_DIM] = self._buf[V1_FRAME_DIM:]
         self._buf[-V1_FRAME_DIM:] = v1_frame(own, target, ata, aa, dist)
         return self._buf.copy()
+
+
+# --- legacy temporal stacks of the original 28-dim frame (Exp 12.3 .. 12.3.4 checkpoints) ---
+
+LEGACY_LAGS = {140: (100, 3, 2, 1, 0), 168: (100, 50, 3, 2, 1, 0)}
+LEGACY_DIMS = (obs_dim_v1(),) + tuple(LEGACY_LAGS)  # 112 plain 4-frame stack, 140, 168
+
+
+class ObservationBuilderLegacyTemporal:
+    """Original `use_temporal_stack` observation: the 28-dim frames of `lags` steps ago from the
+    raw history (the current frame stands in until that much history exists). `lags` is
+    ordered oldest first, like the original env."""
+
+    legacy = True
+
+    def __init__(self, lags):
+        self.lags = tuple(lags)
+        self.dim = V1_FRAME_DIM * len(self.lags)
+        self.reset()
+
+    def reset(self):
+        self._hist = deque(maxlen=max(self.lags))
+
+    def build(self, own, target, ata, aa, dist):
+        frame = v1_frame(own, target, ata, aa, dist)
+        frames = []
+        for lag in self.lags:
+            if lag == 0 or len(self._hist) < lag:
+                frames.append(frame)
+            else:
+                frames.append(self._hist[-lag])
+        self._hist.append(frame)
+        return np.concatenate(frames).astype(np.float32)
+
+
+def make_legacy_builder(dim):
+    """Observation builder of a pre-v2 policy from its input width."""
+    if dim == obs_dim_v1():
+        return ObservationBuilderV1()
+    if dim in LEGACY_LAGS:
+        return ObservationBuilderLegacyTemporal(LEGACY_LAGS[dim])
+    raise ValueError(f"no legacy observation format with {dim} inputs (known: {LEGACY_DIMS})")

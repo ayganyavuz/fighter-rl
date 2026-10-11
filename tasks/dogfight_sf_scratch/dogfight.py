@@ -14,6 +14,7 @@ from tasks.dogfight_sf_scratch.observation import (
     DEFAULT_LAGS,
     ObservationBuilder,
     ObservationBuilderV1,
+    make_legacy_builder,
     obs_dim,
     obs_dim_v1,
     read_state,
@@ -48,18 +49,13 @@ def _load_opponent_policy(path):
         if len(_OPP_POLICY_CACHE) >= _OPP_CACHE_CAP:
             # Drop the oldest cached policy (insertion-ordered dict).
             _OPP_POLICY_CACHE.pop(next(iter(_OPP_POLICY_CACHE)))
-        if path.endswith(".pt"):
-            # Framework-agnostic snapshot (Sample Factory league pool): same
-            # .predict(obs, deterministic) interface as an SB3 policy, no SB3 needed.
-            from tasks.dogfight_sf_scratch.policy_net import DogfightPolicyNet
+        # .pt snapshot (Sample Factory league pool) or an SB3 .zip (weights read from
+        # policy.pth, no SB3 needed): same .predict(obs, deterministic) interface. A policy with
+        # a pre-v2 observation width becomes a LegacyPolicy (the env builds its observation).
+        from tasks.dogfight_sf_scratch.legacy import wrap_if_legacy
+        from tasks.dogfight_sf_scratch.policy_net import load_policy
 
-            _OPP_POLICY_CACHE[path] = DogfightPolicyNet.load_pt(path)
-        else:
-            from stable_baselines3 import PPO
-
-            # Policy net only; the full PPO (optimizer, buffers) isn't needed for
-            # inference and would multiply memory across workers. n_envs=1
-            _OPP_POLICY_CACHE[path] = PPO.load(path, device="cpu", n_envs=1).policy
+        _OPP_POLICY_CACHE[path] = wrap_if_legacy(load_policy(path))
     return _OPP_POLICY_CACHE[path]
 
 
@@ -212,6 +208,7 @@ class SelfPlayDogfightEnv(BaseEnv):
         temporal_stack_lags=None,
         obs_version="v2",
         use_rudder=True,
+        legacy_obs=None,
         info_mode="full",
         scripted_prob=0.05,
         noise_cfg=None,
@@ -350,12 +347,12 @@ class SelfPlayDogfightEnv(BaseEnv):
         # closure_rate / ata_rate) -- keyed by sim_agents, not possible_agents, since
         # agent_2 needs its own in league mode even though it sits outside
         # possible_agents there (see _drive_league_opponent).
+        # legacy_obs {agent: input width}: that agent gets a pre-v2 (original 28-dim based)
+        # observation, e.g. {"agent_2": 140} for an old checkpoint playing as the opponent in
+        # two-agent mode. League opponents switch per episode, see _set_opponent_builder.
+        self._legacy_obs = dict(legacy_obs or {})
         self._obs_builders = {
-            agent: (
-                ObservationBuilderV1()
-                if obs_version == "v1"
-                else ObservationBuilder(self.temporal_stack_lags, dt=self.substeps / self.sim_rate_hz)
-            )
+            agent: (make_legacy_builder(self._legacy_obs[agent]) if agent in self._legacy_obs else self._default_builder())
             for agent in self.sim_agents
         }
 
@@ -536,6 +533,7 @@ class SelfPlayDogfightEnv(BaseEnv):
                 self._opp_policy = _load_opponent_policy(path) if path is not None else None
             else:
                 self._opp_policy = self._sample_opponent_policy()
+            self._set_opponent_builder()
             self._opponent_crashed = False
             self._opp_tracking_time = 0
 
@@ -550,6 +548,17 @@ class SelfPlayDogfightEnv(BaseEnv):
             else:
                 self._sensor_models[agent].reset(an.sensor_eps, an.sensor_beta, an.delay)
                 self._ctrl_models[agent].reset(an.ctrl_bias, an.ctrl_noise)
+
+    def _default_builder(self):
+        if self.obs_version == "v1":
+            return ObservationBuilderV1()
+        return ObservationBuilder(self.temporal_stack_lags, dt=self.substeps / self.sim_rate_hz)
+
+    def _set_opponent_builder(self):
+        """League: the sampled opponent may be a pre-v2 policy -> it gets the observation it was
+        trained on (fresh per-episode state); a v2 / same-version opponent gets the env's own."""
+        dim = getattr(self._opp_policy, "legacy_obs_dim", None)
+        self._obs_builders["agent_2"] = make_legacy_builder(dim) if dim else self._default_builder()
 
     def _list_opponent_paths(self):
         import glob
@@ -786,11 +795,12 @@ class SelfPlayDogfightEnv(BaseEnv):
 
         # 1v1: the single enemy is the designated target; the extra enemy / friend
         # slots stay empty (zeros + validity flag 0). See observation.py.
-        if self.obs_version == "v1":
+        builder = self._obs_builders[agent_id]
+        if getattr(builder, "legacy", False):
             cache = self._step_cache[agent_id]  # ata / aa / dist from the reward pass, as originally
-            obs = self._obs_builders[agent_id].build(own, target, cache["ata_rad"], cache["aa_rad"], cache["dist_ft"])
+            obs = builder.build(own, target, cache["ata_rad"], cache["aa_rad"], cache["dist_ft"])
         else:
-            obs = self._obs_builders[agent_id].build(own, target)
+            obs = builder.build(own, target)
 
         sensor = self._sensor_models.get(agent_id)
         if sensor is not None and sensor.active:

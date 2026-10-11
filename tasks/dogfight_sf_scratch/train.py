@@ -62,7 +62,10 @@ def make_dogfight_env(full_env_name, sf_cfg, env_config, render_mode=None):
     exp_cfg = load_experiment_config(sf_cfg.dogfight_config)
     env_id = getattr(env_config, "env_id", None) if env_config is not None else None
     seed = None if env_id is None else (sf_cfg.seed or 0) * 100_003 + env_id
-    return DogfightSFEnv(env_kwargs_from_config(exp_cfg, sf_cfg.dogfight_pool_dir), seed=seed)
+    return DogfightSFEnv(
+        env_kwargs_from_config(exp_cfg, sf_cfg.dogfight_pool_dir), seed=seed,
+        action_bound_penalty=exp_cfg.action_bound_penalty,
+    )
 
 
 def register_components():

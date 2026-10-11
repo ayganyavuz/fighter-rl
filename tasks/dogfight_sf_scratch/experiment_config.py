@@ -77,6 +77,9 @@ class DogfightExperimentConfig:
     # Rudder as a 4th action channel (aileron, elevator, throttle, rudder). False = the original
     # 3-dim action (Exp 16 and earlier runs).
     use_rudder: bool = True
+    # Raw-action overshoot penalty coefficient (env_wrapper.DogfightSFEnv, Exp 17): reward -=
+    # c * sum over aileron / elevator / rudder of max(0, |raw action| - 1)^2. 0 = off.
+    action_bound_penalty: float = 0.0
     # Early exit (bot_eval.EarlyExitObserver): every `every_steps` env steps the newest policy
     # snapshot is played deterministically against the scripted `bots` (list of names, or "all"),
     # `episodes` per (bot, initial-condition) cell; once the win rate is >= `min_win_rate`

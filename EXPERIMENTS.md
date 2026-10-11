@@ -1936,9 +1936,9 @@ All v2 seeds learn within 5.2M steps (0.83-0.97 winrate, mean distance down to ~
 
 **Correction (2026-10-11) to the Exp 16 hypothesis wording:** "no signed direction to the target (`ATA` unsigned, no `los_y`/`los_z`)" overstated it. The old observation had `norm_delta_alt` (world-frame vertical offset), of which `los_z` is a body-frame, range-normalised version, so vertical direction had a partial counterpart. What the old observation really lacked: left/right bearing (`los_y`; ATA unsigned, no yaw), the rival's heading (`opp_dir_*`) and the rate signals (`ata_rate`, `closure_rate`). Input importance of the three v2 Stage 1.1 policies (5.2M steps, gradient x std and ablation, `importance.py` in the session scratchpad): the genuinely new inputs (`opp_dir_*`, `los_y`, `ata_rate`, `closure_rate`) carry ~16-22% of the importance, the reformulations (`los_z`, log inputs, `off_*`, `los_x`, `norm_tti`) another ~24-30%; the single most used input is `los_z` (~10%). The A/B result itself (v1 0/3 vs v2 3/3 seeds learning by 5.2M) is unchanged; which v2 input matters is not isolated by it.
 
-### Exp 17 (planned, not implemented): raw-action overshoot penalty, v2 chain from scratch
+### Exp 17: raw-action overshoot penalty (+ Stage 1.2 threshold 96%, Stage 1.4 `ent_coef` 0.003), v2 chain from scratch
 
-**Status:** design noted 2026-10-11, no code and no config written yet. Next experiment after Exp 15.
+**Status:** implemented and launched 2026-10-11 (UHEM `cpu2dq`, jobs listed below). Configs `exp17_stage1_{1_straight,2_mixed,4_stage4}.yaml`, code `env_wrapper.DogfightSFEnv` + `action_bound_penalty` config field (default 0). Next experiment after Exp 15.
 
 **Why:** see "IMPORTANT NOTES" (2026-10-11): the v2 chain's policies hold the aileron mean far outside [-1, 1] and roll continuously; the env's clip removes every gradient that could correct it.
 
@@ -1951,8 +1951,8 @@ All v2 seeds learn within 5.2M steps (0.83-0.97 winrate, mean distance down to ~
 **Design as noted (open points marked):**
 - Implemented where the raw sample is still available: the Sample Factory env wrapper (`DogfightSFEnv.step`), before its clip. The clipped action keeps driving the physics; the penalty is added to the reward and logged per episode (`rewards/action_bound_penalty`) together with a saturation metric (mean abs raw aileron).
 - Config field `action_bound_penalty` (coefficient `c`), default 0 so existing configs behave as before. Proposed value 0.1: a mean of 1.95 with std 0.22 costs ~0.09 per channel and step (comparable to the ~0.3 per-step reward scale), an overshoot of 0.1 costs ~0.001 (negligible).
-- **Open: apply to the throttle?** Permanent full throttle is a legitimate optimum at the bound; penalising it forces ~half the samples below full throttle. Recommendation: aileron, elevator and rudder only; check the throttle separately.
-- **Open: coefficient** (0.1 proposed) is a judgement call; one run per value is cheap (Stage 1.1 reaches its early exit in ~15M steps).
+- **Decided at launch: throttle excluded, c = 0.1.** Permanent full throttle is a legitimate optimum at the bound; the penalty covers aileron (action index 0), elevator (1) and rudder (3) only (`test_action_bound_penalty` checks the exact penalty, the throttle exemption and that c = 0 leaves the reward untouched). One coefficient only; a second value is cheap if needed (Stage 1.1 reaches its early exit in ~15M steps).
+- New per-episode metrics (logged for every run, c = 0 included): `rewards/action_bound_penalty` (negative sum), `metrics/raw_aileron_abs_mean` (mean abs of the raw aileron *sample*), `metrics/raw_aileron_over1_share` (share of steps with abs raw aileron > 1).
 
 **Measure:** `behavior_check.py` (to be written from the session scratch scripts): raw action mean statistics per channel (median/p90 abs, share abs > 1 and > 2) and full rolls per episode split by range (< 3k, 3-10k, > 10k ft) against `straight`, `aggressive` and a fixed RL opponent (12.3.4@55M), for Stage 1.1 / 1.2 / 1.4 checkpoints of the new chain and the Exp 15 chain; the usual pool evaluation (`make_pool.py` 78-pool + bots, `eval_matchups --pool ... --report-dir`, `eval_summary.py`) at 35M and the final checkpoint of Stage 1.4; win / collision against the bots; training curves incl. the two new metrics.
 

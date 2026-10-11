@@ -1,0 +1,76 @@
+{
+  "name": "exp12.3.5_stage4_ent_coef",
+  "reward_weights": {
+    "survival_reward": 0.0,
+    "g_limit_penalty": 1.0,
+    "action_penalty": 1.0,
+    "offensive_reward": 1.0,
+    "delta_energy_reward": 0.1,
+    "distance_reward": 1.0,
+    "wez_reward": 1.0,
+    "crash_penalty": 1.0,
+    "out_of_bounds_penalty": 1.0,
+    "victory_reward": 1.0,
+    "defeat_penalty": 1.0,
+    "danger_penalty": 1.0,
+    "collision_penalty": 1.0,
+    "proximity_penalty": 1.0,
+    "roll_penalty": 1.0,
+    "low_altitude_penalty": 1.0,
+    "time_penalty": 1.0,
+    "energy_trend_penalty": 1.0,
+    "recovery_reward": 1.0
+  },
+  "offensive_gate_outer_ft": 30000.0,
+  "offensive_gate_span_ft": 24000.0,
+  "activation_fn": "relu",
+  "net_arch": {
+    "pi": [
+      256,
+      128,
+      64
+    ],
+    "vf": [
+      256,
+      256,
+      128
+    ]
+  },
+  "lr": 0.0003,
+  "n_steps": 1024,
+  "n_epochs": 5,
+  "ent_coef": 0.001,
+  "batch_size": 16384,
+  "gamma": 0.99,
+  "total_timesteps": 100000000,
+  "dummy_opponent": false,
+  "stack_size": 1,
+  "num_vec_envs": 256,
+  "clip_reward": 10.0,
+  "device": "auto",
+  "opponent_behavior": "straight",
+  "ic_mode": "mixed",
+  "init_from_checkpoint": "tasks/dogfight/models_checkpoints/stage3_widened_seed_168/ppo_dogfight_99998720_steps",
+  "league": true,
+  "league_snapshot_freq": 5000000,
+  "symmetric_wez": true,
+  "reset_log_std": 1.0,
+  "use_temporal_stack": true,
+  "temporal_stack_lags": [
+    100,
+    50,
+    3,
+    2,
+    1,
+    0
+  ],
+  "notes": "Exp 12.3.5 (Stage 4): same observation/architecture as Exp 12.3.4 (168-dim, temporal_stack_lags=[100,50,3,2,1,0], same widened seed) -- the only change is ent_coef 0.0->0.001 and reset_log_std 0.4->0.5. Separate from 12.3.4 (running as its own clean test of t-50 alone, std=0.4, ent_coef=0.0) so the two questions stay isolated: does t-50 help (12.3.4), and does ent_coef fix the late-run entropy collapse Exp 12.3.3 showed (this run).\nMotivation: Exp 12.3.3 (std=0.5, ent_coef=0.0) showed `train/std` shrinking monotonically and unopposed the entire run (0.49@1M -> 0.105@90M, crossing the theoretical H=0 point sigma=1/sqrt(2*pi*e)~=0.242 right at 30-40M, matching entropy_loss's sign flip there exactly) while train/approx_kl (0.0057->0.0164) and train/clip_fraction (0.039->0.219) both rose in lockstep -- each fixed-size gradient step causes an increasingly large relative policy shift as sigma shrinks, a coherent signature of late-run instability, not just \"less exploration\". ent_coef adds a +ent_coef/sigma restoring force to the sigma gradient (from d/dsigma[entropy]=1/sigma) that strengthens as sigma shrinks, pushing toward a stable equilibrium instead of unbounded collapse. 0.001 is calibrated against this run's own loss magnitudes (train/policy_gradient_loss ~0.002-0.004, train/loss ~0.01-0.02 late in training): at entropy_loss~2.6 (90M), 0.001*2.6=0.0026 is the same order as policy_gradient_loss -- a meaningful but not dominant correction.\nreset_log_std set to 0.5 (not 12.3.4's 0.4): with ent_coef now providing a continuous restoring force, the long-run equilibrium sigma should stop depending much on the reset value, so there's little reason to avoid the 0.5 that produced 12.3.3's genuinely strong (if unstable) 45M-region results -- the concern that motivated keeping 12.3.4 at 0.4 (isolating a suspected late-collapse cause) is now addressed directly by ent_coef instead.\n",
+  "experiment_name": "exp12.3.6_stage4_std",
+  "num_cpus": 6,
+  "run_id": "20260930_180100",
+  "git": {
+    "commit": "63433a24bc5a9d26575925ff5a919d8896927dff",
+    "dirty": true,
+    "diff": ""
+  }
+}

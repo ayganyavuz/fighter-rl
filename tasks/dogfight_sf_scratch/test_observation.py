@@ -235,6 +235,31 @@ def test_eval_report_format_and_activation():
     assert agg["TOPLAM"]["win"] == 12 and agg["TOPLAM"]["collision"] == 4
 
 
+def test_action_bound_penalty():
+    """The wrapper penalises only the raw action beyond +-1 on aileron / elevator / rudder (not the
+    throttle), identically to a clipped action otherwise, and logs saturation stats."""
+    from tasks.dogfight_sf_scratch.env_wrapper import DogfightSFEnv
+
+    kw = dict(dummy_opponent=True)
+    rewards = {}
+    for label, raw in (("clipped", [1.0, -1.0, 0.0, 0.5]), ("over", [1.5, -1.2, 0.0, 0.5]), ("thr", [1.0, -1.0, 3.0, 0.5])):
+        env = DogfightSFEnv(dict(kw), seed=7, action_bound_penalty=0.1)
+        np.random.seed(7)
+        env.reset()
+        np.random.seed(8)
+        _, r, *_ = env.step(np.array(raw, dtype=np.float32))
+        rewards[label] = (r, env._ep_penalty)
+    # same executed (clipped) action -> same physics: the reward differs by exactly the penalty
+    assert abs(rewards["clipped"][1]) < 1e-9
+    assert abs(rewards["over"][1] - 0.1 * (0.5**2 + 0.2**2)) < 1e-6
+    assert abs(rewards["clipped"][0] - rewards["over"][0] - rewards["over"][1]) < 1e-5
+    assert rewards["thr"][1] == 0.0, "no penalty on the throttle channel"
+    off = DogfightSFEnv(dict(kw), seed=7, action_bound_penalty=0.0)
+    np.random.seed(7); off.reset(); np.random.seed(8)
+    _, r_off, *_ = off.step(np.array([1.5, -1.2, 0.0, 0.5], dtype=np.float32))
+    assert abs(r_off - rewards["clipped"][0]) < 1e-5, "c=0 leaves the reward untouched"
+
+
 def test_rudder_action_and_observation():
     """use_rudder adds a 4th action channel; its (actuator-lagged) command shows up in the
     observation's `rud` input and moves the aircraft; use_rudder=False keeps the 3-dim interface."""

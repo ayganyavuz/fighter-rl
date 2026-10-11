@@ -16,9 +16,11 @@ Noise presets are not ported (sensor noise is not implemented in the v2 env).
 """
 
 import argparse
+import glob
 import json
 import multiprocessing as mp
 import os
+import re
 import time
 from collections import Counter
 
@@ -26,6 +28,7 @@ import numpy as np
 import torch
 
 from tasks.dogfight_sf_scratch.dogfight import SelfPlayDogfightEnv
+from tasks.dogfight_sf_scratch.eval_report import METRIC_FIELDS, write_reports
 from tasks.dogfight_sf_scratch.experiment_config import load_experiment_config
 from tasks.dogfight_sf_scratch.observation import DEFAULT_LAGS, LEGACY_DIMS, obs_dim, obs_dim_v1
 from tasks.dogfight_sf_scratch.policy_net import load_policy
@@ -39,7 +42,7 @@ _POLICIES = {}
 
 def _policy(path):
     if path not in _POLICIES:
-        _POLICIES[path] = load_policy(path, "relu" if path.endswith(".zip") else None)
+        _POLICIES[path] = load_policy(path)  # an SB3 zip's activation comes from its run config / its own data
     return _POLICIES[path]
 
 
@@ -100,7 +103,7 @@ def play_cell(task):
     )
     env.ic_mode = ic
 
-    counts, lengths = Counter(), []
+    counts, rows = Counter(), []
     for _ in range(n):
         obs, _ = env.reset()
         in_a = obs["agent_1"]
@@ -127,10 +130,18 @@ def play_cell(task):
             done = any(terms.values()) or any(truncs.values())
         rc_b = last_b.get("reward_components") if last_b else None
         counts[classify(last_a["reward_components"], rc_b)] += 1
-        lengths.append(steps)
+        # eval_advanced's per-episode extras: final specific energy (us / opponent), dominance and
+        # WEZ time, Fine (<3 deg) / VeryFine (<1 deg) aim time of both sides
+        em = last_a["eval_metrics"]
+        energy = lambda f: f["position/h-sl-ft"] + f["velocities/vt-fps"] ** 2 / (2 * 32.174)  # alt + v^2 / 2g
+        a, o = em["agent_1"], em["agent_2"]
+        rows.append((steps, energy(env.fdms["agent_1"]), energy(env.fdms["agent_2"]), a["dominance_time"], o["dominance_time"],
+                     a["total_wez_time"], o["total_wez_time"], a["fine_aim_time"], o["fine_aim_time"],
+                     a["very_fine_aim_time"], o["very_fine_aim_time"]))
     env.close()
-    return {"target": target, "opponent": opponent, "ic": ic,
-            "counts": dict(counts), "mean_len": float(np.mean(lengths))}
+    metrics = dict(zip(METRIC_FIELDS, (float(x) for x in np.mean(rows, axis=0))))
+    return {"target": target, "opponent": opponent, "ic": ic, "counts": dict(counts),
+            "mean_len": metrics["adim"], "metrics": metrics}
 
 
 def _parse_specs(specs):
@@ -138,6 +149,23 @@ def _parse_specs(specs):
     for spec in specs or []:
         label, path = spec.split("=", 1) if "=" in spec else (os.path.basename(spec), spec)
         out[label] = path
+    return out
+
+
+def _expand_pool(spec, expected_dims):
+    """NAME=DIR -> {"NAME/<ckpt stem>": path}: every ppo_dogfight_*_steps.zip / snap_*.pt in DIR in
+    step order (eval_advanced's "run folder"). Checkpoints whose input width is neither the env's
+    nor a legacy one are skipped."""
+    name, directory = spec.split("=", 1)
+    paths = glob.glob(os.path.join(directory, "ppo_dogfight_*_steps.zip")) + glob.glob(os.path.join(directory, "snap_*.pt"))
+    paths = [p for p in paths if not os.path.basename(p).startswith("snap_000000000000")]
+    key = lambda p: int(re.findall(r"(\d+)(?:_steps)?\.(?:zip|pt)$", p)[0])
+    out = {}
+    for p in sorted(paths, key=key):
+        if _policy(p).arch["obs_dim"] in expected_dims:
+            out[f"{name}/{os.path.splitext(os.path.basename(p))[0]}"] = p
+        else:
+            print(f"  [skipped] {p}: {_policy(p).arch['obs_dim']} inputs")
     return out
 
 
@@ -152,10 +180,20 @@ def main():
     ap.add_argument("--episodes", type=int, default=20, help="episodes per (target, opponent, ic) cell")
     ap.add_argument("--procs", type=int, default=os.cpu_count())
     ap.add_argument("--seed", type=int, default=0)
+    ap.add_argument("--pool", action="append", default=[], metavar="NAME=DIR",
+                    help="opponent pool: every ppo_dogfight_*_steps.zip / snap_*.pt in DIR (repeatable; pre-v2 "
+                    "checkpoints are fine). Reported as 'Rakip Havuzu: NAME'")
+    ap.add_argument("--report-dir", help="also write one eval_advanced-style text report per target here")
     ap.add_argument("--out", required=True)
     args = ap.parse_args()
+    cfg = load_experiment_config(args.config, eval_only=True)
+    v2_dim = obs_dim_v1() if cfg.obs_version == "v1" else obs_dim(cfg.temporal_stack_lags or DEFAULT_LAGS)
     targets, opponents = _parse_specs(args.targets), _parse_specs(args.opponents)
+    for spec in args.pool:
+        opponents.update(_expand_pool(spec, (v2_dim,) + LEGACY_DIMS))
+    rl_labels = list(opponents)
     bots = BOTS if args.bots else (args.only_bots or ())
+    bot_labels = [f"bot_{b}" for b in bots]
     opponents.update({f"bot_{b}": f"bot:{b}" for b in bots})
     tasks = []
     for t_label, t_path in targets.items():
@@ -177,6 +215,9 @@ def main():
         json.dump({"config": args.config, "episodes": args.episodes, "targets": targets,
                    "opponents": opponents, "cells": cells}, f, indent=1)
     print(f"done in {time.time() - t0:.0f}s -> {args.out}")
+    if args.report_dir:
+        for path in write_reports(args.report_dir, cells, list(targets), bot_labels, rl_labels):
+            print("report ->", path)
     summarize(cells)
 
 

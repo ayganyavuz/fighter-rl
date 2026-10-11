@@ -116,13 +116,28 @@ class DogfightPolicyNet(nn.Module):
         return net
 
 
-def _run_activation(zip_path):
-    """Activation an SB3 run was trained with, from the config.json that
-    write_run_metadata leaves next to its checkpoints (None if there is none)."""
-    cfg_path = Path(zip_path).parent / "config.json"
-    if not cfg_path.exists():
+def _zip_activation(zip_path):
+    """Activation an SB3 zip was trained with, read from its own `data` entry: the JSON stores
+    policy_kwargs["activation_fn"] as the string "<class 'torch.nn.modules.activation.ReLU'>"
+    (plain text, nothing is unpickled). None if it does not say."""
+    try:
+        with zipfile.ZipFile(zip_path) as z:
+            text = str(json.loads(z.read("data").decode()).get("policy_kwargs", {}).get("activation_fn", ""))
+    except (ValueError, OSError, zipfile.BadZipFile, KeyError):
         return None
-    return json.loads(cfg_path.read_text()).get("activation_fn")
+    found = [name for name, tag in (("tanh", "Tanh"), ("relu", "ReLU"), ("elu", "ELU")) if tag in text]
+    return found[0] if len(found) == 1 else None
+
+
+def _run_activation(zip_path):
+    """Activation an SB3 run was trained with: the config.json that write_run_metadata leaves next
+    to its checkpoints, else the zip's own data (None if neither says)."""
+    cfg_path = Path(zip_path).parent / "config.json"
+    if cfg_path.exists():
+        found = json.loads(cfg_path.read_text()).get("activation_fn")
+        if found:
+            return found
+    return _zip_activation(zip_path)
 
 
 def load_policy(path, activation=None):

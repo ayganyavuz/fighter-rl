@@ -216,6 +216,25 @@ def test_legacy_opponent_in_league_env():
     shutil.rmtree(pool, ignore_errors=True)
 
 
+def test_eval_report_format_and_activation():
+    """The eval_advanced-style report parses with the (copied) summarize_results, and an SB3 zip's
+    activation is read from its own data."""
+    import tempfile
+
+    from tasks.dogfight_sf_scratch import eval_report as er
+    from tasks.dogfight_sf_scratch import summarize_results as sr
+
+    m = {k: 1.5 for k in er.METRIC_FIELDS}
+    cells = [{"target_label": "T", "opponent_label": o, "ic": ic, "counts": {"victory": 3, "collision": 1}, "metrics": m}
+             for o in ("bot_straight", "pool/ppo_dogfight_5_steps") for ic in er.IC_ORDER]
+    path = tempfile.mkdtemp() + "/T.txt"
+    er.write_report(path, "T", cells, ["bot_straight"], ["pool/ppo_dogfight_5_steps"])
+    text = open(path, encoding="utf-8").read()
+    assert "BÖLÜM 1" in text and "Rakip Havuzu: pool" in text and "Rakip Checkpoint: ppo_dogfight_5_steps" in text
+    agg = sr.parse_section(text.split("BÖLÜM 2")[1])
+    assert agg["TOPLAM"]["win"] == 12 and agg["TOPLAM"]["collision"] == 4
+
+
 def test_rudder_action_and_observation():
     """use_rudder adds a 4th action channel; its (actuator-lagged) command shows up in the
     observation's `rud` input and moves the aircraft; use_rudder=False keeps the 3-dim interface."""

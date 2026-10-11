@@ -2048,3 +2048,36 @@ Exp 17 Stage 1.4 final by starting geometry (Win / Defeat / collision / crash): 
 - Stage 1.1 never reached its 100% gate and ran to the 125M cap (entropy collapse), unlike the first Exp 17 launch idea; recorded as a cost of the cold start without the exit.
 
 **Not yet measured:** rolls per episode, raw aileron mean and the aileron ablation for the Exp 17 policies (the main goal of the overshoot penalty and the weight 5.0). Without them the roll hypothesis is neither confirmed nor rejected; the lower crash / collision rates are consistent with it but are not proof. To do: `behavior_check.py` from the scratch scripts (`sat3.py`, `ail_abl.py`).
+
+**Training-curve analysis (2026-10-11, TensorBoard of the Exp 17 and Exp 15 runs, `train/action_stddev_*`, `rewards/*`, `winrate/*`):**
+
+*Stage lengths.* Stage 1.1: 125.3M steps, never reached the 100% gate (125M cap; Exp 15: 16.0M). Stage 1.2: **25.4M steps**, early exit at the 96% gate (evaluations 15.5M / 20.4M / 25.4M: 97.5 / 99.2 / 98.8%; Exp 15 ran the full 100.4M). Stage 1.4: 100.4M. Chain total 251M steps (Exp 15: 216.8M).
+
+*Policy std (mean over the action channels), Exp 15 vs Exp 17.*
+
+| Stage 1.4 step | Exp 15 (`ent_coef` 0.001) | Exp 17 (`ent_coef` 0.003) |
+|---|---|---|
+| 5M | 0.475 | 0.477 |
+| 25M | 0.398 | 0.418 |
+| 55M | 0.340 | 0.402 |
+| 100M | 0.297 (min 0.18, max 0.37) | 0.414 (min 0.20, max 0.64) |
+
+The higher `ent_coef` keeps the mean std flat (~0.40) from 55M on instead of falling, as predicted; but the lowest channel falls as far as in Exp 15 (0.20 vs 0.18), the mean is held up by the highest channel (0.37 -> 0.64; which channel was not separated). Stage 1.2: Exp 17 starts at std 0.21 against 0.57 in Exp 15, because Exp 17's Stage 1.1 ran to 125M and its entropy collapsed (std 0.21 at the end; Exp 15's Stage 1.1 ended at 16M with 0.61). Stage 1.1 at 15M: 0.51 vs 0.63. So Exp 17's Stage 1.2 inherited a collapsed policy, which is a candidate (not isolated) for its weaker pool score (70.7 vs 78.3 Win, own crash 14.0 vs 9.2); Stage 1.4's `reset_log_std` 0.5 resets that for the next stage.
+
+*`offensive_reward` collapse in Stage 1.4 (Exp 17 only).* Per-episode mean, +-2.5M window: 50M +4.9, 70M +3.0, 80M -45.7, 85M -107, 100M -111 (Exp 15 stays at +9..+14 for the whole run). Episode length 426 (70M) -> 595 (100M) (Exp 15: 443), truncation 4-5% -> 9%, while Win rate vs the league pool (0.58-0.64), `victory_reward` and `wez_reward` stay unchanged, the average distance falls only slightly (14.7k -> 13.6k ft). The term is `(offensive_score - 1) * closeness`, negative whenever the agent is inside ~30000 ft without the angular advantage, so the agent spends long stretches at close range in a not-ahead geometry in episodes it still wins at the same rate. Not explained. Candidates: (1) without the closing reward (zero after Stage 1.1) the policy settles into close-range turning fights instead of closing the angle, (2) late league snapshots are harder, (3) the 5.0 roll weight suppresses long-range rolling and leaves close-range turning as the only way to point. Exp 15 did not show it, so (1) and (3) are the differences. Test planned, not run: play the 50M and 100M snapshots against pool opponents and compare time inside 30000 ft, ATA/AA and the term per step (a Rerun replay of 100M vs 50M, `watch.py`, was started to look at it). Isolating the cause needs a new Stage 1.4 arm with the closing reward back on, which is a new experiment.
+
+*Raw aileron (Stage 1.4 training).* Mean |raw aileron| 0.46 -> 0.26, share of |raw| > 1 from 8% to 3% between 5M and 100M: the overshoot penalty keeps the policy out of the clip dead zone. `roll_penalty` per episode -22 -> -8 (not close to zero); rolls per episode and the aileron ablation are still unmeasured.
+
+*Aim-time metrics of the final checkpoint (78-pool, 3120 episodes; steps per episode, 15 steps = 1 s; WEZ = <3000 ft and ATA <15 deg):*
+
+| start | WEZ own / opp | Fine <3 deg own / opp | VeryFine <1 deg own / opp |
+|---|---|---|---|
+| random | 16.8 / 1.3 | 1.7 / 0.1 | 0.2 / 0.0 |
+| neutral | 16.8 / 1.1 | 2.1 / 0.1 | 0.3 / 0.0 |
+| offensive | 16.0 / 0.0 | 2.3 / 0.0 | 0.1 / 0.0 |
+| defensive | 10.6 / 3.0 | 1.1 / 0.1 | 0.1 / 0.0 |
+| all | 15.1 / 1.3 | 1.8 / 0.1 | 0.2 / 0.0 |
+
+Against the six bots (240 episodes): WEZ 16.5, Fine 10.5, VeryFine 3.7 steps. The win is mostly a 15-degree WEZ win: against the pool the VeryFine aim time is 0.2 steps (the pool evades), against the bots 3.7. Compared with Exp 15 (Fine pool-mean: Stage 1.2 final 2.2, Stage 1.4 final 3.5), Exp 17's Fine aim time is lower (1.8 for both finals) although the Win rate is higher, i.e. the Exp 17 final kills with less precise aim. Note that our WEZ (15 deg) is much looser than the AlphaDogfight Trials' (2 deg cone aperture, 500-3000 ft; Pope et al., arXiv 2105.00990).
+
+*Verdict of Exp 17 so far:* the overshoot penalty and the 96% / `ent_coef` 0.003 changes did what they were meant to on the measured dimensions (aileron saturation down, collisions 5.8 -> 2.5%, own crashes 3.2 -> 1.1%, pool Win 84.8 -> 86.6%), at the cost of (a) a 125M Stage 1.1 with an entropy collapse that weakened Stage 1.2, (b) the `defensive` start 69.1 -> 60.1, (c) the unexplained `offensive_reward` collapse after 75M and (d) less precise aim. Roll count and aileron ablation are still to be measured before the roll hypothesis can be judged.

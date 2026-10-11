@@ -13,6 +13,21 @@ gamma 0.99, frame-stack 4, 64 parallel envs, VecNormalize(norm_obs=False,
 norm_reward=True, clip 10), all-1.0 `DEFAULT_REWARD_WEIGHTS` except where listed.
 TensorBoard at `tasks/dogfight/tensorboard/<run_id>/`, W&B project `f16-dogfight-selfplay`.
 
+## IMPORTANT NOTES (read before designing a run)
+
+**2026-10-11 — unsquashed Gaussian + env clip = dead zone for action-bound rewards; the v2 chain's policies saturate the aileron and roll continuously.**
+Our policy is an unsquashed Gaussian (mean + noise); the environment clips the executed action to [-1, 1]. Once a channel's *mean* leaves the bound, changing it no longer changes the executed action, so **no reward term can pull it back**: `roll_penalty` sees only the clipped aileron, `action_penalty` only its *change* (a constant full deflection is free). The mean then drifts outward unopposed. Measured on the v2 chain (Stage 1.2 final, Stage 1.4 @35M / @65M) vs the old 12.3.4 @55M, raw (unclipped) aileron mean vs the `straight` bot and full 360 deg rolls per episode:
+
+| policy | aileron raw mean, median abs | steps with abs > 1 | abs > 2 | policy std | rolls / episode vs `straight` bot (vs 12.3.4@55M) | aileron > 0.5 at > 10k ft (vs `straight`) |
+|---|---|---|---|---|---|---|
+| Stage 1.2 final | 0.84 | 46% | 0% | 0.12 | 13.6 (3.5) | 72% |
+| Stage 1.4 @35M | 1.54 | 80% | 4% | 0.29 | 16.7 (5.5) | 77% |
+| **Stage 1.4 @65M** | **1.95** | **83%** | **46%** | 0.22 | **15.0 (5.4)** | **80%** |
+| 12.3.4 @55M (old lineage) | 0.06 | 5% | 0% | 0.14 | 5.1 (3.9) | 5% |
+
+The saturation grows during training (0.84 -> 1.54 -> 1.95) and the roll penalty stays flat (~ -16..-18 per episode for 100M steps), i.e. the policy flies bang-bang with a permanent roll, mostly at long range, even against a non-manoeuvring bot (a habit, not a tactical need). The throttle channel is saturated in every policy (mean 1.8-2.7, i.e. permanent full throttle); that one is harmless. The old 12.3.4 lineage avoided it because it was warm-started from a moderate-aileron policy; the v2 chain started cold with std 1.0. Not isolated: whether the saturation also changed the Exp 15 / Exp 16 learning speed (it is present in both A/B arms). Scripts: `tasks/dogfight_sf_scratch/` has none yet (session scratch `rolls.py`, `sat.py`); Exp 17 turns them into `behavior_check.py`.
+**Planned fix: Exp 17 below (penalise the raw overshoot, option 1).** Rejected for now: a tanh-squashed policy (changes the policy class, breaks every old checkpoint) and a mean regulariser in the learner (touches Sample Factory).
+
 ---
 
 ## Exp 1 — reward + optimizer fix, cold start
@@ -1920,3 +1935,23 @@ All v2 seeds learn within 5.2M steps (0.83-0.97 winrate, mean distance down to ~
 **Note (2026-10-11):** the chain configs (`stage1_*`) now run with the rudder as a 4th action channel (`use_rudder: true`, the default; observation `rud` then carries the actuator-lagged rudder command). Exp 15's Stage 1.1 smoke run and both Exp 16 arms were run before that, with the 3-dim action; `use_rudder: false` reproduces them. No reward term sees the rudder (the action penalty uses aileron and elevator only).
 
 **Correction (2026-10-11) to the Exp 16 hypothesis wording:** "no signed direction to the target (`ATA` unsigned, no `los_y`/`los_z`)" overstated it. The old observation had `norm_delta_alt` (world-frame vertical offset), of which `los_z` is a body-frame, range-normalised version, so vertical direction had a partial counterpart. What the old observation really lacked: left/right bearing (`los_y`; ATA unsigned, no yaw), the rival's heading (`opp_dir_*`) and the rate signals (`ata_rate`, `closure_rate`). Input importance of the three v2 Stage 1.1 policies (5.2M steps, gradient x std and ablation, `importance.py` in the session scratchpad): the genuinely new inputs (`opp_dir_*`, `los_y`, `ata_rate`, `closure_rate`) carry ~16-22% of the importance, the reformulations (`los_z`, log inputs, `off_*`, `los_x`, `norm_tti`) another ~24-30%; the single most used input is `los_z` (~10%). The A/B result itself (v1 0/3 vs v2 3/3 seeds learning by 5.2M) is unchanged; which v2 input matters is not isolated by it.
+
+### Exp 17 (planned, not implemented): raw-action overshoot penalty, v2 chain from scratch
+
+**Status:** design noted 2026-10-11, no code and no config written yet. Next experiment after Exp 15.
+
+**Why:** see "IMPORTANT NOTES" (2026-10-11): the v2 chain's policies hold the aileron mean far outside [-1, 1] and roll continuously; the env's clip removes every gradient that could correct it.
+
+**Hypothesis** (to be frozen before launch): a small penalty on the part of the *raw sampled action* beyond the bound, `-c * sum_channels max(0, |a_raw| - 1)^2`, gives the policy a gradient to keep its mean inside the bound, because the penalty is computed on the unclipped sample while the clipped action still drives the physics. With it, (1) the raw aileron mean stays near or inside the bound (median abs <= ~1.0, share of steps with abs > 1 well below the 46-83% above), (2) rolls per episode against the `straight` bot fall from ~15 to the old lineage's level (<= ~7; 12.3.4@55M: 5.1), and (3) none of that costs competence: Stage 1.1 still early-exits (<= ~20M steps), Stage 1.2 stays >= 0.97 against the bots, and the 78-pool Win% of the Stage 1.4 @35M checkpoint stays within ~3 points of the 81.6 measured for the saturated run (collision% not worse than its 5.8). If (1) holds but (3) fails, the roll was doing tactical work and the penalty trades skill for realism; if (1) fails, the saturation has another cause (exploration noise, initial std) and the next step is the std.
+
+**Change (one variable):** the penalty only. Everything else as Exp 15 (chain Stage 1.1 -> 1.2 -> 1.4 from scratch, same reward set, early exit, 4-dim action, seeds, hyperparameters).
+
+**Design as noted (open points marked):**
+- Implemented where the raw sample is still available: the Sample Factory env wrapper (`DogfightSFEnv.step`), before its clip. The clipped action keeps driving the physics; the penalty is added to the reward and logged per episode (`rewards/action_bound_penalty`) together with a saturation metric (mean abs raw aileron).
+- Config field `action_bound_penalty` (coefficient `c`), default 0 so existing configs behave as before. Proposed value 0.1: a mean of 1.95 with std 0.22 costs ~0.09 per channel and step (comparable to the ~0.3 per-step reward scale), an overshoot of 0.1 costs ~0.001 (negligible).
+- **Open: apply to the throttle?** Permanent full throttle is a legitimate optimum at the bound; penalising it forces ~half the samples below full throttle. Recommendation: aileron, elevator and rudder only; check the throttle separately.
+- **Open: coefficient** (0.1 proposed) is a judgement call; one run per value is cheap (Stage 1.1 reaches its early exit in ~15M steps).
+
+**Measure:** `behavior_check.py` (to be written from the session scratch scripts): raw action mean statistics per channel (median/p90 abs, share abs > 1 and > 2) and full rolls per episode split by range (< 3k, 3-10k, > 10k ft) against `straight`, `aggressive` and a fixed RL opponent (12.3.4@55M), for Stage 1.1 / 1.2 / 1.4 checkpoints of the new chain and the Exp 15 chain; the usual pool evaluation (`make_pool.py` 78-pool + bots, `eval_matchups --pool ... --report-dir`, `eval_summary.py`) at 35M and the final checkpoint of Stage 1.4; win / collision against the bots; training curves incl. the two new metrics.
+
+**Decision gates (pre-registered):** all of (1)-(3) above hold -> keep the penalty as the default for the v2 chain and re-run the multi-agent stages on it. (1) holds, (3) fails -> record the skill/realism trade-off and try c at half the value. (1) fails -> diagnose the std (initial `log_std`, entropy) before touching the reward again.

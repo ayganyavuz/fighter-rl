@@ -99,6 +99,7 @@ def play_cell(task):
         temporal_stack_lags=cfg.temporal_stack_lags,
         obs_version=cfg.obs_version,
         use_rudder=cfg.use_rudder,
+        tracking_steps_to_win=cfg.tracking_steps_to_win,
         legacy_obs={"agent_2": legacy_b} if legacy_b else None,
     )
     env.ic_mode = ic

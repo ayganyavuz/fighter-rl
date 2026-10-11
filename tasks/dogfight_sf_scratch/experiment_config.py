@@ -80,6 +80,9 @@ class DogfightExperimentConfig:
     # Raw-action overshoot penalty coefficient (env_wrapper.DogfightSFEnv, Exp 17): reward -=
     # c * sum over aileron / elevator / rudder of max(0, |raw action| - 1)^2. 0 = off.
     action_bound_penalty: float = 0.0
+    # Consecutive WEZ steps that count as a kill (and as a defeat under symmetric_wez); 16 = the
+    # original `tracking_time > 15` rule, Exp 18 uses 32 (~2.1 s at 15 Hz).
+    tracking_steps_to_win: int = 16
     # Early exit (bot_eval.EarlyExitObserver): every `every_steps` env steps the newest policy
     # snapshot is played deterministically against the scripted `bots` (list of names, or "all"),
     # `episodes` per (bot, initial-condition) cell; once the win rate is >= `min_win_rate`

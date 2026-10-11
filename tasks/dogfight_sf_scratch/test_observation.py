@@ -216,6 +216,25 @@ def test_legacy_opponent_in_league_env():
     shutil.rmtree(pool, ignore_errors=True)
 
 
+def test_tracking_steps_to_win():
+    """tracking_steps_to_win decides the kill: with 16 (the original `> 15` rule) a counter that is
+    at 20 and decays to 19 still wins, with 32 it does not; the default is 16."""
+    from tasks.dogfight_sf_scratch.dogfight import SelfPlayDogfightEnv
+
+    outcomes = {}
+    for n in (16, 32):
+        env = SelfPlayDogfightEnv(render_mode="none", dummy_opponent=True, info_mode="episode",
+                                  ic_mode="neutral", tracking_steps_to_win=n)
+        assert env.tracking_steps_to_win == n
+        np.random.seed(3)
+        env.reset()
+        env.tracking_time["agent_1"] = 20  # far from the target: decays to 19 this step
+        _, _, terms, _, _ = env.step({"agent_1": np.zeros(4, dtype=np.float32)})
+        outcomes[n] = bool(terms["agent_1"])
+    assert outcomes == {16: True, 32: False}, outcomes
+    assert SelfPlayDogfightEnv(render_mode="none", dummy_opponent=True).tracking_steps_to_win == 16
+
+
 def test_eval_report_format_and_activation():
     """The eval_advanced-style report parses with the (copied) summarize_results, and an SB3 zip's
     activation is read from its own data."""

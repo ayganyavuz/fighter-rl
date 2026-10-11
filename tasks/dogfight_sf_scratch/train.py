@@ -55,6 +55,7 @@ def env_kwargs_from_config(cfg, pool_dir):
         temporal_stack_lags=cfg.temporal_stack_lags,
         obs_version=cfg.obs_version,
         use_rudder=cfg.use_rudder,
+        tracking_steps_to_win=cfg.tracking_steps_to_win,
     )
 
 

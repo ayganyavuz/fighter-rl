@@ -208,6 +208,7 @@ class SelfPlayDogfightEnv(BaseEnv):
         temporal_stack_lags=None,
         obs_version="v2",
         use_rudder=True,
+        tracking_steps_to_win=16,
         legacy_obs=None,
         info_mode="full",
         scripted_prob=0.05,
@@ -243,10 +244,13 @@ class SelfPlayDogfightEnv(BaseEnv):
         self.league_pool_dir = league_pool_dir
         self.league = bool(league_pool_dir)
         # Symmetric WEZ (league only): let the frozen opponent also score a kill.
-        # When it holds WEZ on the learner for >15 steps the episode ends as a
+        # When it holds WEZ on the learner for tracking_steps_to_win steps the episode ends as a
         # defeat and the learner takes defeat_penalty -- making the self-play
         # arms-race two-sided (the learner is pushed to not-lose, not just to win).
         self.symmetric_wez = bool(symmetric_wez)
+        # Consecutive-WEZ steps that end an episode as a kill (the same number decides the frozen
+        # opponent's kill under symmetric_wez). 16 = the original `tracking_time > 15`; Exp 18 uses 32.
+        self.tracking_steps_to_win = int(tracking_steps_to_win)
         # "random" | "neutral" | "offensive" | "defensive" | "mixed" (Exp 11.9):
         # samples one of the four per episode reset, see _get_initial_conditions.
         # External callers (eval_advanced.py, rollout debug scripts) also set
@@ -1318,7 +1322,7 @@ class SelfPlayDogfightEnv(BaseEnv):
                 step_reward += out_of_bounds_p
                 terminations[agent_id] = True
 
-            elif self.tracking_time[agent_id] > 15:
+            elif self.tracking_time[agent_id] >= self.tracking_steps_to_win:
                 vic_reward = 100.0 * self.reward_weights["victory_reward"]
                 step_reward += vic_reward
                 terminations[agent_id] = True
@@ -1386,7 +1390,7 @@ class SelfPlayDogfightEnv(BaseEnv):
                     self._opp_tracking_time += 1
                 else:
                     self._opp_tracking_time = max(0, self._opp_tracking_time - 1)
-                if self._opp_tracking_time > 15:
+                if self._opp_tracking_time >= self.tracking_steps_to_win:
                     defeat_p = -100.0 * self.reward_weights["defeat_penalty"]
                     rewards["agent_1"] += defeat_p
                     self.reward_components["agent_1"]["defeat_penalty"] = defeat_p

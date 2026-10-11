@@ -1,0 +1,53 @@
+name: exp18_stage1_2_mixed
+reward_weights:
+  survival_reward: 0.0
+  g_limit_penalty: 1.0
+  action_penalty: 1.0
+  offensive_reward: 1.0
+  delta_energy_reward: 0.1
+  distance_reward: 0.0  # Exp 17: no closing reward after Stage 1.1
+  wez_reward: 1.0
+  crash_penalty: 1.0
+  out_of_bounds_penalty: 1.0
+  victory_reward: 1.0
+  defeat_penalty: 1.0
+  danger_penalty: 1.0
+  collision_penalty: 1.0
+  proximity_penalty: 1.0
+  roll_penalty: 5.0  # Exp 17: raised from 1.0
+  low_altitude_penalty: 1.0
+  time_penalty: 1.0
+  energy_trend_penalty: 1.0
+  recovery_reward: 1.0
+offensive_gate_outer_ft: 30000.0
+offensive_gate_span_ft: 24000.0
+activation_fn: relu
+net_arch:
+  pi: [256, 128, 64]
+  vf: [256, 256, 128]
+lr: 0.0003
+n_steps: 1024
+n_epochs: 5
+batch_size: 16384
+gamma: 0.99
+num_vec_envs: 256
+clip_reward: 10.0
+temporal_stack_lags: [100, 50, 2, 1, 0]
+ent_coef: 0.0
+total_timesteps: 100000000
+dummy_opponent: true
+opponent_behavior: mixed
+init_from_checkpoint: tasks/dogfight_sf_scratch/train_dir/exp18_stage1_1_straight/final_policy.pt
+league_snapshot_freq: 5000000
+early_exit: {bots: all, every_steps: 5000000, episodes: 10, consecutive: 3, min_win_rate: 0.96}
+action_bound_penalty: 0.1  # Exp 17: -0.1 * sum max(0,|raw|-1)^2 on aileron / elevator / rudder
+tracking_steps_to_win: 32  # Exp 18: the only change vs exp17 (16 = the original > 15 rule)
+notes: >
+  Exp 18 copy of the Exp 17 config of stage1_2_mixed (see EXPERIMENTS.md, Exp 17): same settings as the current stage1_2_mixed plus
+  action_bound_penalty 0.1 (raw-action overshoot penalty), run chain exp18_stage1_1 -> 1_2 -> 1_4.
+  Original notes follow.
+  Stage 1.2 (Exp 8 equivalent): the six scripted behaviors sampled per episode, warm-started
+  from Stage 1.1's final policy, same reward (the full Exp 12.3.4 set) and hyperparameters.
+  Early exit: every 5M steps the newest snapshot plays all six bots deterministically (240
+  episodes); 3 evaluations in a row at >= 96% pooled wins end the stage (it was 98% in Exp 15, where the
+  stage never got 3 in a row and ran to the 100M cap; 100% over 240 episodes is not reachable). total_timesteps 100M is the cap.

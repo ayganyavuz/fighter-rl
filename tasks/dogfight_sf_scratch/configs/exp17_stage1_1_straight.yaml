@@ -14,7 +14,7 @@ reward_weights:
   danger_penalty: 1.0
   collision_penalty: 1.0
   proximity_penalty: 1.0
-  roll_penalty: 1.0
+  roll_penalty: 5.0  # Exp 17: raised from 1.0
   low_altitude_penalty: 1.0
   time_penalty: 1.0
   energy_trend_penalty: 1.0

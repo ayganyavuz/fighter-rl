@@ -1895,7 +1895,7 @@ Timeouts are the dominant sensor-noise failure and Stage 5 did not fix them: sen
 
 ### Exp 15 (v2 scratch chain): Stage 1.1-1.4 retrained from scratch on the 294-dim observation (`tasks/dogfight_sf_scratch`)
 
-**Status:** planned, not yet run. Configs `tasks/dogfight_sf_scratch/configs/stage1_{1_straight,2_mixed,3_league,4_stage4}.yaml`, runner `run_chain.sh`.
+**Status:** run 2026-10-11 on UHEM `cpu2dq` (chain Stage 1.1 -> 1.2 -> 1.4, jobs 536915 / 536918 / 536919, SF synchronous, 64 workers; Stage 1.3 skipped). Configs `tasks/dogfight_sf_scratch/configs/stage1_{1_straight,2_mixed,4_stage4}.yaml` as they were at launch (Stage 1.2 threshold 98%, Stage 1.4 `ent_coef` 0.001; both changed afterwards for Exp 17), runner `slurm_stage.sh`. Results below. Run dirs `~/fighter-rl-v2/tasks/dogfight_sf_scratch/train_dir/stage1_*` (kept on the cluster); evaluation reports in `tasks/dogfight_sf_scratch/eval_results/`.
 
 **Hypothesis** (set before the run): the observation redesign of `inputs.pdf` / `OBSERVATION_DESIGN.md` (re-centred and re-scaled inputs, log-range and sin/cos inputs, `los` / `opp_dir` vectors, `closure_rate`, `ata_rate`, `norm_tti`; lags `(100,50,2,1,0)`; empty enemy / friend slots in 1v1) lets the same four-stage curriculum reach the Exp 12.3.4@100M level at the same step budgets (125M + 100M + 100M + 100M = 425M), and at least matches it on the dimensions the old observation handled worst: lower own-crash rate (the old self-play showed ~20% crashes before the crash-oriented rewards) and fewer timeouts in the WEZ hold. If it only matches, the observation work is neutral and the value is the multi-agent-ready layout; if it falls short at equal budget, the larger / re-scaled input costs sample efficiency (the `t-3` lag removal and the 294-vs-168 width are the first suspects).
 
@@ -1904,6 +1904,41 @@ Timeouts are the dominant sensor-noise failure and Stage 5 did not fix them: sen
 **Changes vs the original chain:** observation only (28-dim x stack -> 294-dim v2 layout), plus Sample Factory instead of SB3 (1024 steps x 256 envs everywhere), Stage 1.1-1.3 use Exp 7.1's reward weights with the terms added later zeroed, but the reward *code* is today's, not Exp 7.1's: `action_penalty` coefficient 0.1 instead of 0.03 (3.3x), `wez_reward` scaled 1-3x by aim quality (and withheld while the opponent has a WEZ on us), a reversal bonus (`REVERSAL_SCALE` 50) inside `offensive_reward`, head-on cap and advantage gating on `distance_reward`, `delta_energy_reward` paid only above 3000 ft; none of these has a weight to zero. So the chain is not a reproduction of the old reward, and comparisons with the old stage numbers are confounded by it (Exp 16 compares its two arms under the same reward), Stage 1.4 = the `20260930_010732` config (ent_coef 0.001, reset_log_std 0.5, mixed ICs). Warm start between stages from `final_policy.pt` (weights only; the originals also carried optimizer state).
 
 **Measure:** per-stage training curves (win / defeat / crash / truncation against each stage's own opponents), then win rate against the six scripted bots (obs-independent) at the end of 1.2 and 1.4, compared with the original Exp 8 / 12.3.4 numbers. Comparison against the old league checkpoints needs the `obs_version` adapter (Stage 1.5), not built yet.
+
+**Results.**
+
+*Stage 1.1 (cold start vs the straight dummy, early exit).* The training win rate vs the dummy goes 0.00 (1.6M) -> 0.65 (3.4M) -> 0.95 (7.1M) -> ~1.00 (10M); crashes 0.99 at the start -> 0 from ~3M. Early exit (3 deterministic evaluations in a row at 40/40 wins) fired at the 15.47M snapshot; the stage ended at 15.99M steps after 14 min wall-clock (~19.5k fps), all three evaluations 40/40. For comparison Exp 7.1 (old observation, SB3) needed ~40M steps for 79% and ~80M for 97% training winrate (see Exp 16 for the observation A/B).
+
+*Stage 1.2 (six scripted bots, warm start).* The training win rate is 0.98-0.99 from the first million steps (the Stage 1.1 policy already beats the mixed bots), crash 0, timeout 1-2%; Exp 8 (old Stage 2) needed ~20M steps to reach 0.95 from a straight-only policy. The 98% early-exit gate was never met three times in a row: 19 evaluations (240 episodes each) between 95.8% and 99.2%, 6 of them >= 98%, longest streak 2, so the stage ran to the 100M cap (100.4M steps, 1 h 25 min). Every failure of every evaluation was a collision (4-10 / 240), concentrated in the `neutral` (head-on) start and not in the bot's behaviour (it collides with `straight` and `weaving` too; replayed: 14 of 16 collisions in `neutral`, closure ~1700 ft/s, 23-28 steps from 3000 ft to impact). Cause: `ic_mode` was `random` in this stage (head-on starts are rare in training) while the evaluation weights the four geometries equally. Final evaluation 235 / 240. Policy entropy fell steadily 3.07 -> 0.97 (50M) -> 0.29 (75M) -> -0.06 (100M): action std ~0.56 -> ~0.24 (`ent_coef` 0), i.e. the stage over-trained and collapsed its exploration (the 1.4 `reset_log_std` 0.5 is what repairs it).
+
+*Stage 1.4 (Exp 12.3.4 config: full reward, symmetric-WEZ league, mixed ICs, `ent_coef` 0.001, `reset_log_std` 0.5; 100.4M steps, 1 h 33 min, ~17.8k fps).* League (pool-relative) training curves, 10-window means:
+
+| step (M) | 5 | 20 | 40 | 60 | 80 | 100 |
+|---|---|---|---|---|---|---|
+| win | 0.26 | 0.46 | **0.57** | 0.54 | 0.54 | 0.53 |
+| defeat | 0.63 | 0.37 | 0.35 | 0.37 | 0.39 | 0.39 |
+| own crash | 0.03 | 0.03 | 0.01 | 0.01 | 0.003 | 0.01 |
+| episode reward | -81 | +75 | **+98** | +84 | +88 | +86 |
+| win, `defensive` start | 0.08 | 0.12 | 0.10 | 0.09 | 0.11 | 0.12 |
+| `collision_penalty` | -4.5 | -3.9 | -3.0 | -4.3 | -4.9 | -3.7 |
+| `g_limit_penalty` | -5.4 | -5.5 | -1.9 | -2.2 | -1.3 | -1.6 |
+| entropy (equiv. std) | 2.70 | 2.12 | 1.59 | 1.22 | 0.95 | 0.67 (0.29) |
+
+The pool-relative win rate sits on a plateau (0.51-0.58) from 30M on and is not a measure of strength (self-play: the pool keeps up); the `defensive` start stays ~11% because it is a structural disadvantage against an equal opponent. Mutual head-on collisions did not go away (`collision_penalty` -2.6 at 40M back to -5 at 90M).
+
+*Evaluation with the 78-checkpoint historical pool (the pool behind the 12.3.4 / 12.3.5 tables, rebuilt from the old report by `make_pool.py`; pre-v2 opponents are played through the legacy-observation adapter) and the six bots, 10 episodes per cell, deterministic* (`eval_matchups.py`, `eval_summary.py`, reports `S12_final / S14_35M / S14_final_eval_results.txt`, summary `eval_summary_20261011_all.md`):
+
+| | vs the pool (78 x 4 ICs x 10 = 3120 ep.): Win / Defeat / collision / own crash | vs the pool, `defensive` start Win | vs the 6 bots Win | bots, `neutral` start Win (collision) | Fine <3 deg aim time, pool (steps) |
+|---|---|---|---|---|---|
+| Stage 1.2 final | 78.3 / 4.9 / 4.0 / 9.2 | 45.6 | 98.3 | 93.3 (6.7) | 2.2 |
+| Stage 1.4 @35M | 81.6 / 4.4 / 5.8 / 4.5 | 61.8 | 94.6 | 83.3 (16.7) | 1.1 |
+| **Stage 1.4 final (100M)** | **84.8 / 2.5 / 5.8 / 3.2** | **69.1** | **98.3** | 95.0 (5.0) | **3.5** |
+
+Reference (same pool definition, EXPERIMENTS.md 12.3.x tables): 12.3.4 @55M 60.8 / 16.5 / (collision 2.7) / 4.4; 12.3.3 @95M 40.1 / 28.3 / - / 15.7. The v2 Stage 1.4 final wins 84.8% of the pool episodes with 2.5% defeats and 3.2% own crashes, beating every pool run (Win 74.8-90.3% per run; weakest vs 12.3.4's 30-45M checkpoints, 58-72%); the long-standing weak spot, the `defensive` start, went 45.6 -> 61.8 -> 69.1 across the three checkpoints. The remaining weaknesses: collision 5.8% (head-on `random`/`neutral` starts, 7-11%) and, on the bots, `straight` 95% (2 collisions in 40).
+
+**Verdict:** the hypothesis holds on the measured dimensions, with large caveats. The v2 chain reached a competence level above the old 12.3.4 reference at less than half the budget (15.99M + 100.4M + 100.4M = 216.8M steps vs 425M; Stage 1.1 reached its gate in 16M steps), with fewer own crashes (3.2% vs 4.4%) and far fewer defeats (2.5% vs 16.5%), and the defensive start improved steadily. NOT comparable one-to-one: (1) the 12.3.4 numbers are against a pool that contained its own earlier checkpoints, the v2 models are not in it; (2) different reward code, observation, action (rudder) and trainer; (3) 10 episodes per cell, single seed per stage, one evaluation point per checkpoint (95% interval on the 3120-episode totals roughly +-1.3 points before correlation within cells); (4) no PEAK / LATE / EARLY tournament, no head-to-head against the old best checkpoints in both seats, no noise evaluation yet. The hypothesis' second half (fewer timeouts) holds: 0.1% timeouts vs the pool, 0% vs the bots.
+
+**Problems found (carried into Exp 17 and the IMPORTANT NOTES):** (a) every v2 policy saturates the aileron and rolls continuously (see the 2026-10-11 note; the Rerun replays of the 90M model vs 12.3.4@55M show it); (b) head-on (`neutral`) collisions persist, caused in Stage 1.2 by the missing head-on starts in its `random` ICs and in Stage 1.4 by the unresolved chicken game; (c) the 98% early-exit gate was too strict for Stage 1.2 (changed to 96% for Exp 17), which then over-trained and collapsed its exploration; (d) Stage 1.4's entropy keeps falling (equivalent std 0.29 at 100M) although `ent_coef` is 0.001 (Exp 17 raises it to 0.003).
 
 ### Exp 16 (observation A/B): is the v2 observation why Stage 1.1 learns ~10x faster? (`exp16_obs_ab_v1` vs `stage1_1_straight`)
 

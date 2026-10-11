@@ -2028,3 +2028,23 @@ All v2 seeds learn within 5.2M steps (0.83-0.97 winrate, mean distance down to ~
 **Risks to watch (new design):** (a) Stage 1.2 / 1.4 may lose the approach behaviour or slow down (steps per episode, timeouts; Stage 1.2 start: win rate vs the bots must stay >= 0.96, the first evaluations at 5.5M show it), (b) a policy that stops rolling may lose kill speed (steps / episode vs the Exp 15 chain), (c) fewer closing incentives may reduce head-on collisions or may let the agent hang at range (distance at the end / mean distance metric), (d) the weight 5.0 may be too weak or too strong: check rolls per episode (`behavior_check.py` to be written from the scratch scripts `rolls.py`, `sat.py`, `ail_abl.py`) against `straight` / `aggressive` and the aileron ablation curve (win and steps vs k) before and after, (e) seven differences from Exp 15 in total (overshoot penalty, roll weight, closing reward off after 1.1, Stage 1.2 threshold, Stage 1.4 `ent_coef`, plus the already-listed ones): attribution needs ablation arms if the result is good.
 
 **Revised decision gates (pre-registered):** keep the hypothesis gates (1)-(3) above for the overshoot penalty and add: rolls per episode vs the `straight` bot <= ~7 (12.3.4@55M: 5.1; Exp 15 chain: 10-20; first Exp 17 Stage 1.1: 19.8) with the aileron ablation showing a smaller gain from full deflection (steps at k = 0.25 vs k = 1 less than the +70% of Exp 17's first Stage 1.1); Stage 1.2 vs the bots >= 0.96 and Stage 1.4 78-pool Win% within ~3 points of Exp 15's final (84.8) with collision% not worse than 5.8; if the rolls fall but the kill gets much slower or the pool score drops by more than ~5 points, record the speed / realism trade-off and try `roll_penalty` 2.0.
+
+**Results (2026-10-11), 78-pool and bot evaluation** (same pool definition as Exp 15, rebuilt by `make_pool.py`; 10 episodes per cell, deterministic; `eval_matchups.py` + `eval_summary.py`; reports `E17_s12_eval_results.txt`, `E17_s14_final_eval_results.txt`, raw `pool78_e17_20261011.json`). `E17_s12` = Stage 1.2 final, `E17_s14_final` = Stage 1.4 final.
+
+| | vs the pool (3120 ep.): Win / Defeat / collision / own crash | vs the pool, `defensive` start Win | vs the 6 bots Win (collision) |
+|---|---|---|---|
+| Exp 15 Stage 1.2 final | 78.3 / 4.9 / 4.0 / 9.2 | 45.6 | 98.3 |
+| Exp 17 Stage 1.2 final | 70.7 / 8.1 / 3.6 / 14.0 | 39.1 | 97.9 (2.1) |
+| Exp 15 Stage 1.4 final | 84.8 / 2.5 / 5.8 / 3.2 | 69.1 | 98.3 |
+| **Exp 17 Stage 1.4 final** | **86.6 / 2.8 / 2.5 / 1.1** | **60.1** | **96.2 (3.8)** |
+
+Exp 17 Stage 1.4 final by starting geometry (Win / Defeat / collision / crash): random 91.8 / 1.0 / 3.6 / 0.3, neutral 94.6 / 0.3 / 3.3 / 0.3, offensive 99.9 / 0.1 / 0 / 0, defensive 60.1 / 9.7 / 2.9 / 3.7. Per pool run Win 80.5-90.5% (weakest vs the 12.3.4 run `20260930_010732`, hardest single opponent its 30M checkpoint at 58%). Mean aim time per pool episode: WEZ 15.1 vs 1.3 steps for the opponent, Fine <3 deg 1.8, VeryFine <1 deg 0.2.
+
+**Reading against the pre-registered gates:**
+- Gate "Stage 1.4 78-pool Win% within ~3 points of Exp 15 (84.8) with collision% not worse than 5.8": **met** (86.6, collision 2.5, own crash 1.1 vs 3.2). Collision% more than halved and own crashes dropped by two thirds.
+- Stage 1.2 vs the bots >= 0.96: met (97.9% in this evaluation), but the Stage 1.2 policy is weaker against the pool than Exp 15's (70.7 vs 78.3 Win, own crash 14.0 vs 9.2). Stage 1.2 ended early at the 96% gate, as intended, so it is less trained than Exp 15's 100M-step version; Stage 1.4 made up for it.
+- Bots: Stage 1.4 final 96.2% vs 98.3% in Exp 15, with 3.8% collisions (neutral start 8.3%); not worse by more than the sampling noise of 240 episodes, but head-on collisions are not solved.
+- **Not worse, but a regression:** the `defensive` start fell from 69.1 to 60.1 (defeat 9.7%, timeouts 2.2% overall). Together with the late-run `offensive_reward` collapse seen in the training metrics this matches the pre-registered risk (c) (no closing reward after Stage 1.1). Two untested explanations: the passive circling of a policy that no longer gains from closing, or the stronger opponent pool of the late league. Not decided.
+- Stage 1.1 never reached its 100% gate and ran to the 125M cap (entropy collapse), unlike the first Exp 17 launch idea; recorded as a cost of the cold start without the exit.
+
+**Not yet measured:** rolls per episode, raw aileron mean and the aileron ablation for the Exp 17 policies (the main goal of the overshoot penalty and the weight 5.0). Without them the roll hypothesis is neither confirmed nor rejected; the lower crash / collision rates are consistent with it but are not proof. To do: `behavior_check.py` from the scratch scripts (`sat3.py`, `ail_abl.py`).

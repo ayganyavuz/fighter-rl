@@ -39,10 +39,10 @@ dummy_opponent: true
 opponent_behavior: mixed
 init_from_checkpoint: tasks/dogfight_sf_scratch/train_dir/stage1_1_straight/final_policy.pt
 league_snapshot_freq: 5000000
-early_exit: {bots: all, every_steps: 5000000, episodes: 10, consecutive: 3, min_win_rate: 0.98}
+early_exit: {bots: all, every_steps: 5000000, episodes: 10, consecutive: 3, min_win_rate: 0.96}
 notes: >
   Stage 1.2 (Exp 8 equivalent): the six scripted behaviors sampled per episode, warm-started
   from Stage 1.1's final policy, same reward (the full Exp 12.3.4 set) and hyperparameters.
   Early exit: every 5M steps the newest snapshot plays all six bots deterministically (240
-  episodes); 3 evaluations in a row at >= 98% pooled wins end the stage (100% over 240
-  episodes is too strict to be reached in practice). total_timesteps 100M is the cap.
+  episodes); 3 evaluations in a row at >= 96% pooled wins end the stage (it was 98% in Exp 15, where the
+  stage never got 3 in a row and ran to the 100M cap; 100% over 240 episodes is not reachable). total_timesteps 100M is the cap.

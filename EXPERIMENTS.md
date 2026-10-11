@@ -1957,3 +1957,21 @@ All v2 seeds learn within 5.2M steps (0.83-0.97 winrate, mean distance down to ~
 **Measure:** `behavior_check.py` (to be written from the session scratch scripts): raw action mean statistics per channel (median/p90 abs, share abs > 1 and > 2) and full rolls per episode split by range (< 3k, 3-10k, > 10k ft) against `straight`, `aggressive` and a fixed RL opponent (12.3.4@55M), for Stage 1.1 / 1.2 / 1.4 checkpoints of the new chain and the Exp 15 chain; the usual pool evaluation (`make_pool.py` 78-pool + bots, `eval_matchups --pool ... --report-dir`, `eval_summary.py`) at 35M and the final checkpoint of Stage 1.4; win / collision against the bots; training curves incl. the two new metrics.
 
 **Decision gates (pre-registered):** all of (1)-(3) above hold -> keep the penalty as the default for the v2 chain and re-run the multi-agent stages on it. (1) holds, (3) fails -> record the skill/realism trade-off and try c at half the value. (1) fails -> diagnose the std (initial `log_std`, entropy) before touching the reward again.
+
+**Third change, an exploration knob (decided 2026-10-11): Stage 1.4 `ent_coef` 0.001 -> 0.003** (`stage1_4_stage4.yaml`; Stages 1.1 / 1.2 stay at 0). What the record says about the entropy coefficient:
+- Exp 6 (`ent_coef=0.01`, ReLU): `train/std` exploded 1.0 -> 7.6 by 120M, unbounded; Exp 7.1 (`0.0`): std plateaued at 0.14 but exploration is exhausted in league play (Exp 9: std 0.059, near-deterministic). Exp 10 / 11 therefore planned "a small `ent_coef` (~0.001-0.002) rather than a larger one-shot kick".
+- Exp 12.3.4 (`0.001`) "slows the entropy collapse, it does not stop it": std 0.148 vs 0.105 at 90M, entropy_loss still crosses zero at ~40M; the late collapse of 12.3.3 did not reproduce. Exp 12.3.5 (reset_log_std 1.0 instead of 0.5) was worse: too much initial noise, the warm-started policy never re-converged ("not prevented by `ent_coef` at all").
+- Exp 14.1 (`0.003`, config `exp14.1_stage5_ent_coef.yaml`) has checkpoints (`20261010_163844`, to 55M) but **no results entry**. Its policy std, read straight from the checkpoints' `log_std` (mean over action dims; checkpoint within 3M of the mark):
+
+| run | ent_coef | 10M | 20M | 30M | 40M | 55M | 70M | 85M | 100M | log-std decay per 1M (10M->55M) |
+|---|---|---|---|---|---|---|---|---|---|---|
+| 12.3.3 | 0 | 0.395 | 0.311 | 0.255 | 0.214 | 0.168 | 0.136 | 0.111 | - | -0.019 |
+| 12.3.4 | 0.001 | 0.404 | 0.335 | 0.286 | 0.249 | 0.204 | 0.177 | 0.155 | 0.136 | -0.015 |
+| Exp 14 | 0.001 | 0.376 | 0.318 | 0.273 | 0.235 | 0.198 | 0.167 | 0.147 | 0.130 | -0.015 |
+| Exp 14.1 | **0.003** | 0.395 | 0.345 | 0.313 | 0.288 | **0.258** | - | - | - | **-0.009** |
+| 12.3.5 (reset 1.0) | 0.001 | 0.755 | 0.604 | 0.501 | 0.425 | 0.358 | 0.309 | 0.273 | - | -0.017 |
+
+  So each step up in `ent_coef` slows the std decay without stopping it: at 55M std is 0.168 / 0.204 / 0.258 for 0 / 0.001 / 0.003 (+21% and +54% over no bonus), and the log-std decay rate drops ~20% (0.001) and ~50% (0.003). A rough linear fit of the rate against `ent_coef` crosses zero near ~0.006 (an extrapolation from two points, not a measurement); Exp 6's runaway at 0.01 lies beyond it. 0.003 is therefore inside the range where the decay is slow but the std does not run away, and it is the one value we have a run for. Exp 14.1's performance was never evaluated: it is not known whether the slower collapse also helps (the point of that run: Stage 5 checkpoints got worse after ~30M at 0.001).
+- Stage 1.4 in Exp 15 (`ent_coef=0.001`, `reset_log_std 0.5`) ran at std ~0.35 at 46M and ~0.32 at 65M, in line with the 12.3.4 row.
+
+**Confound to track:** this makes three differences from Exp 15 (the overshoot penalty, the Stage 1.2 threshold, Stage 1.4 `ent_coef`). The `ent_coef` and the penalty interact: a larger std makes the raw samples overshoot more at a given mean, so the penalty gets a stronger gradient. If the three together work, the attribution needs an ablation (penalty alone with `ent_coef=0.001`); the cheapest is a second Stage 1.4 arm with `ent_coef=0.001` started from the same new Stage 1.2 checkpoint.

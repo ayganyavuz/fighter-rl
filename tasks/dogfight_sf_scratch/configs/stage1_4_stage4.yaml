@@ -33,7 +33,7 @@ gamma: 0.99
 num_vec_envs: 256
 clip_reward: 10.0
 temporal_stack_lags: [100, 50, 2, 1, 0]
-ent_coef: 0.001
+ent_coef: 0.003  # Exp 15 ran 0.001; Exp 17 raises it (see EXPERIMENTS.md, Exp 17 third change)
 total_timesteps: 100000000
 dummy_opponent: false
 opponent_behavior: straight  # ignored in league mode

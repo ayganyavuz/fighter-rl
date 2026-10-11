@@ -104,7 +104,7 @@ def main():
                     if origin is None:
                         origin = (poses["blue"]["lat"], poses["blue"]["lon"])
                     lon_to_m = LAT_TO_M * np.cos(np.radians(origin[0]))
-                    rr.set_time("step", sequence=clock)
+                    rr.set_time("sim_time", duration=clock / 15.0)  # simulation seconds (15 steps/s): replay runs in real time
                     xyz = {}
                     for name, p in poses.items():
                         xyz[name] = [(p["lon"] - origin[1]) * lon_to_m, (p["lat"] - origin[0]) * LAT_TO_M, p["alt_m"]]

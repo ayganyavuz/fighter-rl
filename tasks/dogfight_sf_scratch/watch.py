@@ -78,7 +78,7 @@ def main():
         render_mode="none", reward_weights=cfg.reward_weights,
         offensive_gate_outer_ft=cfg.offensive_gate_outer_ft, offensive_gate_span_ft=cfg.offensive_gate_span_ft,
         ic_mode=args.ic, temporal_stack_lags=cfg.temporal_stack_lags, obs_version=cfg.obs_version,
-        use_rudder=cfg.use_rudder, tracking_steps_to_win=cfg.tracking_steps_to_win, legacy_obs=legacy or None,
+        use_rudder=cfg.use_rudder, tracking_steps_to_win=cfg.tracking_steps_to_win, engagement_rules=cfg.engagement_rules, legacy_obs=legacy or None,
     )
 
     def act(agent, obs):

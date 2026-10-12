@@ -235,6 +235,64 @@ def test_tracking_steps_to_win():
     assert SelfPlayDogfightEnv(render_mode="none", dummy_opponent=True).tracking_steps_to_win == 16
 
 
+def test_nose_geometry_and_v3_features():
+    """v3: ATA / AA come from the noses (not the velocity vectors) and two tanh(angle / 8 deg)
+    features are appended to every enemy block."""
+    own = state()
+    own["v_ned"] = 600.0 * np.array([np.cos(np.radians(10.0)), np.sin(np.radians(10.0)), 0.0])  # velocity 10 deg off the nose
+    tgt = state(lat_ft=6000.0, psi=0.0)  # dead ahead of the nose, flying away
+    g_vel, g_nose = ob.geometry(own, tgt), ob.geometry(own, tgt, nose=True)
+    assert abs(np.degrees(g_vel["ata"]) - 10.0) < 1e-6 and abs(g_nose["ata"]) < 1e-9
+    assert abs(g_nose["aa"]) < 1e-9
+    tgt = state(lat_ft=6000.0, psi=np.pi)  # head-on: its nose points back at us
+    g = ob.geometry(own, tgt, nose=True)
+    assert abs(g["aa"] - np.pi) < 1e-9
+    tgt = state(lat_ft=6000.0, psi=np.radians(170.0))  # its nose is 10 deg off us
+    g = ob.geometry(own, tgt, nose=True)
+    f = ob.enemy_features(own, tgt, g, None, DT, fine=True)
+    assert len(f) == ob.ENEMY_DIM_V3 == 24 and ob.enemy_dim("v2") == 22
+    assert abs(f[-2] - 0.0) < 1e-9 and abs(f[-1] - np.tanh(np.radians(10.0) / np.radians(8.0))) < 1e-9
+    assert ob.obs_dim(version="v3") == ob.obs_dim() + 2 * (len(ob.DEFAULT_LAGS) + ob.N_EXTRA_ENEMIES)
+    b = ob.ObservationBuilder(version="v3")
+    assert b.build(state(), state(lat_ft=6000.0)).shape == (ob.obs_dim(version="v3"),)
+
+
+def test_engagement_rules_v2_shaping():
+    from tasks.dogfight_sf_scratch.dogfight import SelfPlayDogfightEnv as E
+
+    # danger: 0 beyond 30 deg, -4 at 6, -12 at 0, linear between
+    assert E.v2_danger(45.0) == 0.0 and E.v2_danger(30.0) == 0.0
+    assert abs(E.v2_danger(18.0) + 2.0) < 1e-9 and abs(E.v2_danger(6.0) + 4.0) < 1e-9
+    assert abs(E.v2_danger(3.0) + 8.0) < 1e-9 and abs(E.v2_danger(0.0) + 12.0) < 1e-9
+    # WEZ reward: opponent ramp (0 below 10 deg, full from 20) x aim term (cone 8..14, guidance 3..0)
+    assert abs(E.v2_wez_reward(3.0 - 1e-9, 25.0) - 8.0) < 1e-6 and abs(E.v2_wez_reward(2.0, 25.0) - 10.0) < 1e-9
+    assert abs(E.v2_wez_reward(1.0, 25.0) - 12.0) < 1e-9 and abs(E.v2_wez_reward(0.0, 25.0) - 14.0) < 1e-9
+    assert abs(E.v2_wez_reward(0.0, 15.0) - 7.0) < 1e-9 and E.v2_wez_reward(0.0, 10.0) == 0.0 and E.v2_wez_reward(0.0, 3.0) == 0.0
+    assert abs(E.v2_wez_reward(3.0, 25.0) - 3.0) < 1e-9 and abs(E.v2_wez_reward(11.5, 25.0) - 1.5) < 1e-9
+    assert E.v2_wez_reward(20.0, 25.0) == 0.0 and E.v2_wez_reward(40.0, 25.0) == 0.0
+
+
+def test_engagement_rules_v2_env_smoke():
+    """A v2 / v3 env runs, keeps the legacy (velocity-based) cache next to the nose-based one, and
+    the default rules stay v1."""
+    from tasks.dogfight_sf_scratch.dogfight import SelfPlayDogfightEnv
+
+    assert SelfPlayDogfightEnv(render_mode="none", dummy_opponent=True).engagement_rules == "v1"
+    env = SelfPlayDogfightEnv(render_mode="none", dummy_opponent=True, info_mode="episode", ic_mode="offensive",
+                              obs_version="v3", engagement_rules="v2", tracking_steps_to_win=5)
+    np.random.seed(4)
+    o, _ = env.reset()
+    assert o["agent_1"].shape == (ob.obs_dim(version="v3"),)
+    for _ in range(40):
+        o, r, terms, truncs, _ = env.step({"agent_1": np.array([0.0, 0.0, 0.5, 0.0], dtype=np.float32)})
+        assert np.all(np.isfinite(o["agent_1"])) and np.isfinite(r["agent_1"])
+        if "agent_1" not in o or any(terms.values()):
+            break
+    c = env._step_cache["agent_1"]
+    assert {"ata_rad", "aa_rad", "ata_n_rad", "opp_ata_n_rad", "dist_ft"} <= set(c)
+    assert np.degrees(c["ata_n_rad"]) < 40.0  # offensive start: the opponent is ahead of the nose
+
+
 def test_eval_report_format_and_activation():
     """The eval_advanced-style report parses with the (copied) summarize_results, and an SB3 zip's
     activation is read from its own data."""

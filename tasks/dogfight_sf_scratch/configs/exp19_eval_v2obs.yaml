@@ -1,0 +1,52 @@
+name: exp19_eval_v2obs
+reward_weights:
+  survival_reward: 0.0
+  g_limit_penalty: 1.0
+  action_penalty: 1.0
+  offensive_reward: 1.0
+  delta_energy_reward: 0.1
+  distance_reward: 0.0  # Exp 17: no closing reward after Stage 1.1
+  wez_reward: 1.0
+  crash_penalty: 3.0  # Exp 19: x3 (+-300 / -300)
+  out_of_bounds_penalty: 1.0
+  victory_reward: 3.0  # Exp 19: x3 (+-300 / -300)
+  defeat_penalty: 3.0  # Exp 19: x3 (+-300 / -300)
+  danger_penalty: 1.0
+  collision_penalty: 3.0  # Exp 19: x3 (+-300 / -300)
+  proximity_penalty: 1.0
+  roll_penalty: 5.0  # Exp 17: raised from 1.0
+  low_altitude_penalty: 1.0
+  time_penalty: 1.0
+  energy_trend_penalty: 1.0
+  recovery_reward: 1.0
+offensive_gate_outer_ft: 30000.0
+offensive_gate_span_ft: 24000.0
+activation_fn: relu
+net_arch:
+  pi: [256, 128, 64]
+  vf: [256, 256, 128]
+lr: 0.0003
+n_steps: 1024
+n_epochs: 5
+batch_size: 16384
+gamma: 0.99
+num_vec_envs: 256
+clip_reward: 10.0
+temporal_stack_lags: [100, 50, 2, 1, 0]
+ent_coef: 0.003  # Exp 15 ran 0.001; Exp 17 raises it (see EXPERIMENTS.md, Exp 17 third change)
+total_timesteps: 100000000
+dummy_opponent: false
+opponent_behavior: straight  # ignored in league mode
+ic_mode: mixed
+init_from_checkpoint: tasks/dogfight_sf_scratch/train_dir/exp19_stage1_2_mixed/final_policy.pt
+league: true
+league_snapshot_freq: 5000000
+symmetric_wez: true
+reset_log_std: 0.5
+action_bound_penalty: 0.1  # Exp 17: -0.1 * sum max(0,|raw|-1)^2 on aileron / elevator / rudder
+engagement_rules: v2  # Exp 19: nose-based ATA, 500-3000 ft / 3 deg kill cone, graded WEZ reward and danger
+obs_version: v2
+tracking_steps_to_win: 5  # Exp 19: 5 consecutive kill-cone steps (Exp 17: 16)
+notes: >
+  EVAL ONLY (load with eval_only=True: it has no valid warm start). The Exp 19 rules (engagement_rules v2, 5-step kill, +-300) with the
+  v2 observation, so that the v2-observation policies of Exp 15 / 17 / 18 can be evaluated under the Exp 19 rules as the baseline.

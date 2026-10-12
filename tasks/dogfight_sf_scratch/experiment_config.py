@@ -83,6 +83,9 @@ class DogfightExperimentConfig:
     # Consecutive WEZ steps that count as a kill (and as a defeat under symmetric_wez); 16 = the
     # original `tracking_time > 15` rule, Exp 18 uses 32 (~2.1 s at 15 Hz).
     tracking_steps_to_win: int = 16
+    # "v1" = the original WEZ geometry / rewards, "v2" = Exp 19 (nose-based ATA, 500-3000 ft kill cone
+    # of 3 deg, graded WEZ reward / danger penalty, see dogfight.SelfPlayDogfightEnv).
+    engagement_rules: str = "v1"
     # Early exit (bot_eval.EarlyExitObserver): every `every_steps` env steps the newest policy
     # snapshot is played deterministically against the scripted `bots` (list of names, or "all"),
     # `episodes` per (bot, initial-condition) cell; once the win rate is >= `min_win_rate`
@@ -140,8 +143,10 @@ class DogfightExperimentConfig:
             for path in self.league_extra_seeds:
                 if not Path(path).exists():
                     raise FileNotFoundError(f"league_extra_seeds '{path}' does not exist")
-        if self.obs_version not in ("v1", "v2"):
-            raise ValueError(f"obs_version '{self.obs_version}' not in ('v1', 'v2')")
+        if self.obs_version not in ("v1", "v2", "v3"):
+            raise ValueError(f"obs_version '{self.obs_version}' not in ('v1', 'v2', 'v3')")
+        if self.engagement_rules not in ("v1", "v2"):
+            raise ValueError(f"engagement_rules '{self.engagement_rules}' not in ('v1', 'v2')")
         if self.early_exit is not None:
             unknown = set(self.early_exit) - {"bots", "every_steps", "episodes", "consecutive", "min_win_rate"}
             if unknown:

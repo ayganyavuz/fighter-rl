@@ -48,10 +48,22 @@ FRIEND_NAMES = (
 )
 assert len(OWN_NAMES) == OWN_DIM and len(ENEMY_NAMES) == ENEMY_DIM and len(FRIEND_NAMES) == FRIEND_DIM
 
+# v3 (Exp 19): ATA / AA from the aircraft noses instead of the velocity vectors, plus two fine-scale
+# angle features per enemy, tanh(ATA / 8 deg) for our nose and for the enemy's nose (a 3 deg lock is
+# only 0.017 in ATA / pi; the saturating tanh resolves 0..16 deg).
+FINE_ANGLE_DEG = 8.0
+ENEMY_NAMES_V3 = ENEMY_NAMES + ("fine_ata", "fine_opp_ata")
+ENEMY_DIM_V3 = len(ENEMY_NAMES_V3)
 
-def obs_dim(lags=DEFAULT_LAGS):
+
+def enemy_dim(version="v2"):
+    return ENEMY_DIM_V3 if version == "v3" else ENEMY_DIM
+
+
+def obs_dim(lags=DEFAULT_LAGS, version="v2"):
     n = len(lags)
-    return (OWN_DIM + ENEMY_DIM) * n + N_EXTRA_ENEMIES * ENEMY_DIM + N_FRIENDS * FRIEND_DIM + N_FLAGS
+    ed = enemy_dim(version)
+    return (OWN_DIM + ed) * n + N_EXTRA_ENEMIES * ed + N_FRIENDS * FRIEND_DIM + N_FLAGS
 
 
 def read_state(fdm):
@@ -104,6 +116,11 @@ def ned_to_body(phi, theta, psi):
     )
 
 
+def nose_ned(phi, theta, psi):
+    """Unit vector of the aircraft nose (body x axis) in NED."""
+    return np.array([np.cos(theta) * np.cos(psi), np.cos(theta) * np.sin(psi), -np.sin(theta)])
+
+
 def relative_ned(own, other):
     """NED vector (ft) from `own` to `other`, same flat-earth math as the rewards."""
     dN = (other["lat"] - own["lat"]) * R_FT
@@ -119,12 +136,17 @@ def _angle(a, b):
     return float(np.arccos(np.clip(np.dot(a, b) / (na * nb), -1.0, 1.0)))
 
 
-def geometry(own, other):
-    """Range, ATA, AA and body-frame unit vectors of `other` as seen from `own`."""
+def geometry(own, other, nose=False):
+    """Range, ATA, AA and body-frame unit vectors of `other` as seen from `own`. `nose=True`
+    measures ATA from our nose and AA as pi - (the other's nose to us angle), the v3 convention."""
     los_ned = relative_ned(own, other)
     dist = float(np.linalg.norm(los_ned))
-    ata = _angle(own["v_ned"], los_ned)
-    aa = _angle(other["v_ned"], los_ned)
+    if nose:
+        ata = _angle(nose_ned(own["phi"], own["theta"], own["psi"]), los_ned)
+        aa = float(np.pi - _angle(nose_ned(other["phi"], other["theta"], other["psi"]), -los_ned))
+    else:
+        ata = _angle(own["v_ned"], los_ned)
+        aa = _angle(other["v_ned"], los_ned)
     c_nb = ned_to_body(own["phi"], own["theta"], own["psi"])
     los_b = c_nb @ los_ned / dist if dist > 0.0 else np.zeros(3)
     vn = np.linalg.norm(other["v_ned"])
@@ -177,8 +199,8 @@ def own_features(own, target=None):
     )
 
 
-def enemy_features(own, enemy, geo, prev, dt):
-    """22 features of one enemy. `prev` = (ata, dist) of the previous step or None
+def enemy_features(own, enemy, geo, prev, dt, fine=False):
+    """22 features of one enemy (24 with `fine`, v3). `prev` = (ata, dist) of the previous step or None
     (-> closure_rate = ata_rate = 0)."""
     d = geo["dist"]
     los_b = geo["los_b"]
@@ -188,7 +210,7 @@ def enemy_features(own, enemy, geo, prev, dt):
     else:
         closure = (prev[1] - d) / dt / 2200.0
         ata_rate = np.tanh(np.degrees(geo["ata"] - prev[0]) / dt / 15.0)
-    return np.array(
+    feats = np.array(
         [
             (d - 75000.0) / 75000.0,
             _log_distance(d),
@@ -211,6 +233,11 @@ def enemy_features(own, enemy, geo, prev, dt):
         ],
         dtype=np.float64,
     )
+    if fine:
+        fine_deg = np.radians(FINE_ANGLE_DEG)
+        opp_ata = np.pi - geo["aa"]
+        feats = np.concatenate([feats, [np.tanh(geo["ata"] / fine_deg), np.tanh(opp_ata / fine_deg)]])
+    return feats
 
 
 def friend_features(own, friend, geo, prev, dt):
@@ -238,10 +265,12 @@ class ObservationBuilder:
     used for closure_rate / ata_rate. Call `reset()` at episode start and `build()`
     exactly once per RL step."""
 
-    def __init__(self, lags=DEFAULT_LAGS, dt=1.0 / 15.0):
+    def __init__(self, lags=DEFAULT_LAGS, dt=1.0 / 15.0, version="v2"):
         self.lags = tuple(lags)
         self.dt = float(dt)
-        self.dim = obs_dim(self.lags)
+        self.version = version
+        self.enemy_dim = enemy_dim(version)
+        self.dim = obs_dim(self.lags, version)
         self.reset()
 
     def reset(self):
@@ -269,11 +298,11 @@ class ObservationBuilder:
         dt = self.dt
         seen = {}
         if target is None:
-            tgt_frame = np.zeros(ENEMY_DIM)
+            tgt_frame = np.zeros(self.enemy_dim)
             tgt_valid = 0.0
         else:
-            geo = geometry(own, target)
-            tgt_frame = enemy_features(own, target, geo, self._prev.get("target"), dt)
+            geo = geometry(own, target, nose=self.version == "v3")
+            tgt_frame = enemy_features(own, target, geo, self._prev.get("target"), dt, fine=self.version == "v3")
             seen["target"] = (geo["ata"], geo["dist"])
             tgt_valid = 1.0
         own_frame = own_features(own, target)
@@ -283,17 +312,17 @@ class ObservationBuilder:
         for i in range(N_EXTRA_ENEMIES):
             if i < len(extra_enemies):
                 key, st = extra_enemies[i]
-                geo = geometry(own, st)
-                parts.append(_clean(enemy_features(own, st, geo, self._prev.get(("e", key)), dt)))
+                geo = geometry(own, st, nose=self.version == "v3")
+                parts.append(_clean(enemy_features(own, st, geo, self._prev.get(("e", key)), dt, fine=self.version == "v3")))
                 seen[("e", key)] = (geo["ata"], geo["dist"])
                 flags.append(1.0)
             else:
-                parts.append(np.zeros(ENEMY_DIM))
+                parts.append(np.zeros(self.enemy_dim))
                 flags.append(0.0)
         for i in range(N_FRIENDS):
             if i < len(friends):
                 key, st = friends[i]
-                geo = geometry(own, st)
+                geo = geometry(own, st, nose=self.version == "v3")
                 parts.append(_clean(friend_features(own, st, geo, self._prev.get(("f", key)), dt)))
                 seen[("f", key)] = (geo["ata"], geo["dist"])
                 flags.append(1.0)

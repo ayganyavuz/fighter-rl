@@ -15,6 +15,7 @@ from tasks.dogfight_sf_scratch.observation import (
     ObservationBuilder,
     ObservationBuilderV1,
     make_legacy_builder,
+    nose_ned,
     obs_dim,
     obs_dim_v1,
     read_state,
@@ -140,6 +141,36 @@ class SelfPlayDogfightEnv(BaseEnv):
     # the TTC term folded into proximity_penalty. A real offensive closure (on
     # someone's tail) never satisfies this -- their opp_ata_rad stays large.
     HEAD_ON_GATE_RAD = np.radians(30.0)
+    # engagement_rules "v2" (Exp 19). Angles in degrees, ranges in ft.
+    WEZ_MIN_FT, WEZ_MAX_FT = 500.0, 3000.0
+    KILL_CONE_DEG = 3.0
+    OPP_LOCK_DEG = 10.0  # opponent's ATA below this (in range): our WEZ does not count
+    OPP_RAMP_END_DEG = 20.0  # opponent ATA 10..20: WEZ reward ramps 0 -> full
+    WEZ_BASE, WEZ_PER_DEG = 8.0, 2.0  # in the kill cone: 8 at 3 deg, 14 at 0 deg
+    GUIDE_MAX, GUIDE_END_DEG = 3.0, 20.0  # outside the cone: 3 at 3 deg -> 0 at 20 deg
+    DANGER_OUTER_DEG, DANGER_KNEE_DEG = 30.0, 6.0
+    DANGER_KNEE, DANGER_MAX = -4.0, -12.0  # opponent ATA 30 -> 6: 0 -> -4, 6 -> 0: -4 -> -12
+    CLOSING_REWARD_MIN_FT = 1000.0  # no positive closing reward inside this range
+
+    @classmethod
+    def v2_wez_reward(cls, ata_deg, opp_ata_deg):
+        """Graded WEZ reward: opponent-lock ramp (0 below 10 deg, full from 20) times our own aim
+        term (kill cone 8..14, guidance 3..0 up to 20 deg). Only meaningful in 500-3000 ft."""
+        ramp = min(max((opp_ata_deg - cls.OPP_LOCK_DEG) / (cls.OPP_RAMP_END_DEG - cls.OPP_LOCK_DEG), 0.0), 1.0)
+        if ata_deg < cls.KILL_CONE_DEG:
+            aim = cls.WEZ_BASE + cls.WEZ_PER_DEG * (cls.KILL_CONE_DEG - ata_deg)
+        else:
+            aim = cls.GUIDE_MAX * min(max((cls.GUIDE_END_DEG - ata_deg) / (cls.GUIDE_END_DEG - cls.KILL_CONE_DEG), 0.0), 1.0)
+        return ramp * aim
+
+    @classmethod
+    def v2_danger(cls, opp_ata_deg):
+        """Danger penalty (<= 0) for the opponent's nose-to-us angle; only in 500-3000 ft."""
+        if opp_ata_deg >= cls.DANGER_OUTER_DEG:
+            return 0.0
+        if opp_ata_deg >= cls.DANGER_KNEE_DEG:
+            return cls.DANGER_KNEE * (cls.DANGER_OUTER_DEG - opp_ata_deg) / (cls.DANGER_OUTER_DEG - cls.DANGER_KNEE_DEG)
+        return cls.DANGER_KNEE + (cls.DANGER_MAX - cls.DANGER_KNEE) * (cls.DANGER_KNEE_DEG - opp_ata_deg) / cls.DANGER_KNEE_DEG
     HEAD_ON_CAP_FT = 3500.0
     TTC_ONSET_S = 3.0  # time-to-collision below which proximity_penalty starts ramping
 
@@ -209,6 +240,7 @@ class SelfPlayDogfightEnv(BaseEnv):
         obs_version="v2",
         use_rudder=True,
         tracking_steps_to_win=16,
+        engagement_rules="v1",
         legacy_obs=None,
         info_mode="full",
         scripted_prob=0.05,
@@ -251,6 +283,13 @@ class SelfPlayDogfightEnv(BaseEnv):
         # Consecutive-WEZ steps that end an episode as a kill (the same number decides the frozen
         # opponent's kill under symmetric_wez). 16 = the original `tracking_time > 15`; Exp 18 uses 32.
         self.tracking_steps_to_win = int(tracking_steps_to_win)
+        # "v1": the original geometry (ATA / AA from the velocity vectors, WEZ = <3000 ft and
+        # <15 deg). "v2" (Exp 19): ATA from the aircraft nose, kill cone 500-3000 ft and <3 deg,
+        # the graded WEZ reward / danger penalty of the V2_* constants below, a kill needs the
+        # opponent not to hold us inside OPP_LOCK_DEG, closing reward off inside 1000 ft.
+        if engagement_rules not in ("v1", "v2"):
+            raise ValueError(f"engagement_rules must be 'v1' or 'v2', got '{engagement_rules}'")
+        self.engagement_rules = engagement_rules
         # "random" | "neutral" | "offensive" | "defensive" | "mixed" (Exp 11.9):
         # samples one of the four per episode reset, see _get_initial_conditions.
         # External callers (eval_advanced.py, rollout debug scripts) also set
@@ -261,8 +300,8 @@ class SelfPlayDogfightEnv(BaseEnv):
         )
         # "v2": 294-dim multi-agent layout (observation.py). "v1": the original 28-dim frame
         # x 4 stacked frames, for the observation A/B (Exp 16) and pre-v2 checkpoints.
-        if obs_version not in ("v1", "v2"):
-            raise ValueError(f"obs_version must be 'v1' or 'v2', got '{obs_version}'")
+        if obs_version not in ("v1", "v2", "v3"):
+            raise ValueError(f"obs_version must be 'v1', 'v2' or 'v3', got '{obs_version}'")
         self.obs_version = obs_version
         # Opponent policies are cached at module scope (shared across this worker's
         # env instances) -- see _load_opponent_policy. Per-episode handle + obs
@@ -299,7 +338,7 @@ class SelfPlayDogfightEnv(BaseEnv):
             self.action_spaces = {"agent_1": self.action_spaces["agent_1"]}
             self._dummy_alt_target = 0.0
 
-        obs_size = obs_dim_v1() if obs_version == "v1" else obs_dim(self.temporal_stack_lags)
+        obs_size = obs_dim_v1() if obs_version == "v1" else obs_dim(self.temporal_stack_lags, obs_version)
         self.observation_spaces = {
             agent: spaces.Box(low=-1.0, high=1.0, shape=(obs_size,), dtype=np.float32)
             for agent in self.possible_agents
@@ -322,7 +361,7 @@ class SelfPlayDogfightEnv(BaseEnv):
 
         # Cache populated by _calculate_rewards_and_dones (runs before _get_obs each step)
         self._step_cache = {
-            agent: {"ata_rad": 0.0, "aa_rad": 0.0, "dist_ft": 0.0}
+            agent: {"ata_rad": 0.0, "aa_rad": 0.0, "ata_n_rad": 0.0, "opp_ata_n_rad": 0.0, "dist_ft": 0.0}
             for agent in self.possible_agents
         }
 
@@ -496,7 +535,7 @@ class SelfPlayDogfightEnv(BaseEnv):
         for agent in self.possible_agents:
             for key in self.reward_components[agent]:
                 self.reward_components[agent][key] = 0.0
-            self._step_cache[agent] = {"ata_rad": 0.0, "aa_rad": 0.0, "dist_ft": 0.0}
+            self._step_cache[agent] = {"ata_rad": 0.0, "aa_rad": 0.0, "ata_n_rad": 0.0, "opp_ata_n_rad": 0.0, "dist_ft": 0.0}
             self._prev_action[agent] = np.zeros(self.action_dim, dtype=np.float32)
             self._energy_history[agent] = deque(maxlen=self.ENERGY_TREND_WINDOW_STEPS)
             self._offensive_score_history[agent] = deque(maxlen=self.ENERGY_TREND_WINDOW_STEPS)
@@ -556,7 +595,7 @@ class SelfPlayDogfightEnv(BaseEnv):
     def _default_builder(self):
         if self.obs_version == "v1":
             return ObservationBuilderV1()
-        return ObservationBuilder(self.temporal_stack_lags, dt=self.substeps / self.sim_rate_hz)
+        return ObservationBuilder(self.temporal_stack_lags, dt=self.substeps / self.sim_rate_hz, version=self.obs_version)
 
     def _set_opponent_builder(self):
         """League: the sampled opponent may be a pre-v2 policy -> it gets the observation it was
@@ -693,7 +732,11 @@ class SelfPlayDogfightEnv(BaseEnv):
         # Distance is symmetric; reuse agent_1's ECEF distance from last step's
         # reward pass when available, else the LOS distance computed here.
         dist = self._step_cache.get("agent_1", {}).get("dist_ft", 0.0) or los_dist
-        self._step_cache["agent_2"] = {"ata_rad": ata, "aa_rad": aa, "dist_ft": dist}
+        nose2 = nose_ned(fdm["attitude/phi-rad"], fdm["attitude/pitch-rad"], fdm["attitude/psi-rad"])
+        nose1 = nose_ned(opp["attitude/phi-rad"], opp["attitude/pitch-rad"], opp["attitude/psi-rad"])
+        ata_n = float(np.arccos(np.clip(np.dot(nose2, los) / los_dist, -1.0, 1.0))) if los_dist > 0 else 0.0
+        opp_ata_n = float(np.arccos(np.clip(-np.dot(nose1, los) / los_dist, -1.0, 1.0))) if los_dist > 0 else 0.0
+        self._step_cache["agent_2"] = {"ata_rad": ata, "aa_rad": aa, "ata_n_rad": ata_n, "opp_ata_n_rad": opp_ata_n, "dist_ft": dist}
 
     def _drive_scripted_opponent(self):
         # Stability-augmented autopilot for the scripted opponent. The open-loop F16
@@ -1039,6 +1082,19 @@ class SelfPlayDogfightEnv(BaseEnv):
                 aa_cos = np.dot(v2_vector, los_vector) / (v2_speed * los_dist)
                 aa_rad = np.arccos(np.clip(aa_cos, -1.0, 1.0))
 
+            # Nose-based angles (the original ATA / AA above use the velocity vectors). The cache
+            # keeps the velocity-based ones for the legacy observation builders; engagement_rules
+            # "v2" drives every reward / metric from the nose-based ones.
+            ata_vel, aa_vel = ata_rad, aa_rad
+            nose_own = nose_ned(fdm["attitude/phi-rad"], fdm["attitude/pitch-rad"], fdm["attitude/psi-rad"])
+            nose_opp = nose_ned(opp_fdm["attitude/phi-rad"], opp_fdm["attitude/pitch-rad"], opp_fdm["attitude/psi-rad"])
+            ata_n = float(np.arccos(np.clip(np.dot(nose_own, los_vector) / los_dist, -1.0, 1.0))) if los_dist > 0 else 0.0
+            opp_ata_n = float(np.arccos(np.clip(-np.dot(nose_opp, los_vector) / los_dist, -1.0, 1.0))) if los_dist > 0 else 0.0
+            if self.engagement_rules == "v2":
+                ata_rad = ata_n
+                aa_rad = np.pi - opp_ata_n
+            in_rng = (self.WEZ_MIN_FT if self.engagement_rules == "v2" else 0.0) <= current_dist < self.WEZ_MAX_FT
+
             norm_ata = ata_rad / np.pi
             norm_aa = aa_rad / np.pi
 
@@ -1056,7 +1112,7 @@ class SelfPlayDogfightEnv(BaseEnv):
             if ata_deg < opp_ata_deg:
                 self.eval_metrics[agent_id]["dominance_time"] += 1
                 
-            if current_dist < 3000.0 and ata_deg < 15.0:
+            if in_rng and ata_deg < 15.0:
                 self.eval_metrics[agent_id]["total_wez_time"] += 1
                 if self.eval_metrics[agent_id]["first_wez_time"] == -1.0:
                     self.eval_metrics[agent_id]["first_wez_time"] = sim_time
@@ -1072,7 +1128,7 @@ class SelfPlayDogfightEnv(BaseEnv):
                 if opp_ata_deg < ata_deg:
                     self.eval_metrics[opponent_id]["dominance_time"] += 1
                     
-                if current_dist < 3000.0 and opp_ata_deg < 15.0:
+                if in_rng and opp_ata_deg < 15.0:
                     self.eval_metrics[opponent_id]["total_wez_time"] += 1
                     if self.eval_metrics[opponent_id]["first_wez_time"] == -1.0:
                         self.eval_metrics[opponent_id]["first_wez_time"] = sim_time
@@ -1084,8 +1140,10 @@ class SelfPlayDogfightEnv(BaseEnv):
 
 
             self._step_cache[agent_id] = {
-                "ata_rad": ata_rad,
-                "aa_rad": aa_rad,
+                "ata_rad": ata_vel,
+                "aa_rad": aa_vel,
+                "ata_n_rad": ata_n,
+                "opp_ata_n_rad": opp_ata_n,
                 "dist_ft": current_dist,
             }
 
@@ -1238,6 +1296,8 @@ class SelfPlayDogfightEnv(BaseEnv):
             )
             if is_mutual_headon and current_dist < self.HEAD_ON_CAP_FT:
                 dist_reward = min(dist_reward, 0.0)
+            if self.engagement_rules == "v2" and current_dist < self.CLOSING_REWARD_MIN_FT:
+                dist_reward = min(dist_reward, 0.0)
 
             # Advantage-gating (Exp 12, replaces 11.11's binary disengage
             # gate): distance_reward used to pay the same +-0.5 cap regardless
@@ -1262,33 +1322,51 @@ class SelfPlayDogfightEnv(BaseEnv):
             step_reward += dist_reward
             self.reward_components[agent_id]["distance_reward"] = dist_reward
 
-            in_opp_wez = current_dist < 3000.0 and opp_ata_rad < (15.0 * np.pi / 180.0)
-
-            in_wez = current_dist < 3000.0 and ata_rad < (15.0 * np.pi / 180.0)
-
-            # Savunma (Danger Zone) Cezası -- scaled by Fine Aim multiplier.
-            danger_p = 0.0
-            if in_opp_wez:
-                opp_ata_deg = opp_ata_rad * 180.0 / np.pi
-                danger_quality = np.clip(1.0 - opp_ata_deg / 15.0, 0.0, 1.0)
-                danger_mult = 1.0 + (self.FINE_AIM_MAX_MULT - 1.0) * danger_quality
-                danger_p = -2.0 * danger_mult * self.reward_weights.get("danger_penalty", 0.0)
-                step_reward += danger_p
-            self.reward_components[agent_id]["danger_penalty"] = danger_p
-
-            wez_reward = 0.0
-            # Sadece hedef biz değilsek ödül kazanılabilir (Face shot engelleme)
-            if in_wez and not in_opp_wez:
-                # Fine Aim multiplier (see FINE_AIM_MAX_MULT).
-                ata_deg = ata_rad * 180.0 / np.pi
-                aim_quality = np.clip(1.0 - ata_deg / 15.0, 0.0, 1.0)
-                fine_aim_mult = 1.0 + (self.FINE_AIM_MAX_MULT - 1.0) * aim_quality
-                wez_reward = 2.0 * fine_aim_mult * self.reward_weights["wez_reward"]
-                step_reward += wez_reward
-                self.tracking_time[agent_id] += 1
+            if self.engagement_rules == "v2":
+                ata_deg_w = ata_rad * 180.0 / np.pi
+                opp_ata_deg_w = opp_ata_rad * 180.0 / np.pi
+                danger_p = 0.0
+                wez_reward = 0.0
+                if in_rng:
+                    danger_p = self.v2_danger(opp_ata_deg_w) * self.reward_weights.get("danger_penalty", 0.0)
+                    wez_reward = self.v2_wez_reward(ata_deg_w, opp_ata_deg_w) * self.reward_weights["wez_reward"]
+                step_reward += danger_p + wez_reward
+                self.reward_components[agent_id]["danger_penalty"] = danger_p
+                # Kill cone: in range, nose within 3 deg, and the opponent is not holding us
+                # inside OPP_LOCK_DEG (then our WEZ does not count at all).
+                if in_rng and ata_deg_w < self.KILL_CONE_DEG and opp_ata_deg_w >= self.OPP_LOCK_DEG:
+                    self.tracking_time[agent_id] += 1
+                else:
+                    self.tracking_time[agent_id] = max(0, self.tracking_time[agent_id] - 1)
+                self.reward_components[agent_id]["wez_reward"] = wez_reward
             else:
-                self.tracking_time[agent_id] = max(0, self.tracking_time[agent_id] - 1)
-            self.reward_components[agent_id]["wez_reward"] = wez_reward
+                in_opp_wez = current_dist < 3000.0 and opp_ata_rad < (15.0 * np.pi / 180.0)
+
+                in_wez = current_dist < 3000.0 and ata_rad < (15.0 * np.pi / 180.0)
+
+                # Savunma (Danger Zone) Cezası -- scaled by Fine Aim multiplier.
+                danger_p = 0.0
+                if in_opp_wez:
+                    opp_ata_deg = opp_ata_rad * 180.0 / np.pi
+                    danger_quality = np.clip(1.0 - opp_ata_deg / 15.0, 0.0, 1.0)
+                    danger_mult = 1.0 + (self.FINE_AIM_MAX_MULT - 1.0) * danger_quality
+                    danger_p = -2.0 * danger_mult * self.reward_weights.get("danger_penalty", 0.0)
+                    step_reward += danger_p
+                self.reward_components[agent_id]["danger_penalty"] = danger_p
+
+                wez_reward = 0.0
+                # Sadece hedef biz değilsek ödül kazanılabilir (Face shot engelleme)
+                if in_wez and not in_opp_wez:
+                    # Fine Aim multiplier (see FINE_AIM_MAX_MULT).
+                    ata_deg = ata_rad * 180.0 / np.pi
+                    aim_quality = np.clip(1.0 - ata_deg / 15.0, 0.0, 1.0)
+                    fine_aim_mult = 1.0 + (self.FINE_AIM_MAX_MULT - 1.0) * aim_quality
+                    wez_reward = 2.0 * fine_aim_mult * self.reward_weights["wez_reward"]
+                    step_reward += wez_reward
+                    self.tracking_time[agent_id] += 1
+                else:
+                    self.tracking_time[agent_id] = max(0, self.tracking_time[agent_id] - 1)
+                self.reward_components[agent_id]["wez_reward"] = wez_reward
 
             crash_p = 0.0
             vic_reward = 0.0
@@ -1384,8 +1462,17 @@ class SelfPlayDogfightEnv(BaseEnv):
         if self.symmetric_wez and self.league and "agent_1" in self.agents:
             if not terminations["agent_1"] and not truncations["agent_1"]:
                 self._fill_opponent_geometry()
-                opp_ata = self._step_cache["agent_2"]["ata_rad"]
-                opp_in_wez = current_dist < 3000.0 and opp_ata < (15.0 * np.pi / 180.0)
+                if self.engagement_rules == "v2":
+                    # the opponent's kill cone, unless we hold it inside OPP_LOCK_DEG
+                    cache2 = self._step_cache["agent_2"]
+                    opp_in_wez = (
+                        self.WEZ_MIN_FT <= current_dist < self.WEZ_MAX_FT
+                        and np.degrees(cache2["ata_n_rad"]) < self.KILL_CONE_DEG
+                        and np.degrees(cache2["opp_ata_n_rad"]) >= self.OPP_LOCK_DEG
+                    )
+                else:
+                    opp_ata = self._step_cache["agent_2"]["ata_rad"]
+                    opp_in_wez = current_dist < 3000.0 and opp_ata < (15.0 * np.pi / 180.0)
                 if opp_in_wez:
                     self._opp_tracking_time += 1
                 else:

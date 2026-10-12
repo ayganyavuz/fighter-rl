@@ -79,7 +79,7 @@ def play_cell(task):
     net_a = _policy(target)
     is_bot = opponent.startswith("bot:")
     net_b = None if is_bot else _policy(opponent)
-    expected = obs_dim_v1() if cfg.obs_version == "v1" else obs_dim(cfg.temporal_stack_lags or DEFAULT_LAGS)
+    expected = obs_dim_v1() if cfg.obs_version == "v1" else obs_dim(cfg.temporal_stack_lags or DEFAULT_LAGS, cfg.obs_version)
     if net_a.arch["obs_dim"] != expected:
         raise ValueError(f"{target}: obs_dim {net_a.arch['obs_dim']} != {expected} ({cfg.obs_version} layout)")
     # An opponent may be a pre-v2 checkpoint (112 / 140 / 168 inputs, see legacy.py): the env then
@@ -100,6 +100,7 @@ def play_cell(task):
         obs_version=cfg.obs_version,
         use_rudder=cfg.use_rudder,
         tracking_steps_to_win=cfg.tracking_steps_to_win,
+        engagement_rules=cfg.engagement_rules,
         legacy_obs={"agent_2": legacy_b} if legacy_b else None,
     )
     env.ic_mode = ic
@@ -188,7 +189,7 @@ def main():
     ap.add_argument("--out", required=True)
     args = ap.parse_args()
     cfg = load_experiment_config(args.config, eval_only=True)
-    v2_dim = obs_dim_v1() if cfg.obs_version == "v1" else obs_dim(cfg.temporal_stack_lags or DEFAULT_LAGS)
+    v2_dim = obs_dim_v1() if cfg.obs_version == "v1" else obs_dim(cfg.temporal_stack_lags or DEFAULT_LAGS, cfg.obs_version)
     targets, opponents = _parse_specs(args.targets), _parse_specs(args.opponents)
     for spec in args.pool:
         opponents.update(_expand_pool(spec, (v2_dim,) + LEGACY_DIMS))

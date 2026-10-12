@@ -39,6 +39,7 @@ dummy_opponent: true
 opponent_behavior: mixed
 init_from_checkpoint: tasks/dogfight_sf_scratch/train_dir/exp19_stage1_1_straight/final_policy.pt
 league_snapshot_freq: 5000000
+reset_log_std: 0.5  # Exp 19: one-shot std kick at the Stage 1.2 start (Exp 17's Stage 1.2 inherited std 0.21 from Stage 1.1's entropy collapse)
 early_exit: {bots: all, every_steps: 5000000, episodes: 10, consecutive: 3, min_win_rate: 0.96}
 action_bound_penalty: 0.1  # Exp 17: -0.1 * sum max(0,|raw|-1)^2 on aileron / elevator / rudder
 engagement_rules: v2  # Exp 19: nose-based ATA, 500-3000 ft / 3 deg kill cone, graded WEZ reward and danger

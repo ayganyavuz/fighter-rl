@@ -2182,7 +2182,7 @@ Per start in the pool (Win / Defeat / collision / crash): random 89.5 / 0 / 3.1 
 
 ### Exp 21: closest-point-of-approach (CPA) collision warning in any geometry (`collision_risk: cpa`), on top of Exp 20, v2 chain from scratch
 
-**Status:** implemented 2026-10-13, not launched yet. Configs `tasks/dogfight_sf_scratch/configs/exp21_stage1_{1_straight,2_mixed,4_stage4}.yaml` = the Exp 20 configs (45 degree opponent lock, 200-500 ft proximity penalty in every aspect) with one change, `collision_risk: cpa`.
+**Status:** launched 2026-10-13 on UHEM `cpu2dq`, in parallel with Exp 20 (same chain, so the two differ only in `collision_risk`): worktree `~/fighter-rl-exp21` @ `0551dab`, jobs 538093 (Stage 1.1) -> 538094 (Stage 1.2, `afterok`) -> 538095 (Stage 1.4, `afterok`), `slurm_stage.sh`, wandb offline, run dirs `tasks/dogfight_sf_scratch/train_dir/exp21_stage1_*` in that worktree. Results not yet in. Configs `tasks/dogfight_sf_scratch/configs/exp21_stage1_{1_straight,2_mixed,4_stage4}.yaml` = the Exp 20 configs (45 degree opponent lock, 200-500 ft proximity penalty in every aspect) with one change, `collision_risk: cpa`.
 
 **Change (designed with the user, 2026-10-13):** the early-warning part of `proximity_penalty` is replaced. Until Exp 20 it was a time-to-collision term for a mutual head-on only (both noses < 30 deg, TTC = distance / closure < 3 s, `-10 * ((3 - TTC) / 3)^2`). Now it is a closest-point-of-approach term in every geometry: with `r` the opponent's relative position and `v` its relative velocity (NED, ft and ft/s, the same vectors the reward already uses), assuming both aircraft keep their velocity,
 - `t_cpa = -(r . v) / |v|^2` (time to the closest approach, from minimising `|r + v t|^2`), `d_cpa = |r + v t_cpa|` (the miss distance);

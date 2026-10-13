@@ -21,7 +21,7 @@ from scipy.spatial.transform import Rotation as R
 from tasks.dogfight_sf_scratch.dogfight import SelfPlayDogfightEnv
 from tasks.dogfight_sf_scratch.eval_matchups import classify
 from tasks.dogfight_sf_scratch.experiment_config import load_experiment_config
-from tasks.dogfight_sf_scratch.observation import LEGACY_DIMS
+from tasks.dogfight_sf_scratch.observation import LEGACY_DIMS, geometry, nose_ned, read_state
 from tasks.dogfight_sf_scratch.policy_net import load_policy
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -49,6 +49,40 @@ def read_pose(fdm):
         "pitch": fdm["attitude/pitch-rad"] * 180.0 / np.pi, "yaw": fdm["attitude/psi-deg"],
         "kts": fdm["velocities/vc-kts"],
     }
+
+
+def kill_rule(env):
+    """(min_ft, max_ft, cone_deg, lock_deg, steps) of the env's engagement rules."""
+    if env.engagement_rules == "v2":
+        return env.WEZ_MIN_FT, env.WEZ_MAX_FT, env.KILL_CONE_DEG, env.OPP_LOCK_DEG, env.tracking_steps_to_win
+    return 0.0, 3000.0, 15.0, 15.0, env.tracking_steps_to_win
+
+
+def update_kill(counter, env, own, other, rule):
+    """The env's kill counter for one aircraft (+1 while its nose holds the other inside the cone, in range,
+    and the other is not holding it inside the lock angle; -1 otherwise), recomputed here from the states."""
+    lo, hi, cone, lock, _ = rule
+    g = geometry(own, other, nose=env.engagement_rules == "v2")
+    ata, opp_ata = np.degrees(g["ata"]), 180.0 - np.degrees(g["aa"])
+    ok = lo <= g["dist"] < hi and ata < cone and opp_ata >= lock
+    return (counter + 1 if ok else max(0, counter - 1)), ok
+
+
+def cone_strips(apex, axis, min_ft, max_ft, cone_deg, n=24):
+    """Rings at min / max range and edge lines of the kill cone, in the Rerun scene (metres, ENU)."""
+    axis = np.asarray(axis, dtype=float) / np.linalg.norm(axis)
+    u = np.cross(axis, [0.0, 0.0, 1.0] if abs(axis[2]) < 0.9 else [1.0, 0.0, 0.0])
+    u /= np.linalg.norm(u)
+    v = np.cross(axis, u)
+    ft, apex = 0.3048, np.asarray(apex, dtype=float)
+    ts = np.linspace(0.0, 2.0 * np.pi, n + 1)
+
+    def ring(d_ft):
+        d = d_ft * ft
+        return [apex + axis * d + (u * np.cos(t) + v * np.sin(t)) * d * np.tan(np.radians(cone_deg)) for t in ts]
+
+    r0, r1 = ring(min_ft), ring(max_ft)
+    return [r0, r1] + [[r0[k], r1[k]] for k in range(0, n, n // 8)]
 
 
 def act_str(a):
@@ -90,6 +124,8 @@ def main():
     # Rerun scene: line for line the one of tasks/dogfight/test.py (same app id, entity paths, model
     # logging, per-step Transform3D + full trail re-logged each step, telemetry every 5 steps, no
     # custom timeline / view coordinates). blue = test.py's agent_0, red = agent_1.
+    names = {"agent_1": Path(args.blue).stem, "agent_2": Path(args.red).stem}
+    rule = kill_rule(env)
     rr = None
     if not args.no_viewer:
         import rerun as rr
@@ -97,6 +133,7 @@ def main():
         rr.init("F16_Dogfight_Arena", spawn=True)
         rr.log("radar/agent_0/model", rr.Asset3D(path=str(REPO_ROOT / "static/f16.glb")))
         rr.log("radar/agent_1/model", rr.Asset3D(path=str(REPO_ROOT / "static/f16.glb")))
+        rr.log("bilgi", rr.TextDocument(f"MAVI (A0): {args.blue}\nKIRMIZI (A1): {args.red}\nconfig: {args.config}"), static=True)
 
     tally = {}
     clock = 0
@@ -104,6 +141,7 @@ def main():
         np.random.seed(args.seed + ep)
         obs, _ = env.reset()
         origin, trails, last_a, last_b, step = None, {"agent_0": [], "agent_1": []}, None, None, 0
+        kill = {"agent_1": 0, "agent_2": 0}
         while step < MAX_STEPS:
             actions = {"agent_1": act("agent_1", obs["agent_1"]), "agent_2": act("agent_2", obs["agent_2"])}
             obs, rewards, terms, truncs, infos = env.step(actions)
@@ -113,6 +151,10 @@ def main():
                 last_a = infos["agent_1"]
             if infos.get("agent_2", {}).get("reward_components"):
                 last_b = infos["agent_2"]
+            st = {a: read_state(env.fdms[a]) for a in ("agent_1", "agent_2")}
+            lock_on = {}
+            kill["agent_1"], lock_on["agent_1"] = update_kill(kill["agent_1"], env, st["agent_1"], st["agent_2"], rule)
+            kill["agent_2"], lock_on["agent_2"] = update_kill(kill["agent_2"], env, st["agent_2"], st["agent_1"], rule)
             if rr is not None:
                 poses = {"agent_0": read_pose(env.fdms["agent_1"]), "agent_1": read_pose(env.fdms["agent_2"])}
                 if origin is None:
@@ -133,13 +175,28 @@ def main():
                     trails[name].append(xyz[name])
                     if len(trails[name]) > 2:
                         rr.log(f"radar/{name}/rota", rr.LineStrips3D([trails[name]], colors=[color]))
+                    # label over the aircraft: checkpoint name + kill progress, in the team colour
+                    agent = "agent_1" if name == "agent_0" else "agent_2"
+                    rr.log(
+                        f"radar/{name}/etiket",
+                        rr.Points3D([[xyz[name][0], xyz[name][1], xyz[name][2] + 70.0]],
+                                    labels=[f"{names[agent]}  kill {kill[agent]}/{rule[4]}"], colors=[color], radii=[1.5]),
+                    )
+                    # kill cone from the nose (brighter while it holds the other aircraft in it)
+                    nose = nose_ned(st[agent]["phi"], st[agent]["theta"], st[agent]["psi"])
+                    cone_color = [255, 255, 80] if lock_on[agent] else color
+                    rr.log(
+                        f"radar/{name}/koni",
+                        rr.LineStrips3D(cone_strips(xyz[name], [nose[1], nose[0], -nose[2]], rule[0], rule[1], rule[2]),
+                                        colors=[cone_color]),
+                    )
                 if clock % 5 == 0:  # telemetry, same as test.py
                     mesafe_m = float(np.linalg.norm(np.array(xyz["agent_0"]) - np.array(xyz["agent_1"])))
                     odul_0 = float(rewards.get("agent_1", 0.0))
                     log_metni = (
                         f"Adim: {clock:04d} | Mesafe: {mesafe_m:05.0f}m | "
-                        f"A0 (A-E-T): {poses['agent_0']['kts']:03.0f}kts, {xyz['agent_0'][2]:05.0f}m, Act: {act_str(actions['agent_1'])} | "
-                        f"A1 (A-E-T): {poses['agent_1']['kts']:03.0f}kts, {xyz['agent_1'][2]:05.0f}m, Act: {act_str(actions['agent_2'])} | "
+                        f"A0 {names['agent_1']} kill {kill['agent_1']}/{rule[4]} (A-E-T): {poses['agent_0']['kts']:03.0f}kts, {xyz['agent_0'][2]:05.0f}m, Act: {act_str(actions['agent_1'])} | "
+                        f"A1 {names['agent_2']} kill {kill['agent_2']}/{rule[4]} (A-E-T): {poses['agent_1']['kts']:03.0f}kts, {xyz['agent_1'][2]:05.0f}m, Act: {act_str(actions['agent_2'])} | "
                         f"Odul: {odul_0:+05.2f}"
                     )
                     print(log_metni)
@@ -148,6 +205,8 @@ def main():
                     rr.log("telemetri/dogfight/irtifa_A0", rr.Scalars(xyz["agent_0"][2]))
                     rr.log("telemetri/dogfight/irtifa_A1", rr.Scalars(xyz["agent_1"][2]))
                     rr.log("telemetri/dogfight/odul_A0", rr.Scalars(odul_0))
+                    rr.log("telemetri/dogfight/kill_A0", rr.Scalars(float(kill["agent_1"])))
+                    rr.log("telemetri/dogfight/kill_A1", rr.Scalars(float(kill["agent_2"])))
             if args.speed > 0:
                 time.sleep(1.0 / 15.0 / args.speed)  # speed 2.0 (default) = test.py's sleep(4/120)
             if any(terms.values()) or any(truncs.values()) or "agent_1" not in obs or "agent_2" not in obs:

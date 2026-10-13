@@ -142,6 +142,7 @@ def main():
         obs, _ = env.reset()
         origin, trails, last_a, last_b, step = None, {"agent_0": [], "agent_1": []}, None, None, 0
         kill = {"agent_1": 0, "agent_2": 0}
+        ret = {"agent_1": 0.0, "agent_2": 0.0}  # episode return of the env's reward (the config's weights)
         while step < MAX_STEPS:
             actions = {"agent_1": act("agent_1", obs["agent_1"]), "agent_2": act("agent_2", obs["agent_2"])}
             obs, rewards, terms, truncs, infos = env.step(actions)
@@ -151,6 +152,9 @@ def main():
                 last_a = infos["agent_1"]
             if infos.get("agent_2", {}).get("reward_components"):
                 last_b = infos["agent_2"]
+            rew = {a: float(rewards.get(a, 0.0)) for a in ("agent_1", "agent_2")}
+            for a in ret:
+                ret[a] += rew[a]
             st = {a: read_state(env.fdms[a]) for a in ("agent_1", "agent_2")}
             lock_on = {}
             kill["agent_1"], lock_on["agent_1"] = update_kill(kill["agent_1"], env, st["agent_1"], st["agent_2"], rule)
@@ -180,7 +184,7 @@ def main():
                     rr.log(
                         f"radar/{name}/etiket",
                         rr.Points3D([[xyz[name][0], xyz[name][1], xyz[name][2] + 70.0]],
-                                    labels=[f"{names[agent]}  kill {kill[agent]}/{rule[4]}"], colors=[color], radii=[1.5]),
+                                    labels=[f"{names[agent]}  kill {kill[agent]}/{rule[4]}  r {rew[agent]:+.1f}  toplam {ret[agent]:+.0f}"], colors=[color], radii=[1.5]),
                     )
                     # kill cone from the nose (brighter while it holds the other aircraft in it)
                     nose = nose_ned(st[agent]["phi"], st[agent]["theta"], st[agent]["psi"])
@@ -192,12 +196,12 @@ def main():
                     )
                 if True:  # telemetry every step (test.py logs every 5th)
                     mesafe_m = float(np.linalg.norm(np.array(xyz["agent_0"]) - np.array(xyz["agent_1"])))
-                    odul_0 = float(rewards.get("agent_1", 0.0))
+                    odul_0 = rew["agent_1"]
                     log_metni = (
                         f"Adim: {clock:04d} | Mesafe: {mesafe_m:05.0f}m | "
                         f"A0 {names['agent_1']} kill {kill['agent_1']}/{rule[4]} (A-E-T): {poses['agent_0']['kts']:03.0f}kts, {xyz['agent_0'][2]:05.0f}m, Act: {act_str(actions['agent_1'])} | "
                         f"A1 {names['agent_2']} kill {kill['agent_2']}/{rule[4]} (A-E-T): {poses['agent_1']['kts']:03.0f}kts, {xyz['agent_1'][2]:05.0f}m, Act: {act_str(actions['agent_2'])} | "
-                        f"Odul: {odul_0:+05.2f}"
+                        f"Odul A0: {rew['agent_1']:+06.2f} (toplam {ret['agent_1']:+.0f}) | A1: {rew['agent_2']:+06.2f} (toplam {ret['agent_2']:+.0f})"
                     )
                     print(log_metni)
                     rr.log("telemetri/metin", rr.TextLog(log_metni, level=rr.TextLogLevel.INFO))
@@ -205,6 +209,9 @@ def main():
                     rr.log("telemetri/dogfight/irtifa_A0", rr.Scalars(xyz["agent_0"][2]))
                     rr.log("telemetri/dogfight/irtifa_A1", rr.Scalars(xyz["agent_1"][2]))
                     rr.log("telemetri/dogfight/odul_A0", rr.Scalars(odul_0))
+                    rr.log("telemetri/dogfight/odul_A1", rr.Scalars(rew["agent_2"]))
+                    rr.log("telemetri/dogfight/toplam_odul_A0", rr.Scalars(ret["agent_1"]))
+                    rr.log("telemetri/dogfight/toplam_odul_A1", rr.Scalars(ret["agent_2"]))
                     rr.log("telemetri/dogfight/kill_A0", rr.Scalars(float(kill["agent_1"])))
                     rr.log("telemetri/dogfight/kill_A1", rr.Scalars(float(kill["agent_2"])))
             if args.speed > 0:

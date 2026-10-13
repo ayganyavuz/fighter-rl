@@ -176,6 +176,25 @@ class SelfPlayDogfightEnv(BaseEnv):
         return 0.0
 
     @classmethod
+    def cpa_severity(cls, rel_pos, rel_vel):
+        """0..1 collision risk from the closest point of approach if both aircraft keep their velocity:
+        t_cpa = -(r.v)/|v|^2, d_cpa = |r + v t_cpa| (r: opponent relative position, v: its relative
+        velocity, same frame and units). 0 when diverging (t_cpa <= 0), beyond CPA_ONSET_S, or when the
+        pass misses by more than CPA_ZERO_FT; 1 for an immediate pass inside the collision radius."""
+        r = np.asarray(rel_pos, dtype=float)
+        v = np.asarray(rel_vel, dtype=float)
+        vv = float(np.dot(v, v))
+        if vv < 1e-6:
+            return 0.0
+        t = -float(np.dot(r, v)) / vv
+        if t <= 0.0 or t >= cls.CPA_ONSET_S:
+            return 0.0
+        d = float(np.linalg.norm(r + v * t))
+        f = ((cls.CPA_ONSET_S - t) / cls.CPA_ONSET_S) ** 2
+        g = min(max((cls.CPA_ZERO_FT - d) / (cls.CPA_ZERO_FT - cls.CPA_FULL_FT), 0.0), 1.0)
+        return f * g
+
+    @classmethod
     def v2_danger(cls, opp_ata_deg):
         """Danger penalty (<= 0) for the opponent's nose-to-us angle; only in 500-3000 ft."""
         if opp_ata_deg >= cls.DANGER_OUTER_DEG:
@@ -185,6 +204,9 @@ class SelfPlayDogfightEnv(BaseEnv):
         return cls.DANGER_KNEE + (cls.DANGER_MAX - cls.DANGER_KNEE) * (cls.DANGER_KNEE_DEG - opp_ata_deg) / cls.DANGER_KNEE_DEG
     HEAD_ON_CAP_FT = 3500.0
     TTC_ONSET_S = 3.0  # time-to-collision below which proximity_penalty starts ramping
+    # collision_risk "cpa" (Exp 21): closest point of approach of the straight-line extrapolation,
+    # severity ((ONSET - t_cpa) / ONSET)^2 x clip((ZERO - d_cpa) / (ZERO - FULL), 0, 1), any geometry.
+    CPA_ONSET_S, CPA_FULL_FT, CPA_ZERO_FT = 5.0, 200.0, 800.0
 
     # ic_mode="mixed" (Exp 11.9): training with a fully-random IC generator never
     # produces the aligned, sustained NEUTRAL/OFFENSIVE/DEFENSIVE geometries used
@@ -255,6 +277,7 @@ class SelfPlayDogfightEnv(BaseEnv):
         engagement_rules="v1",
         opp_lock_deg=None,
         proximity_all_aspects=False,
+        collision_risk="ttc",
         legacy_obs=None,
         info_mode="full",
         scripted_prob=0.05,
@@ -311,6 +334,12 @@ class SelfPlayDogfightEnv(BaseEnv):
         # proximity_penalty's 200-500 ft term in every aspect (Exp 20); False = only while the opponent's
         # ATA < 90 deg (Exp 19 and earlier).
         self.proximity_all_aspects = bool(proximity_all_aspects)
+        # The early-warning part of proximity_penalty: "ttc" = time-to-collision for a mutual head-on
+        # (both noses < 30 deg, TTC < 3 s; Exp 20 and earlier), "cpa" = closest point of approach in any
+        # geometry (Exp 21, see cpa_severity).
+        if collision_risk not in ("ttc", "cpa"):
+            raise ValueError(f"collision_risk must be 'ttc' or 'cpa', got '{collision_risk}'")
+        self.collision_risk = collision_risk
         # "random" | "neutral" | "offensive" | "defensive" | "mixed" (Exp 11.9):
         # samples one of the four per episode reset, see _get_initial_conditions.
         # External callers (eval_advanced.py, rollout debug scripts) also set
@@ -1452,7 +1481,9 @@ class SelfPlayDogfightEnv(BaseEnv):
             close_severity = self.proximity_close_severity(current_dist, opp_ata_rad, self.proximity_all_aspects)
 
             ttc_severity = 0.0
-            if is_mutual_headon and closure_fps > 0:
+            if self.collision_risk == "cpa":
+                ttc_severity = self.cpa_severity(los_vector, v2_vector - v1_vector)
+            elif is_mutual_headon and closure_fps > 0:
                 ttc = current_dist / closure_fps
                 if ttc < self.TTC_ONSET_S:
                     ttc_severity = ((self.TTC_ONSET_S - ttc) / self.TTC_ONSET_S) ** 2

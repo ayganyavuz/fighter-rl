@@ -1,0 +1,64 @@
+name: exp21_stage1_4_stage4
+reward_weights:
+  survival_reward: 0.0
+  g_limit_penalty: 1.0
+  action_penalty: 1.0
+  offensive_reward: 1.0
+  delta_energy_reward: 0.1
+  distance_reward: 0.0  # Exp 17: no closing reward after Stage 1.1
+  wez_reward: 1.0
+  crash_penalty: 3.0  # Exp 19: x3 (+-300 / -300)
+  out_of_bounds_penalty: 1.0
+  victory_reward: 3.0  # Exp 19: x3 (+-300 / -300)
+  defeat_penalty: 3.0  # Exp 19: x3 (+-300 / -300)
+  danger_penalty: 1.0
+  collision_penalty: 3.0  # Exp 19: x3 (+-300 / -300)
+  proximity_penalty: 1.0
+  roll_penalty: 5.0  # Exp 17: raised from 1.0
+  low_altitude_penalty: 1.0
+  time_penalty: 1.0
+  energy_trend_penalty: 1.0
+  recovery_reward: 1.0
+offensive_gate_outer_ft: 30000.0
+offensive_gate_span_ft: 24000.0
+activation_fn: relu
+net_arch:
+  pi: [256, 128, 64]
+  vf: [256, 256, 128]
+lr: 0.0003
+n_steps: 1024
+n_epochs: 5
+batch_size: 16384
+gamma: 0.99
+num_vec_envs: 256
+clip_reward: 10.0
+temporal_stack_lags: [100, 50, 2, 1, 0]
+ent_coef: 0.003  # Exp 15 ran 0.001; Exp 17 raises it (see EXPERIMENTS.md, Exp 17 third change)
+total_timesteps: 100000000
+dummy_opponent: false
+opponent_behavior: straight  # ignored in league mode
+ic_mode: mixed
+init_from_checkpoint: tasks/dogfight_sf_scratch/train_dir/exp21_stage1_2_mixed/final_policy.pt
+league: true
+league_snapshot_freq: 5000000
+symmetric_wez: true
+reset_log_std: 0.5
+action_bound_penalty: 0.1  # Exp 17: -0.1 * sum max(0,|raw|-1)^2 on aileron / elevator / rudder
+engagement_rules: v2  # Exp 19: nose-based ATA, 500-3000 ft / 3 deg kill cone, graded WEZ reward and danger
+obs_version: v3  # Exp 19: nose-based ATA / AA + tanh(ATA / 8 deg) features
+tracking_steps_to_win: 5  # Exp 19: 5 consecutive kill-cone steps (Exp 17: 16)
+opp_lock_deg: 45  # Exp 20: no kill and no WEZ reward while the opponent's nose is within 45 deg of us (ramp 45 -> 55; Exp 19: 10 -> 20)
+proximity_all_aspects: true  # Exp 20: the 200-500 ft proximity penalty (0 -> -10 per step) also when we are behind the opponent
+collision_risk: cpa  # Exp 21: closest-point-of-approach warning (onset 5 s, 200 -> 800 ft) in any geometry, replaces the mutual head-on TTC term
+notes: >
+  Exp 21 = Exp 20 + collision_risk cpa; Exp 20 = Exp 19 + opp_lock_deg 45 + proximity_all_aspects; Exp 19 copy of the Exp 17 config of stage1_4_stage4 (see EXPERIMENTS.md, Exp 17): same settings as the current stage1_4_stage4 plus
+  action_bound_penalty 0.1 (raw-action overshoot penalty), run chain exp21_stage1_1 -> 1_2 -> 1_4.
+  Original notes follow.
+  Stage 1.4 = the Exp 12.3.4 run (20260930_010732, its config.json is the source of the
+  values here): the Stage 4 reward set (survival_reward 0, danger / collision / proximity /
+  roll / low-altitude / time / energy-trend / recovery all 1.0), mixed initial conditions,
+  ent_coef 0.001, reset_log_std 0.5. Warm start from Stage 1.2's final policy (Stage 1.3 is skipped; the
+  original came from the widened league-trained Stage 3), so the league pool starts from a
+  dummy-trained policy. Observation lags differ from the original
+  ([100,50,3,2,1,0] on 28-dim frames): v2 uses [100,50,2,1,0] on the 23-dim own and 22-dim
+  target frames (294-dim total).

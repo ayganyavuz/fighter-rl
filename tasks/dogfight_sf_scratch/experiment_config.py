@@ -92,6 +92,9 @@ class DogfightExperimentConfig:
     # proximity_penalty's 200-500 ft term (up to -10 per step) in every aspect, also when we are behind the
     # opponent (Exp 20); False = only while the opponent's ATA < 90 deg (Exp 19 and earlier).
     proximity_all_aspects: bool = False
+    # Early-warning part of proximity_penalty: "ttc" = mutual head-on time-to-collision (both noses < 30
+    # deg, onset 3 s; Exp 20 and earlier), "cpa" = closest point of approach in any geometry (Exp 21).
+    collision_risk: str = "ttc"
     # Early exit (bot_eval.EarlyExitObserver): every `every_steps` env steps the newest policy
     # snapshot is played deterministically against the scripted `bots` (list of names, or "all"),
     # `episodes` per (bot, initial-condition) cell; once the win rate is >= `min_win_rate`
@@ -151,6 +154,8 @@ class DogfightExperimentConfig:
                     raise FileNotFoundError(f"league_extra_seeds '{path}' does not exist")
         if self.obs_version not in ("v1", "v2", "v3"):
             raise ValueError(f"obs_version '{self.obs_version}' not in ('v1', 'v2', 'v3')")
+        if self.collision_risk not in ("ttc", "cpa"):
+            raise ValueError(f"collision_risk '{self.collision_risk}' not in ('ttc', 'cpa')")
         if self.engagement_rules not in ("v1", "v2"):
             raise ValueError(f"engagement_rules '{self.engagement_rules}' not in ('v1', 'v2')")
         if self.early_exit is not None:

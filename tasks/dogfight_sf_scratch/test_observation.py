@@ -297,6 +297,23 @@ def test_proximity_all_aspects():
     assert E(render_mode="none", dummy_opponent=True, proximity_all_aspects=True).proximity_all_aspects is True
 
 
+def test_cpa_severity():
+    """Closest-point-of-approach risk: tail overtake straight at the target (no offset) vs with a lateral
+    offset, diverging, beyond the onset, a wide miss, and no relative motion."""
+    from tasks.dogfight_sf_scratch.dogfight import SelfPlayDogfightEnv as E
+
+    v = (-290.0, 0.0, 0.0)  # closing at 290 ft/s along north
+    assert E.cpa_severity((1500.0, 0.0, 0.0), v) == 0.0  # t_cpa 5.17 s, beyond the 5 s onset
+    t = 900.0 / 290.0; f = ((5.0 - t) / 5.0) ** 2
+    assert abs(E.cpa_severity((900.0, 0.0, 0.0), v) - f) < 1e-9  # dead ahead: d_cpa 0 -> g = 1
+    assert abs(E.cpa_severity((900.0, 300.0, 0.0), v) - f * (800.0 - 300.0) / 600.0) < 1e-9  # 300 ft miss
+    assert E.cpa_severity((900.0, 1000.0, 0.0), v) == 0.0  # misses by 1000 ft
+    assert E.cpa_severity((900.0, 0.0, 0.0), (290.0, 0.0, 0.0)) == 0.0  # diverging
+    assert E.cpa_severity((900.0, 0.0, 0.0), (0.0, 0.0, 0.0)) == 0.0  # no relative motion
+    assert E(render_mode="none", dummy_opponent=True).collision_risk == "ttc"
+    assert E(render_mode="none", dummy_opponent=True, collision_risk="cpa").collision_risk == "cpa"
+
+
 def test_engagement_rules_v2_env_smoke():
     """A v2 / v3 env runs, keeps the legacy (velocity-based) cache next to the nose-based one, and
     the default rules stay v1."""

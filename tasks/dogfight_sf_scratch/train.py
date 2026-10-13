@@ -59,6 +59,7 @@ def env_kwargs_from_config(cfg, pool_dir):
         engagement_rules=cfg.engagement_rules,
         opp_lock_deg=cfg.opp_lock_deg,
         proximity_all_aspects=cfg.proximity_all_aspects,
+        collision_risk=cfg.collision_risk,
     )
 
 

@@ -102,6 +102,7 @@ def play_cell(task):
         tracking_steps_to_win=cfg.tracking_steps_to_win,
         engagement_rules=cfg.engagement_rules,
         opp_lock_deg=cfg.opp_lock_deg,
+        proximity_all_aspects=cfg.proximity_all_aspects,
         legacy_obs={"agent_2": legacy_b} if legacy_b else None,
     )
     env.ic_mode = ic

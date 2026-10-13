@@ -58,6 +58,7 @@ def env_kwargs_from_config(cfg, pool_dir):
         tracking_steps_to_win=cfg.tracking_steps_to_win,
         engagement_rules=cfg.engagement_rules,
         opp_lock_deg=cfg.opp_lock_deg,
+        proximity_all_aspects=cfg.proximity_all_aspects,
     )
 
 

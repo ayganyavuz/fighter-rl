@@ -89,6 +89,9 @@ class DogfightExperimentConfig:
     # engagement_rules v2 only: opponent ATA (deg) below which a kill does not count and the WEZ reward
     # ramp starts (ramp width 10 deg). None = the env default 10 (Exp 19); Exp 20 uses 45.
     opp_lock_deg: float | None = None
+    # proximity_penalty's 200-500 ft term (up to -10 per step) in every aspect, also when we are behind the
+    # opponent (Exp 20); False = only while the opponent's ATA < 90 deg (Exp 19 and earlier).
+    proximity_all_aspects: bool = False
     # Early exit (bot_eval.EarlyExitObserver): every `every_steps` env steps the newest policy
     # snapshot is played deterministically against the scripted `bots` (list of names, or "all"),
     # `episodes` per (bot, initial-condition) cell; once the win rate is >= `min_win_rate`

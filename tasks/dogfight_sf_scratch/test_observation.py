@@ -284,6 +284,19 @@ def test_opp_lock_deg():
     assert env.opp_lock_deg == 45.0 and env.opp_ramp_end_deg == 55.0
 
 
+def test_proximity_all_aspects():
+    """The 200-500 ft proximity term: by default only while the opponent's ATA < 90 deg, with
+    proximity_all_aspects also from behind (opponent ATA ~180 deg); never outside 200-500 ft."""
+    from tasks.dogfight_sf_scratch.dogfight import SelfPlayDogfightEnv as E
+
+    behind, ahead = np.radians(170.0), np.radians(20.0)
+    assert E.proximity_close_severity(350.0, ahead) == 0.5 and E.proximity_close_severity(350.0, behind) == 0.0
+    assert E.proximity_close_severity(350.0, behind, True) == 0.5 and E.proximity_close_severity(200.0, behind, True) == 1.0
+    assert E.proximity_close_severity(500.0, behind, True) == 0.0 and E.proximity_close_severity(150.0, behind, True) == 0.0
+    assert E(render_mode="none", dummy_opponent=True).proximity_all_aspects is False
+    assert E(render_mode="none", dummy_opponent=True, proximity_all_aspects=True).proximity_all_aspects is True
+
+
 def test_engagement_rules_v2_env_smoke():
     """A v2 / v3 env runs, keeps the legacy (velocity-based) cache next to the nose-based one, and
     the default rules stay v1."""

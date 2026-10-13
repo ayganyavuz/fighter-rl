@@ -48,8 +48,9 @@ engagement_rules: v2  # Exp 19: nose-based ATA, 500-3000 ft / 3 deg kill cone, g
 obs_version: v3  # Exp 19: nose-based ATA / AA + tanh(ATA / 8 deg) features
 tracking_steps_to_win: 5  # Exp 19: 5 consecutive kill-cone steps (Exp 17: 16)
 opp_lock_deg: 45  # Exp 20: no kill and no WEZ reward while the opponent's nose is within 45 deg of us (ramp 45 -> 55; Exp 19: 10 -> 20)
+proximity_all_aspects: true  # Exp 20: the 200-500 ft proximity penalty (0 -> -10 per step) also when we are behind the opponent
 notes: >
-  Exp 20 = Exp 19 + opp_lock_deg 45; Exp 19 copy of the Exp 17 config of stage1_4_stage4 (see EXPERIMENTS.md, Exp 17): same settings as the current stage1_4_stage4 plus
+  Exp 20 = Exp 19 + opp_lock_deg 45 + proximity_all_aspects; Exp 19 copy of the Exp 17 config of stage1_4_stage4 (see EXPERIMENTS.md, Exp 17): same settings as the current stage1_4_stage4 plus
   action_bound_penalty 0.1 (raw-action overshoot penalty), run chain exp20_stage1_1 -> 1_2 -> 1_4.
   Original notes follow.
   Stage 1.4 = the Exp 12.3.4 run (20260930_010732, its config.json is the source of the

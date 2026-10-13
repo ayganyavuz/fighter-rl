@@ -166,6 +166,15 @@ class SelfPlayDogfightEnv(BaseEnv):
             aim = cls.GUIDE_MAX * min(max((cls.GUIDE_END_DEG - ata_deg) / (cls.GUIDE_END_DEG - cls.KILL_CONE_DEG), 0.0), 1.0)
         return ramp * aim
 
+    @staticmethod
+    def proximity_close_severity(dist_ft, opp_ata_rad, all_aspects=False):
+        """0..1 severity of the 200-500 ft proximity term: (500 - d) / 300 inside 200-500 ft. By default only
+        when the opponent's ATA is < 90 deg (not when we are clearly behind it); all_aspects (Exp 20) drops
+        that condition, so a tail chase drifting inside 500 ft is penalised too."""
+        if 200.0 <= dist_ft < 500.0 and (all_aspects or opp_ata_rad < np.pi / 2.0):
+            return (500.0 - dist_ft) / 300.0
+        return 0.0
+
     @classmethod
     def v2_danger(cls, opp_ata_deg):
         """Danger penalty (<= 0) for the opponent's nose-to-us angle; only in 500-3000 ft."""
@@ -245,6 +254,7 @@ class SelfPlayDogfightEnv(BaseEnv):
         tracking_steps_to_win=16,
         engagement_rules="v1",
         opp_lock_deg=None,
+        proximity_all_aspects=False,
         legacy_obs=None,
         info_mode="full",
         scripted_prob=0.05,
@@ -298,6 +308,9 @@ class SelfPlayDogfightEnv(BaseEnv):
         # starts; the ramp keeps its 10 deg width (Exp 19: 10 -> 20, Exp 20: 45 -> 55).
         self.opp_lock_deg = self.OPP_LOCK_DEG if opp_lock_deg is None else float(opp_lock_deg)
         self.opp_ramp_end_deg = self.opp_lock_deg + (self.OPP_RAMP_END_DEG - self.OPP_LOCK_DEG)
+        # proximity_penalty's 200-500 ft term in every aspect (Exp 20); False = only while the opponent's
+        # ATA < 90 deg (Exp 19 and earlier).
+        self.proximity_all_aspects = bool(proximity_all_aspects)
         # "random" | "neutral" | "offensive" | "defensive" | "mixed" (Exp 11.9):
         # samples one of the four per episode reset, see _get_initial_conditions.
         # External callers (eval_advanced.py, rollout debug scripts) also set
@@ -1430,14 +1443,13 @@ class SelfPlayDogfightEnv(BaseEnv):
             # Proximity/collision risk (Exp 11.9): one knob, two triggers blended
             # by severity (whichever is worse wins) --
             #  - close_severity: raw closeness backstop, unchanged from before
-            #    (200-500ft, any aspect that isn't clearly behind the opponent).
+            #    (200-500ft, any aspect that isn't clearly behind the opponent; every aspect
+            #    with proximity_all_aspects, Exp 20).
             #  - ttc_severity: early warning for a fast mutual head-on closure
             #    (time-to-collision < TTC_ONSET_S), so a "chicken game" merge
             #    starts costing well before the old 500ft gate, not just in the
             #    last fraction of a second before impact.
-            close_severity = 0.0
-            if current_dist >= 200.0 and current_dist < 500.0 and opp_ata_rad < (90.0 * np.pi / 180.0):
-                close_severity = (500.0 - current_dist) / 300.0
+            close_severity = self.proximity_close_severity(current_dist, opp_ata_rad, self.proximity_all_aspects)
 
             ttc_severity = 0.0
             if is_mutual_headon and closure_fps > 0:

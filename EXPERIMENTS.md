@@ -2160,7 +2160,7 @@ Per start in the pool (Win / Defeat / collision / crash): random 89.5 / 0 / 3.1 
 
 ### Exp 20: 45-degree opponent lock (`opp_lock_deg` 10 -> 45) + 200-500 ft proximity penalty in every aspect (`proximity_all_aspects`), v2 chain from scratch
 
-**Status:** redesigned 2026-10-13. The first launch (only the 45 degree rule, jobs 538047 / 538048 / 538049 @ `7fb196b`) was stopped by the user at ~43.5M steps of Stage 1.1 and its run dir kept as `aborted_exp20_stage1_1_straight`; its results are below and are the reason for the second change. New launch 2026-10-13 on UHEM `cpu2dq`: worktree `~/fighter-rl-exp20` @ `6084eef`, jobs 538065 (Stage 1.1) -> 538066 (Stage 1.2, `afterok`) -> 538067 (Stage 1.4, `afterok`), `slurm_stage.sh`, wandb offline, run dirs `tasks/dogfight_sf_scratch/train_dir/exp20_stage1_*`. Configs `tasks/dogfight_sf_scratch/configs/exp20_stage1_{1_straight,2_mixed,4_stage4}.yaml` = the Exp 19 configs (including the Stage 1.2 `reset_log_std` 0.5 and the mixed ICs in Stages 1.1 / 1.2) with exactly two changes, `opp_lock_deg: 45` and `proximity_all_aspects: true`. Results not yet in.
+**Status:** redesigned 2026-10-13. The first launch (only the 45 degree rule, jobs 538047 / 538048 / 538049 @ `7fb196b`) was stopped by the user at ~43.5M steps of Stage 1.1 and its run dir kept as `aborted_exp20_stage1_1_straight`; its results are below and are the reason for the second change. New launch 2026-10-13 on UHEM `cpu2dq`: worktree `~/fighter-rl-exp20` @ `6084eef`, jobs 538065 (Stage 1.1) -> 538066 (Stage 1.2, `afterok`) -> 538067 (Stage 1.4, `afterok`), `slurm_stage.sh`, wandb offline, run dirs `tasks/dogfight_sf_scratch/train_dir/exp20_stage1_*`. Configs `tasks/dogfight_sf_scratch/configs/exp20_stage1_{1_straight,2_mixed,4_stage4}.yaml` = the Exp 19 configs (including the Stage 1.2 `reset_log_std` 0.5 and the mixed ICs in Stages 1.1 / 1.2) with exactly two changes, `opp_lock_deg: 45` and `proximity_all_aspects: true`. **Stopped by the user on 2026-10-13 at 54.3M steps of Stage 1.1** (538065 cancelled, 538066 / 538067 never started); results and reasons in the last section below.
 
 **Changes (both decided by the user, 2026-10-13):**
 1. **45 degree opponent lock.** Under `engagement_rules` v2 a kill-cone step only counts when the opponent's nose is at least `opp_lock_deg` away from us (Exp 19: 10 deg, now 45 deg), for both sides (`symmetric_wez`), and the WEZ reward ramp moves with it (0 at 45 deg, full from 55 deg; Exp 19: 10 -> 20; kill and reward stay consistent: no WEZ reward in the opponent's forward 45 deg). The danger penalty (opponent ATA < 30 deg) is unchanged. Env / config parameter `opp_lock_deg` (default 10 = Exp 19), test `test_opp_lock_deg`.
@@ -2179,6 +2179,38 @@ Per start in the pool (Win / Defeat / collision / crash): random 89.5 / 0 / 3.1 
 **Risks:** (a) Stage 1.1 against the `straight` bot needs a merge and a turn onto the tail for every head-on start (longer episodes, see the first launch); (b) more timeouts; (c) defensively, turning the nose into the attacker (own ATA < 45 deg) now blocks the opponent's kill entirely, which may make "turn into the threat and hold" a strong but passive defence; (d) the proximity term now also costs a close tail position inside 500 ft, where no kill counts anyway, so it should only push the policy back to 500-3000 ft; (e) the evaluation (78-pool, bots) is comparable to Exp 19 except for these two rules.
 
 **Evaluation plan:** as Exp 19 (78-pool + 6 bots under the Exp 20 rules, aim times, collision / crash rate, training collision trend), plus the head-on study (NEUTRAL, all 78 opponents x 10), the DEFENSIVE collision study and the collision-geometry classification (head-on / tail / crossing) for direct comparison with Exp 19 and the first launch.
+
+**Results of the relaunch and stop (2026-10-13; Stage 1.1 only, stopped at 54.3M steps).**
+
+*Early-exit evaluations* (40 deterministic episodes vs `straight`): 5.5M 95% (2 collisions, NEUTRAL), 10.5M 100%, 15.5M 97.5% (1, DEFENSIVE), 20.4M 100%, 25.4M 97.5% (1, DEFENSIVE), 30.4M 97.5% (1, OFFENSIVE), 35.4M 100%, 40.4M 97.5% (1, NEUTRAL), 45.4M 100%, 50.3M 97.5% (1, NEUTRAL). From 20M on the results alternate between 40/40 and 39/40 with one collision; the streak never got past 1/3, so the 100%-three-in-a-row gate was out of reach. Over the first four evaluations (5.5-20.4M) the relaunch had 3 failed episodes, the first launch (45 degree rule only) 8 and Exp 19 7.
+
+*Training (stochastic, 10M windows; collision share = -mean `collision_penalty` / 300):*
+
+| Window | Run | Win | NEUTRAL | DEFENSIVE | Collisions | `proximity_penalty` | Episode length | `g_limit_penalty` | std |
+|---|---|---|---|---|---|---|---|---|---|
+| 10-20M | Exp 20 relaunch | 0.970 | 0.959 | 0.973 | 2.7% | -8.7 | 753 | -12.5 | 0.61 |
+| | Exp 20 first launch | 0.974 | 0.918 | 0.989 | 2.3% | -7.2 | 802 | -2.0 | 0.59 |
+| | Exp 19 | 0.983 | 0.956 | 0.994 | 1.6% | -4.1 | 693 | -1.7 | 0.60 |
+| 20-30M | Exp 20 relaunch | 0.990 | 0.990 | 0.976 | 0.9% | -4.9 | 704 | -8.8 | 0.49 |
+| | Exp 20 first launch | 0.976 | 0.950 | 0.980 | 2.3% | -5.2 | 715 | -4.0 | 0.48 |
+| | Exp 19 | 0.986 | 0.961 | 0.990 | 1.4% | -3.5 | 632 | -1.8 | 0.48 |
+| 30-40M | Exp 20 relaunch | 0.984 | 0.984 | 0.974 | 1.6% | -5.1 | 676 | -7.2 | 0.42 |
+| | Exp 20 first launch | 0.992 | 0.965 | 0.994 | 0.8% | -4.3 | 663 | -1.9 | 0.41 |
+| | Exp 19 | 0.981 | 0.970 | 0.972 | 1.8% | -3.0 | 643 | -4.2 | 0.40 |
+| 40-50M | Exp 20 relaunch | 0.992 | 0.993 | 0.992 | 0.75% | -3.1 | 652 | -3.6 | 0.38 |
+| | Exp 20 first launch (to 43.5M) | 0.989 | 0.981 | 0.994 | 1.1% | -3.2 | 664 | -1.4 | 0.38 |
+| | Exp 19 | 0.990 | 0.971 | 0.981 | 1.0% | -2.9 | 632 | -4.3 | 0.36 |
+| 50-54M | Exp 20 relaunch | 0.989 | 0.985 | 0.990 | 1.1% | -2.5 | 646 | -2.3 | 0.36 |
+| | Exp 19 (50-60M) | 0.990 | 0.972 | 0.990 | 0.96% | -3.2 | 615 | -2.0 | 0.33 |
+
+The NEUTRAL (head-on) start became the best of the three runs (win 0.98-0.99), but the overall training collision rate is not lower than Exp 19's (both ~1% from 40M on). The aspect-independent proximity term was visibly paid (-8.7 early, then falling as the policy stayed out of the 200-500 ft band more), and the `g_limit_penalty` rose to -12..-17 per episode around 10-20M (other runs -2..-4) and came back to ~-2 by 50M (not explained; possibly sharp manoeuvres to leave the band).
+
+*DEFENSIVE collision study* (25.4M snapshot, 400 DEFENSIVE episodes vs `straight`; 396 wins, 4 collisions; wins pass at a median minimum distance of 2133 ft, only 5% inside 500 ft): two **crossings during the turn back towards the bot** (steps 179-193: own ATA 30-43 deg, opponent ATA 11-43 deg, closing 1000-1350 ft/s, elevator held at -1 for 100+ steps with no evasive input, own speed down to 180 kt in one case, a 5200 ft dive onto the bot in the other) and two **tail overtakes** (steps 554-610: behind the bot at ~150 kt more speed, own ATA 5-9 deg so no kill counted, full throttle until ~60 steps before, closing 250-320 ft/s; throttle cut and aileron inputs only inside ~600 ft). In all four the mutual head-on TTC term never fired (one angle always outside its 30 deg gate) and the 200-500 ft band penalty started only 0.1-1.2 s before the impact. This is the design input of Exp 21 (closest-point-of-approach warning in any geometry).
+
+*Side finding, roll* (vs `straight`, 30 mixed-start episodes per policy, deterministic and stochastic alike): Exp 20 first launch @25M / @40M, Exp 19 Stage 1.1 @15M and Exp 19 Stage 1.4 final all fly ~10 full rolls per episode (median 5-8, ~13 per 1000 steps, mean roll rate 65-80 deg/s) with **no aileron saturation** (raw |aileron| never above 1). Exp 17's overshoot penalty removed the saturation, but the roll count stays above the 12.3.4@55M reference (5.1) and Exp 17's pre-registered gate (<= ~7), which was never measured on Exp 17 itself. Candidate cause (not checked): `roll_penalty` is scaled by `(1 - closeness)` and is zero inside ~6000 ft, where most of the episode is flown. Not addressed yet.
+
+**Why stopped / verdict:** the Stage 1.1 plateau (one collision in every second evaluation; NEUTRAL solved, DEFENSIVE / tail and crossing collisions left) made the gate unreachable before the 125M cap, and Exp 21 (this config plus the CPA warning) was already running in parallel, so the user stopped Exp 20 to save the remaining ~70M steps of Stage 1.1 and the two later stages. Partial verdict on the hypothesis: the 45 degree rule removed the head-on press (head-on collision type gone, NEUTRAL win 0.99), but together with the aspect-independent 200-500 ft term it did **not** bring the collision rate below Exp 19's; the remaining collisions are crossings and tail overtakes that a distance band cannot catch in time. Consequence for Exp 21: it can be compared with Exp 20 only on Stage 1.1 up to 54M; there is no Exp 20 Stage 1.2 / 1.4 baseline.
+
 
 ### Exp 21: closest-point-of-approach (CPA) collision warning in any geometry (`collision_risk: cpa`), on top of Exp 20, v2 chain from scratch
 

@@ -122,7 +122,7 @@ def main():
         return np.concatenate([a, np.zeros(env.action_dim - len(a), dtype=np.float32)]) if len(a) < env.action_dim else a
 
     # Rerun scene: line for line the one of tasks/dogfight/test.py (same app id, entity paths, model
-    # logging, per-step Transform3D + full trail re-logged each step, telemetry every 5 steps, no
+    # logging, per-step Transform3D + full trail re-logged each step, telemetry every step (test.py: every 5th), no
     # custom timeline / view coordinates). blue = test.py's agent_0, red = agent_1.
     names = {"agent_1": Path(args.blue).stem, "agent_2": Path(args.red).stem}
     rule = kill_rule(env)
@@ -190,7 +190,7 @@ def main():
                         rr.LineStrips3D(cone_strips(xyz[name], [nose[1], nose[0], -nose[2]], rule[0], rule[1], rule[2]),
                                         colors=[cone_color]),
                     )
-                if clock % 5 == 0:  # telemetry, same as test.py
+                if True:  # telemetry every step (test.py logs every 5th)
                     mesafe_m = float(np.linalg.norm(np.array(xyz["agent_0"]) - np.array(xyz["agent_1"])))
                     odul_0 = float(rewards.get("agent_1", 0.0))
                     log_metni = (

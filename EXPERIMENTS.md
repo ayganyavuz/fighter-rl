@@ -2214,7 +2214,7 @@ The NEUTRAL (head-on) start became the best of the three runs (win 0.98-0.99), b
 
 ### Exp 21: closest-point-of-approach (CPA) collision warning in any geometry (`collision_risk: cpa`), on top of Exp 20, v2 chain from scratch
 
-**Status:** launched 2026-10-13 on UHEM `cpu2dq`, in parallel with Exp 20 (same chain, so the two differ only in `collision_risk`): worktree `~/fighter-rl-exp21` @ `0551dab`, jobs 538093 (Stage 1.1) -> 538094 (Stage 1.2, `afterok`) -> 538095 (Stage 1.4, `afterok`), `slurm_stage.sh`, wandb offline, run dirs `tasks/dogfight_sf_scratch/train_dir/exp21_stage1_*` in that worktree. Results not yet in. Configs `tasks/dogfight_sf_scratch/configs/exp21_stage1_{1_straight,2_mixed,4_stage4}.yaml` = the Exp 20 configs (45 degree opponent lock, 200-500 ft proximity penalty in every aspect) with one change, `collision_risk: cpa`.
+**Status:** launched 2026-10-13 on UHEM `cpu2dq`, in parallel with Exp 20 (same chain, so the two differ only in `collision_risk`): worktree `~/fighter-rl-exp21` @ `0551dab`, jobs 538093 (Stage 1.1) -> 538094 (Stage 1.2, `afterok`) -> 538095 (Stage 1.4, `afterok`), `slurm_stage.sh`, wandb offline, run dirs `tasks/dogfight_sf_scratch/train_dir/exp21_stage1_*` in that worktree. Stage 1.1 finished (gate met at 30.4M, see below); Stages 1.2 / 1.4 running. Configs `tasks/dogfight_sf_scratch/configs/exp21_stage1_{1_straight,2_mixed,4_stage4}.yaml` = the Exp 20 configs (45 degree opponent lock, 200-500 ft proximity penalty in every aspect) with one change, `collision_risk: cpa`.
 
 **Change (designed with the user, 2026-10-13):** the early-warning part of `proximity_penalty` is replaced. Until Exp 20 it was a time-to-collision term for a mutual head-on only (both noses < 30 deg, TTC = distance / closure < 3 s, `-10 * ((3 - TTC) / 3)^2`). Now it is a closest-point-of-approach term in every geometry: with `r` the opponent's relative position and `v` its relative velocity (NED, ft and ft/s, the same vectors the reward already uses), assuming both aircraft keep their velocity,
 - `t_cpa = -(r . v) / |v|^2` (time to the closest approach, from minimising `|r + v t|^2`), `d_cpa = |r + v t_cpa|` (the miss distance);
@@ -2229,3 +2229,32 @@ Code: `SelfPlayDogfightEnv.cpa_severity`, env / config parameter `collision_risk
 **Risks:** (a) straight-line extrapolation in a turning fight: measured only against the straight bot so far, to be re-measured on Stage 1.4 self-play data; (b) the term may reward staying out of the 500-3000 ft kill band if the opponent closes on us; (c) total per-step proximity penalty up to -10 now applies more often, which interacts with the `g_limit_penalty` rise seen in Exp 20 (sharp manoeuvres to leave the band).
 
 **Evaluation plan:** as Exp 20, plus the same offline check of the CPA term on Stage 1.4 self-play episodes (false-alarm rate) and the collision-geometry classification.
+
+**Stage 1.1 result (2026-10-13): the 100% gate was met at 30.4M steps, the first time in the v2 chains.** Early-exit evaluations (40 deterministic episodes vs `straight`): 5.5M, 10.5M and 15.5M 95% each (the same two episodes, one NEUTRAL and one DEFENSIVE, collided three times in a row: the evaluation uses fixed seeds, so this was one systematic case per start, not noise), then 20.4M 100%, 25.4M 100%, 30.4M 100% -> streak 3/3, stage stopped at 30.7M steps and exported `final_policy.pt`; Stage 1.2 (538094) started automatically. For comparison, Exp 17, both Exp 19 launches and both Exp 20 launches never met this gate (Exp 17 / 19 ran to the 125M cap, Exp 20 was stopped at 43.5M / 54.3M with one collision in every second evaluation).
+
+*Training (stochastic, 5M windows; collision share = -mean `collision_penalty` / 300), vs the Exp 20 relaunch and Exp 19 at the same steps:*
+
+| Window | Run | Win | NEUTRAL | DEFENSIVE | Collisions | `proximity_penalty` | Episode length | `g_limit_penalty` | std |
+|---|---|---|---|---|---|---|---|---|---|
+| 0-5M | Exp 21 | 0.41 | 0.33 | 0.36 | 5.7% | -41.4 | 1477 | -6.0 | 0.92 |
+| | Exp 20 | 0.41 | 0.32 | 0.36 | 5.2% | -20.3 | 1503 | -5.7 | 0.92 |
+| | Exp 19 | 0.42 | 0.35 | 0.37 | 4.5% | -4.9 | 1465 | -6.4 | 0.92 |
+| 5-10M | Exp 21 | 0.97 | 0.92 | 0.99 | 1.8% | -21.2 | 910 | -2.7 | 0.76 |
+| | Exp 20 | 0.96 | 0.91 | 0.98 | 3.6% | -10.3 | 895 | -4.6 | 0.76 |
+| | Exp 19 | 0.97 | 0.95 | 0.98 | 2.2% | -4.8 | 879 | -2.0 | 0.76 |
+| 10-15M | Exp 21 | 0.99 | 0.94 | 1.00 | 1.2% | -15.9 | 752 | -2.7 | 0.64 |
+| | Exp 20 | 0.97 | 0.95 | 0.98 | 2.8% | -9.0 | 766 | -9.2 | 0.64 |
+| | Exp 19 | 0.98 | 0.95 | 0.99 | 1.8% | -4.4 | 720 | -1.7 | 0.64 |
+| 15-20M | Exp 21 | 0.99 | 0.98 | 1.00 | 0.7% | -10.4 | 709 | -4.1 | 0.54 |
+| | Exp 20 | 0.97 | 0.97 | 0.97 | 2.6% | -8.3 | 740 | -15.9 | 0.57 |
+| | Exp 19 | 0.98 | 0.96 | 0.99 | 1.5% | -3.7 | 667 | -1.8 | 0.56 |
+| 20-25M | Exp 21 | 0.99 | 0.98 | 1.00 | 0.8% | -9.5 | 696 | -4.1 | 0.48 |
+| | Exp 20 | 0.99 | 0.99 | 0.98 | 0.9% | -5.1 | 721 | -8.8 | 0.51 |
+| | Exp 19 | 0.98 | 0.97 | 0.99 | 1.5% | -3.3 | 635 | -1.9 | 0.50 |
+| 25-30M | Exp 21 | 1.00 | 0.99 | 0.99 | **0.3%** | -7.1 | 682 | -3.2 | 0.44 |
+| | Exp 20 | 0.99 | 0.99 | 0.97 | 1.0% | -4.7 | 688 | -8.8 | 0.46 |
+| | Exp 19 | 0.99 | 0.96 | 0.99 | 1.3% | -3.7 | 630 | -1.7 | 0.45 |
+
+Reading: from 5M on Exp 21 has the lowest training collision rate in every window (1.8 -> 1.2 -> 0.7 -> 0.8 -> 0.3%; Exp 20 0.9-3.6%, Exp 19 1.3-2.2%), only the first 5M (while the new term is being learnt, `proximity_penalty` -41) is slightly worse. All starts are at 0.98-1.00 win from 15M on (NEUTRAL was 0.92-0.94 at 5-15M, then caught up). The `g_limit_penalty` stays at the Exp 19 level (-2.7..-4.1) instead of Exp 20's -9..-16, consistent with the guess that Exp 20's hard manoeuvres came from leaving the 500 ft band late; an early warning avoids them. `proximity_penalty` (now the combined band + CPA term, not logged separately) falls from -41 to -7 per episode as the policy stops flying collision courses; it stays above the other runs partly because the CPA term exists at all. Episode length as Exp 20 (~680-700, ~50 steps longer than Exp 19, the 45 degree rule), std on the same curve in all three runs (0.92 -> 0.44; Stage 1.2 re-inflates it to 0.5).
+
+Partial reading of the hypothesis (Stage 1.1 only, against the straight bot): supported so far: collisions clearly below Exp 20 and Exp 19, the gate met, no g-load side effect, no loss of kills. The decisive test is Stage 1.4 (self-play; Exp 19's training collision rate rose to 12% there), plus the planned false-alarm check of the CPA term on self-play episodes.

@@ -153,10 +153,13 @@ class SelfPlayDogfightEnv(BaseEnv):
     CLOSING_REWARD_MIN_FT = 1000.0  # no positive closing reward inside this range
 
     @classmethod
-    def v2_wez_reward(cls, ata_deg, opp_ata_deg):
-        """Graded WEZ reward: opponent-lock ramp (0 below 10 deg, full from 20) times our own aim
-        term (kill cone 8..14, guidance 3..0 up to 20 deg). Only meaningful in 500-3000 ft."""
-        ramp = min(max((opp_ata_deg - cls.OPP_LOCK_DEG) / (cls.OPP_RAMP_END_DEG - cls.OPP_LOCK_DEG), 0.0), 1.0)
+    def v2_wez_reward(cls, ata_deg, opp_ata_deg, lock_deg=None, ramp_end_deg=None):
+        """Graded WEZ reward: opponent-lock ramp (0 below lock_deg, full from ramp_end_deg; defaults
+        10 / 20) times our own aim term (kill cone 8..14, guidance 3..0 up to 20 deg). Only meaningful
+        in 500-3000 ft."""
+        lock = cls.OPP_LOCK_DEG if lock_deg is None else lock_deg
+        end = cls.OPP_RAMP_END_DEG if ramp_end_deg is None else ramp_end_deg
+        ramp = min(max((opp_ata_deg - lock) / (end - lock), 0.0), 1.0)
         if ata_deg < cls.KILL_CONE_DEG:
             aim = cls.WEZ_BASE + cls.WEZ_PER_DEG * (cls.KILL_CONE_DEG - ata_deg)
         else:
@@ -241,6 +244,7 @@ class SelfPlayDogfightEnv(BaseEnv):
         use_rudder=True,
         tracking_steps_to_win=16,
         engagement_rules="v1",
+        opp_lock_deg=None,
         legacy_obs=None,
         info_mode="full",
         scripted_prob=0.05,
@@ -290,6 +294,10 @@ class SelfPlayDogfightEnv(BaseEnv):
         if engagement_rules not in ("v1", "v2"):
             raise ValueError(f"engagement_rules must be 'v1' or 'v2', got '{engagement_rules}'")
         self.engagement_rules = engagement_rules
+        # v2 only: opponent ATA below which a kill does not count (both sides) and the WEZ reward ramp
+        # starts; the ramp keeps its 10 deg width (Exp 19: 10 -> 20, Exp 20: 45 -> 55).
+        self.opp_lock_deg = self.OPP_LOCK_DEG if opp_lock_deg is None else float(opp_lock_deg)
+        self.opp_ramp_end_deg = self.opp_lock_deg + (self.OPP_RAMP_END_DEG - self.OPP_LOCK_DEG)
         # "random" | "neutral" | "offensive" | "defensive" | "mixed" (Exp 11.9):
         # samples one of the four per episode reset, see _get_initial_conditions.
         # External callers (eval_advanced.py, rollout debug scripts) also set
@@ -1329,12 +1337,12 @@ class SelfPlayDogfightEnv(BaseEnv):
                 wez_reward = 0.0
                 if in_rng:
                     danger_p = self.v2_danger(opp_ata_deg_w) * self.reward_weights.get("danger_penalty", 0.0)
-                    wez_reward = self.v2_wez_reward(ata_deg_w, opp_ata_deg_w) * self.reward_weights["wez_reward"]
+                    wez_reward = self.v2_wez_reward(ata_deg_w, opp_ata_deg_w, self.opp_lock_deg, self.opp_ramp_end_deg) * self.reward_weights["wez_reward"]
                 step_reward += danger_p + wez_reward
                 self.reward_components[agent_id]["danger_penalty"] = danger_p
                 # Kill cone: in range, nose within 3 deg, and the opponent is not holding us
                 # inside OPP_LOCK_DEG (then our WEZ does not count at all).
-                if in_rng and ata_deg_w < self.KILL_CONE_DEG and opp_ata_deg_w >= self.OPP_LOCK_DEG:
+                if in_rng and ata_deg_w < self.KILL_CONE_DEG and opp_ata_deg_w >= self.opp_lock_deg:
                     self.tracking_time[agent_id] += 1
                 else:
                     self.tracking_time[agent_id] = max(0, self.tracking_time[agent_id] - 1)
@@ -1468,7 +1476,7 @@ class SelfPlayDogfightEnv(BaseEnv):
                     opp_in_wez = (
                         self.WEZ_MIN_FT <= current_dist < self.WEZ_MAX_FT
                         and np.degrees(cache2["ata_n_rad"]) < self.KILL_CONE_DEG
-                        and np.degrees(cache2["opp_ata_n_rad"]) >= self.OPP_LOCK_DEG
+                        and np.degrees(cache2["opp_ata_n_rad"]) >= self.opp_lock_deg
                     )
                 else:
                     opp_ata = self._step_cache["agent_2"]["ata_rad"]

@@ -1,0 +1,58 @@
+name: exp20_stage1_1_straight
+reward_weights:
+  survival_reward: 0.0
+  g_limit_penalty: 1.0
+  action_penalty: 1.0
+  offensive_reward: 1.0
+  delta_energy_reward: 0.1
+  distance_reward: 1.0
+  wez_reward: 1.0
+  crash_penalty: 3.0  # Exp 19: x3 (+-300 / -300)
+  out_of_bounds_penalty: 1.0
+  victory_reward: 3.0  # Exp 19: x3 (+-300 / -300)
+  defeat_penalty: 3.0  # Exp 19: x3 (+-300 / -300)
+  danger_penalty: 1.0
+  collision_penalty: 3.0  # Exp 19: x3 (+-300 / -300)
+  proximity_penalty: 1.0
+  roll_penalty: 5.0  # Exp 17: raised from 1.0
+  low_altitude_penalty: 1.0
+  time_penalty: 1.0
+  energy_trend_penalty: 1.0
+  recovery_reward: 1.0
+offensive_gate_outer_ft: 30000.0
+offensive_gate_span_ft: 24000.0
+activation_fn: relu
+net_arch:
+  pi: [256, 128, 64]
+  vf: [256, 256, 128]
+lr: 0.0003
+n_steps: 1024
+n_epochs: 5
+batch_size: 16384
+gamma: 0.99
+num_vec_envs: 256
+clip_reward: 10.0
+temporal_stack_lags: [100, 50, 2, 1, 0]
+ent_coef: 0.0
+total_timesteps: 125000000
+dummy_opponent: true
+opponent_behavior: straight
+league_snapshot_freq: 5000000  # periodic .pt snapshots (evaluation checkpoints), no league
+early_exit: {bots: [straight], every_steps: 5000000, episodes: 10, consecutive: 3, min_win_rate: 1.0}
+action_bound_penalty: 0.1  # Exp 17: -0.1 * sum max(0,|raw|-1)^2 on aileron / elevator / rudder
+ic_mode: mixed  # Exp 19: random 55 / offensive 10 / neutral 15 / defensive 20 % (Exp 17 Stages 1.1-1.2: random only)
+engagement_rules: v2  # Exp 19: nose-based ATA, 500-3000 ft / 3 deg kill cone, graded WEZ reward and danger
+obs_version: v3  # Exp 19: nose-based ATA / AA + tanh(ATA / 8 deg) features
+tracking_steps_to_win: 5  # Exp 19: 5 consecutive kill-cone steps (Exp 17: 16)
+opp_lock_deg: 45  # Exp 20: no kill and no WEZ reward while the opponent's nose is within 45 deg of us (ramp 45 -> 55; Exp 19: 10 -> 20)
+notes: >
+  Exp 20 = Exp 19 + opp_lock_deg 45; Exp 19 copy of the Exp 17 config of stage1_1_straight (see EXPERIMENTS.md, Exp 17): same settings as the current stage1_1_straight plus
+  action_bound_penalty 0.1 (raw-action overshoot penalty), run chain exp20_stage1_1 -> 1_2 -> 1_4.
+  Original notes follow.
+  Stage 1.1 of the v2 scratch chain (TEAM_ENGAGEMENT.md): cold start against the single
+  predictable straight-flying dummy, on the v2 observation (OBSERVATION_DESIGN.md) and 4-dim
+  action (rudder). Reward = the Exp 12.3.4 reward set in full (every term on; survival_reward 0)
+  from the first stage on. ent_coef 0, 30k/24k gate, ReLU. 1024 steps x 256 envs (Exp 7.3p's
+  recipe, Sample Factory). Early exit: every 5M steps the newest snapshot plays the straight
+  dummy deterministically (10 episodes per initial-condition cell); 3 evaluations in a row at
+  100% wins end the stage. total_timesteps 125M is the cap.

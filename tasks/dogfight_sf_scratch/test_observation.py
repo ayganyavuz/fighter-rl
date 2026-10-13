@@ -272,6 +272,18 @@ def test_engagement_rules_v2_shaping():
     assert E.v2_wez_reward(20.0, 25.0) == 0.0 and E.v2_wez_reward(40.0, 25.0) == 0.0
 
 
+def test_opp_lock_deg():
+    """opp_lock_deg moves both the kill gate and the WEZ reward ramp (width 10 deg); default 10."""
+    from tasks.dogfight_sf_scratch.dogfight import SelfPlayDogfightEnv as E
+
+    assert E.v2_wez_reward(0.0, 45.0, 45.0, 55.0) == 0.0 and abs(E.v2_wez_reward(0.0, 50.0, 45.0, 55.0) - 7.0) < 1e-9
+    assert abs(E.v2_wez_reward(0.0, 55.0, 45.0, 55.0) - 14.0) < 1e-9 and E.v2_wez_reward(0.0, 30.0, 45.0, 55.0) == 0.0
+    env = E(render_mode="none", dummy_opponent=True, engagement_rules="v2")
+    assert env.opp_lock_deg == 10.0 and env.opp_ramp_end_deg == 20.0
+    env = E(render_mode="none", dummy_opponent=True, engagement_rules="v2", opp_lock_deg=45)
+    assert env.opp_lock_deg == 45.0 and env.opp_ramp_end_deg == 55.0
+
+
 def test_engagement_rules_v2_env_smoke():
     """A v2 / v3 env runs, keeps the legacy (velocity-based) cache next to the nose-based one, and
     the default rules stay v1."""

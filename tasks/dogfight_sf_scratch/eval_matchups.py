@@ -101,6 +101,7 @@ def play_cell(task):
         use_rudder=cfg.use_rudder,
         tracking_steps_to_win=cfg.tracking_steps_to_win,
         engagement_rules=cfg.engagement_rules,
+        opp_lock_deg=cfg.opp_lock_deg,
         legacy_obs={"agent_2": legacy_b} if legacy_b else None,
     )
     env.ic_mode = ic

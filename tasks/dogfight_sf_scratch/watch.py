@@ -54,7 +54,7 @@ def read_pose(fdm):
 def kill_rule(env):
     """(min_ft, max_ft, cone_deg, lock_deg, steps) of the env's engagement rules."""
     if env.engagement_rules == "v2":
-        return env.WEZ_MIN_FT, env.WEZ_MAX_FT, env.KILL_CONE_DEG, env.OPP_LOCK_DEG, env.tracking_steps_to_win
+        return env.WEZ_MIN_FT, env.WEZ_MAX_FT, env.KILL_CONE_DEG, env.opp_lock_deg, env.tracking_steps_to_win
     return 0.0, 3000.0, 15.0, 15.0, env.tracking_steps_to_win
 
 
@@ -112,7 +112,7 @@ def main():
         render_mode="none", reward_weights=cfg.reward_weights,
         offensive_gate_outer_ft=cfg.offensive_gate_outer_ft, offensive_gate_span_ft=cfg.offensive_gate_span_ft,
         ic_mode=args.ic, temporal_stack_lags=cfg.temporal_stack_lags, obs_version=cfg.obs_version,
-        use_rudder=cfg.use_rudder, tracking_steps_to_win=cfg.tracking_steps_to_win, engagement_rules=cfg.engagement_rules, legacy_obs=legacy or None,
+        use_rudder=cfg.use_rudder, tracking_steps_to_win=cfg.tracking_steps_to_win, engagement_rules=cfg.engagement_rules, opp_lock_deg=cfg.opp_lock_deg, legacy_obs=legacy or None,
     )
 
     def act(agent, obs):

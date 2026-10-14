@@ -66,6 +66,16 @@ def obs_dim(lags=DEFAULT_LAGS, version="v2"):
     return (OWN_DIM + ed) * n + N_EXTRA_ENEMIES * ed + N_FRIENDS * FRIEND_DIM + N_FLAGS
 
 
+def team_input_columns(lags=DEFAULT_LAGS, version="v2"):
+    """Indices of the inputs that are always zero in 1v1: the extra enemy and friend slots and their
+    validity flags (the target flag excluded)."""
+    ed = enemy_dim(version)
+    start = (OWN_DIM + ed) * len(lags)
+    slots = list(range(start, start + N_EXTRA_ENEMIES * ed + N_FRIENDS * FRIEND_DIM))
+    flags_start = start + len(slots)
+    return slots + list(range(flags_start + 1, flags_start + N_FLAGS))
+
+
 def read_state(fdm):
     """Snapshot of the JSBSim properties the observation needs."""
     return {

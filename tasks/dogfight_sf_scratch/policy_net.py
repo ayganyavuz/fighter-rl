@@ -71,6 +71,14 @@ class DogfightPolicyNet(nn.Module):
         action = mean if deterministic else mean + torch.randn_like(mean) * self.log_std.exp()
         return np.clip(action[0].numpy(), -1.0, 1.0), None
 
+    @torch.no_grad()
+    def zero_input_columns(self, columns):
+        """Zero the first-layer weights (policy and value) of the given inputs: a 1v1 policy never saw
+        its extra enemy / friend inputs non-zero, so those weights are still at their random init."""
+        idx = torch.as_tensor(list(columns), dtype=torch.long)
+        for mlp in (self.mlp_extractor.policy_net, self.mlp_extractor.value_net):
+            mlp[0].weight[:, idx] = 0.0
+
     # --- serialization -------------------------------------------------------
 
     def save_pt(self, path):

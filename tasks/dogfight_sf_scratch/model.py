@@ -18,6 +18,7 @@ from sample_factory.model.actor_critic import ActorCritic
 from sample_factory.model.model_utils import model_device
 from sample_factory.utils.utils import log
 
+from tasks.dogfight_sf_scratch.observation import team_input_columns
 from tasks.dogfight_sf_scratch.policy_net import DogfightPolicyNet, load_policy
 
 
@@ -55,6 +56,9 @@ class DogfightActorCritic(ActorCritic):
             if cfg.dogfight_reset_log_std is not None:
                 with torch.no_grad():
                     self.net.log_std.fill_(math.log(cfg.dogfight_reset_log_std))
+            if getattr(cfg, "dogfight_zero_team_inputs", False):
+                # team run from a 1v1 policy (TEAM_TRAINING_DESIGN.md, section 4): start 1v1-identical
+                self.net.zero_input_columns(team_input_columns(cfg.dogfight_lags, "v3"))
         else:
             self.net = DogfightPolicyNet(
                 obs_dim, act_dim, cfg.dogfight_pi_layers, cfg.dogfight_vf_layers, cfg.dogfight_activation

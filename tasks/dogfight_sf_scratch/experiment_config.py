@@ -112,6 +112,12 @@ class DogfightExperimentConfig:
     # step 0 as clean-trained "legacy" opponents (snap_legacy_<name>.zip), next to the
     # init_from_checkpoint snapshot. Their obs layout must match the learner's.
     league_extra_seeds: list[str] = field(default_factory=list)
+    # Team training (Exp 22, TEAM_TRAINING_DESIGN.md): N blue learners (shared policy, Sample Factory
+    # multi-agent, team_env_wrapper.TeamDogfightSFEnv) against M red aircraft flown by the league.
+    # Keys: scenarios ({"2v1": weight, ...}, drawn per episode) plus TeamDogfightEnv arguments
+    # (red_anchor_paths, anchor_prob, team_kill_share, team_death_share, team_win_bonus,
+    # episode_time_s, retarget_s, target_mix). None = 1v1 (DogfightSFEnv). Needs league and v2 rules.
+    team: dict | None = None
     notes: str = ""
 
     def __post_init__(self):
@@ -168,6 +174,19 @@ class DogfightExperimentConfig:
                 raise ValueError(f"early_exit.bots must be 'all' or a non-empty list of {valid}, got {bots!r}")
             if self.early_exit.get("every_steps", 0) % self.league_snapshot_freq:
                 raise ValueError("early_exit.every_steps must be a multiple of league_snapshot_freq")
+        if self.team is not None:
+            allowed = {"scenarios", "red_anchor_paths", "anchor_prob", "team_kill_share", "team_death_share",
+                       "team_win_bonus", "episode_time_s", "retarget_s", "target_mix"}
+            unknown = set(self.team) - allowed
+            if unknown:
+                raise ValueError(f"team: unknown keys {sorted(unknown)}")
+            if not self.team.get("scenarios"):
+                raise ValueError("team.scenarios must name at least one scenario")
+            if not self.league or self.engagement_rules != "v2" or self.noise is not None:
+                raise ValueError("team needs league, engagement_rules v2 and no noise")
+            for path in self.team.get("red_anchor_paths", []):
+                if not Path(path).exists():
+                    raise FileNotFoundError(f"team.red_anchor_paths '{path}' does not exist")
         if self.reset_log_std is not None:
             if not self.init_from_checkpoint:
                 raise ValueError(
@@ -194,7 +213,7 @@ def load_experiment_config(name_or_path: str, eval_only: bool = False) -> Dogfig
     raw = yaml.safe_load(path.read_text())
     raw["activation_fn"] = ACTIVATIONS[raw["activation_fn"]]
     if eval_only:
-        for key in ("init_from_checkpoint", "league", "symmetric_wez", "reset_log_std", "league_extra_seeds"):
+        for key in ("init_from_checkpoint", "league", "symmetric_wez", "reset_log_std", "league_extra_seeds", "team"):
             raw.pop(key, None)
     return DogfightExperimentConfig(**raw)
 

@@ -25,10 +25,13 @@ from sample_factory.cfg.arguments import parse_full_cfg, parse_sf_args
 from sample_factory.envs.env_utils import register_env
 from sample_factory.algo.utils.misc import ExperimentStatus
 from sample_factory.train import make_runner
+from sample_factory.utils.utils import str2bool
 
 from tasks.dogfight_sf_scratch.experiment_config import config_to_dict, load_experiment_config
+from tasks.dogfight_sf_scratch.observation import DEFAULT_LAGS
 from tasks.dogfight_sf_scratch.policy_net import load_policy
 from tasks.dogfight_sf_scratch.env_wrapper import DogfightSFEnv
+from tasks.dogfight_sf_scratch.team_env_wrapper import MAX_BLUE, TeamDogfightSFEnv
 from sample_factory.algo.learning.learner import Learner
 from tasks.dogfight_sf_scratch.bot_eval import BotEvalObserver, EarlyExitObserver, run_final_eval
 from tasks.dogfight_sf_scratch.league import LeagueSnapshotObserver, export_latest_checkpoint
@@ -67,6 +70,11 @@ def make_dogfight_env(full_env_name, sf_cfg, env_config, render_mode=None):
     exp_cfg = load_experiment_config(sf_cfg.dogfight_config)
     env_id = getattr(env_config, "env_id", None) if env_config is not None else None
     seed = None if env_id is None else (sf_cfg.seed or 0) * 100_003 + env_id
+    if exp_cfg.team is not None:
+        return TeamDogfightSFEnv(
+            env_kwargs_from_config(exp_cfg, sf_cfg.dogfight_pool_dir), exp_cfg.team, sf_cfg.dogfight_pool_dir,
+            seed=seed, action_bound_penalty=exp_cfg.action_bound_penalty,
+        )
     return DogfightSFEnv(
         env_kwargs_from_config(exp_cfg, sf_cfg.dogfight_pool_dir), seed=seed,
         action_bound_penalty=exp_cfg.action_bound_penalty,
@@ -87,12 +95,16 @@ def add_dogfight_args(parser):
     p.add_argument("--dogfight_activation", type=str, default="relu")
     p.add_argument("--dogfight_pi_layers", type=int, nargs="*", default=[256, 128, 64])
     p.add_argument("--dogfight_vf_layers", type=int, nargs="*", default=[256, 256, 128])
+    p.add_argument("--dogfight_zero_team_inputs", type=str2bool, default=False,
+                   help="warm start of a team run: zero the extra enemy / friend input weights")
+    p.add_argument("--dogfight_lags", type=int, nargs="*", default=list(DEFAULT_LAGS))
     p.add_argument("--dogfight_learner_threads", type=int, default=16)
     p.add_argument("--dogfight_inference_threads", type=int, default=4)
 
 
 def build_sf_argv(cfg, args, experiment, train_dir, pool_dir):
-    samples_per_update = cfg.n_steps * cfg.num_vec_envs
+    # team runs: MAX_BLUE agent slots per env, each one a sample per step (inactive ones are masked)
+    samples_per_update = cfg.n_steps * cfg.num_vec_envs * (MAX_BLUE if cfg.team is not None else 1)
     if samples_per_update % cfg.batch_size:
         raise ValueError(f"n_steps*num_vec_envs={samples_per_update} not divisible by batch_size={cfg.batch_size}")
     if cfg.num_vec_envs % args.num_workers:
@@ -144,6 +156,11 @@ def build_sf_argv(cfg, args, experiment, train_dir, pool_dir):
         argv.append(f"--dogfight_init_policy={cfg.init_from_checkpoint}")
     if cfg.reset_log_std is not None:
         argv.append(f"--dogfight_reset_log_std={cfg.reset_log_std}")
+    if cfg.team is not None and cfg.init_from_checkpoint:
+        if cfg.obs_version != "v3":
+            raise ValueError("team runs use observation v3")
+        argv += ["--dogfight_zero_team_inputs=True", "--dogfight_lags",
+                 *map(str, cfg.temporal_stack_lags or DEFAULT_LAGS)]
     return argv
 
 

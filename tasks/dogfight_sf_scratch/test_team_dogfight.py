@@ -113,6 +113,60 @@ def test_team_env_runs(scenarios=((2, 1), (2, 3), (3, 3))):
         print(f"  {nb}v{nr}: {steps} steps, {env.team_stats}")
 
 
+def test_zero_team_inputs():
+    """After zeroing, the policy ignores the extra enemy / friend inputs and is unchanged on 1v1 inputs."""
+    from tasks.dogfight_sf_scratch.observation import DEFAULT_LAGS, team_input_columns
+
+    torch.manual_seed(1)
+    dim = obs_dim(version="v3")
+    net = DogfightPolicyNet(dim, 4, [64, 32], [64, 32])
+    cols = team_input_columns(DEFAULT_LAGS, "v3")
+    assert len(cols) == 2 * 24 + 2 * 10 + 4 and max(cols) == dim - 1 and min(cols) == (23 + 24) * 5
+    x1v1 = torch.rand(8, dim)
+    x1v1[:, cols] = 0.0
+    before_pi, before_v = net.action_mean(x1v1), net.value(x1v1)
+    net.zero_input_columns(cols)
+    assert torch.equal(before_pi, net.action_mean(x1v1)) and torch.equal(before_v, net.value(x1v1))
+    xteam = x1v1.clone()
+    xteam[:, cols] = torch.rand(8, len(cols))
+    assert torch.equal(net.action_mean(xteam), before_pi) and torch.equal(net.value(xteam), before_v)
+
+
+def test_sf_wrapper_slots(episodes=4):
+    """3 slots always; empty slots end on step 1 then stay inactive; a slot that ended reports done once;
+    the team stats come once per episode; the wrapper resets itself with every slot active again."""
+    from tasks.dogfight_sf_scratch.team_env_wrapper import MAX_BLUE, TeamDogfightSFEnv
+
+    pool, path = _pool_dir()
+    policy = _load_opponent_policy(path)
+    kw = _env_kwargs()
+    kw.pop("info_mode")
+    team_cfg = {"scenarios": {"2v1": 1.0, "3v2": 1.0}, "red_anchor_paths": [path], "episode_time_s": 40.0}
+    env = TeamDogfightSFEnv(kw, team_cfg, pool, seed=3)
+    obs, infos = env.reset()
+    assert len(obs) == MAX_BLUE and all(i["is_active"] for i in infos)
+    done_eps, active, ends, step = 0, [True] * MAX_BLUE, [0] * MAX_BLUE, 0
+    scenario, team_reports = env._scenario, 0
+    while done_eps < episodes:
+        acts = [policy.predict(o, deterministic=False)[0] for o in obs]
+        obs, r, te, tr, infos = env.step(acts)
+        step += 1
+        for i in range(MAX_BLUE):
+            if not active[i]:
+                assert r[i] == 0.0 and not te[i] and not tr[i], (i, step)
+            if te[i] or tr[i]:
+                ends[i] += 1
+            if i >= scenario[0] and step == 1:
+                assert te[i] and not infos[i]["is_active"]
+            team_reports += "team/win" in infos[i].get("episode_extra_stats", {})
+            active[i] = infos[i]["is_active"]
+        if all(active) and any(a or b for a, b in zip(te, tr)) and step > 1:  # an end + all active = auto-reset
+            assert all(e == 1 for e in ends), ends
+            assert team_reports == 1
+            print(f"  {scenario[0]}v{scenario[1]}: {step} steps")
+            done_eps, step, ends, team_reports, scenario = done_eps + 1, 0, [0] * MAX_BLUE, 0, env._scenario
+
+
 if __name__ == "__main__":
     for name, fn in list(globals().items()):
         if name.startswith("test_") and callable(fn):

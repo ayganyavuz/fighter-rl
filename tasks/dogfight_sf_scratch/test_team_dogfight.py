@@ -136,6 +136,29 @@ def test_red_kinds():
         print(f"  {kind} ({label}): {env.team_stats}")
 
 
+def test_team_start_policy():
+    """1v1 policies entering a team setup (anchors, the league seed) ignore the team inputs, act as before on
+    1v1 inputs, and the process-shared 1v1 policy object is not modified."""
+    from tasks.dogfight_sf_scratch.observation import DEFAULT_LAGS, team_input_columns
+    from tasks.dogfight_sf_scratch.team_dogfight import load_team_anchor
+
+    _, path = _pool_dir()
+    shared = _load_opponent_policy(path)
+    before = {k: v.clone() for k, v in shared.state_dict().items()}
+    anchor = load_team_anchor(path, DEFAULT_LAGS)
+    assert anchor is not shared and load_team_anchor(path, DEFAULT_LAGS) is anchor
+    assert all(torch.equal(before[k], v) for k, v in shared.state_dict().items())
+    cols = team_input_columns(DEFAULT_LAGS, "v3")
+    x = torch.rand(4, obs_dim(version="v3"))
+    x[:, cols] = 0.0
+    xt = x.clone()
+    xt[:, cols] = torch.rand(4, len(cols))
+    with torch.no_grad():
+        assert torch.equal(anchor.action_mean(x), shared.action_mean(x))
+        assert torch.equal(anchor.action_mean(xt), anchor.action_mean(x))
+        assert not torch.equal(shared.action_mean(xt), shared.action_mean(x))
+
+
 def test_zero_team_inputs():
     """After zeroing, the policy ignores the extra enemy / friend inputs and is unchanged on 1v1 inputs."""
     from tasks.dogfight_sf_scratch.observation import DEFAULT_LAGS, team_input_columns

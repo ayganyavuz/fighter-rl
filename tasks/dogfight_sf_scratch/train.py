@@ -31,6 +31,7 @@ from tasks.dogfight_sf_scratch.experiment_config import config_to_dict, load_exp
 from tasks.dogfight_sf_scratch.observation import DEFAULT_LAGS
 from tasks.dogfight_sf_scratch.policy_net import load_policy
 from tasks.dogfight_sf_scratch.env_wrapper import DogfightSFEnv
+from tasks.dogfight_sf_scratch.team_dogfight import team_start_policy
 from tasks.dogfight_sf_scratch.team_env_wrapper import MAX_BLUE, TeamDogfightSFEnv
 from sample_factory.algo.learning.learner import Learner
 from tasks.dogfight_sf_scratch.bot_eval import BotEvalObserver, EarlyExitObserver, run_final_eval
@@ -212,9 +213,10 @@ def main():
     if cfg.league:
         # Seed the pool with the warm-start policy as-is (reset_log_std only
         # re-inflates the learner), mirroring ppo_training's snap_000000000000.zip.
-        load_policy(cfg.init_from_checkpoint, _activation_name(cfg)).save_pt(
-            os.path.join(pool_dir, "snap_000000000000.pt")
-        )
+        seed = load_policy(cfg.init_from_checkpoint, _activation_name(cfg))
+        if cfg.team is not None:  # the learner's own start: team inputs zeroed (model.py)
+            seed = team_start_policy(seed, cfg.temporal_stack_lags or DEFAULT_LAGS)
+        seed.save_pt(os.path.join(pool_dir, "snap_000000000000.pt"))
 
     sf_argv = build_sf_argv(cfg, args, experiment, args.train_dir, pool_dir)
     # Not run_dir/config.json: Sample Factory owns that file (its own cfg, which

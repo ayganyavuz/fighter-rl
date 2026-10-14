@@ -23,7 +23,8 @@ import numpy as np
 from tasks.dogfight_sf_scratch.experiment_config import load_experiment_config
 from tasks.dogfight_sf_scratch.observation import nose_ned
 from tasks.dogfight_sf_scratch.policy_net import load_policy
-from tasks.dogfight_sf_scratch.team_dogfight import TeamDogfightEnv
+from tasks.dogfight_sf_scratch.observation import DEFAULT_LAGS
+from tasks.dogfight_sf_scratch.team_dogfight import TeamDogfightEnv, team_start_policy
 from tasks.dogfight_sf_scratch.team_env_wrapper import parse_scenarios, team_outcome
 from tasks.dogfight_sf_scratch.watch import LAT_TO_M, aircraft_quat, cone_strips, read_pose
 
@@ -42,10 +43,11 @@ def env_kwargs(cfg):
                 proximity_all_aspects=cfg.proximity_all_aspects, collision_risk=cfg.collision_risk)
 
 
-def warm_start_pool(init_path):
-    """A league pool as at training step 0: the warm-start policy as snap_000000000000."""
+def warm_start_pool(init_path, lags):
+    """A league pool as at training step 0: the warm-start policy (team inputs zeroed, as train.py seeds
+    it) as snap_000000000000."""
     pool = tempfile.mkdtemp(prefix="watch_team_pool_")
-    load_policy(init_path).save_pt(os.path.join(pool, "snap_000000000000.pt"))
+    team_start_policy(load_policy(init_path), lags).save_pt(os.path.join(pool, "snap_000000000000.pt"))
     return pool
 
 
@@ -72,9 +74,11 @@ def main():
         scenarios, weights = parse_scenarios({args.scenario: 1.0})
     if args.red_kind:
         team_cfg["red_mix"] = {args.red_kind: 1.0}
+    lags = cfg.temporal_stack_lags or DEFAULT_LAGS
     blue_path = args.blue or cfg.init_from_checkpoint
-    blue = load_policy(blue_path)
-    pool = args.pool or warm_start_pool(cfg.init_from_checkpoint)
+    # the warm-start policy as training starts it (team inputs zeroed); a team-trained --blue as it is
+    blue = load_policy(blue_path) if args.blue else team_start_policy(load_policy(blue_path), lags)
+    pool = args.pool or warm_start_pool(cfg.init_from_checkpoint, lags)
     kw = env_kwargs(cfg)
     envs = {s: TeamDogfightEnv(n_blue=s[0], n_red=s[1], red_pool_dir=pool, info_mode="episode", **team_cfg, **kw)
             for s in scenarios}

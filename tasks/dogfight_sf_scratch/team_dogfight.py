@@ -25,6 +25,7 @@ random draws), so the reward code of this class can be compared step by step wit
 (test_team_env_matches_1v1). The team reward code is used in both modes.
 """
 
+import copy
 from collections import deque
 
 import numpy as np
@@ -32,10 +33,34 @@ import numpy as np
 from tasks.dogfight_sf_scratch.base_env import BaseEnv
 from tasks.dogfight_sf_scratch.dogfight import SelfPlayDogfightEnv, _load_opponent_policy
 from tasks.dogfight_sf_scratch.observation import (ObservationBuilder, geometry, make_legacy_builder, obs_dim, read_state,
-                                                   relative_ned)
+                                                   relative_ned, team_input_columns)
 from tasks.dogfight_sf_scratch.sensors import ControlNoiseModel, SensorModel
 
 FT_PER_DEG = 20925000.0 * np.pi / 180.0
+_TEAM_START_CACHE = {}  # path -> 1v1 policy with zeroed team inputs (all anchors fit: small nets)
+
+
+def team_start_policy(policy, lags):
+    """A 1v1-trained policy as it enters a team setup: a copy with the first-layer weights of the extra
+    enemy / friend inputs zeroed (never trained in 1v1, still at their random init, but non-zero inputs in
+    team fights), so it flies as in 1v1. The learner starts from the same zeroing (model.py); a pre-v2
+    legacy policy has no such inputs and is returned as is."""
+    if getattr(policy, "legacy", False):
+        return policy
+    width = policy.arch["obs_dim"]
+    version = next((v for v in ("v3", "v2") if obs_dim(lags, v) == width), None)
+    if version is None:
+        raise ValueError(f"no observation format with {width} inputs")
+    zeroed = copy.deepcopy(policy)
+    zeroed.zero_input_columns(team_input_columns(lags, version))
+    return zeroed
+
+
+def load_team_anchor(path, lags):
+    """team_start_policy of an anchor checkpoint, process-cached (the 1v1 cache is left untouched)."""
+    if path not in _TEAM_START_CACHE:
+        _TEAM_START_CACHE[path] = team_start_policy(_load_opponent_policy(path), lags)
+    return _TEAM_START_CACHE[path]
 
 
 def formation_slots(n, formation, wing_ft):
@@ -204,7 +229,9 @@ class TeamDogfightEnv(SelfPlayDogfightEnv):
                 self._red_bots[r] = (behavior, self.new_scripted_state(self.fdms[r]["position/h-sl-ft"]))
             return
         path = str(np.random.choice(paths if kind == "league" else self.red_anchor_paths))
-        self._red_policy = _load_opponent_policy(path)
+        # league snapshots are the run's own (team-trained, snap_0 seeded zeroed); anchors are 1v1 policies
+        self._red_policy = (_load_opponent_policy(path) if kind == "league"
+                            else load_team_anchor(path, self.temporal_stack_lags))
         self._red_policy_path = path
         for r in self.red:
             self._obs_builders[r] = self._builder_for_policy(self._red_policy)

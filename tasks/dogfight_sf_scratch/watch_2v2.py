@@ -1,4 +1,4 @@
-"""Watch a 2v2 in Rerun: two blue aircraft fly --blue, two red aircraft fly --red.
+"""Watch an NvN (default 2v2, --n 3 for 3v3) in Rerun: the blue team flies --blue, the red team --red.
 
     PATH=$PWD/.venv/bin:$PATH .venv/bin/python -m tasks.dogfight_sf_scratch.watch_2v2 \
         --blue a.pt --red b.pt [--config exp21_stage1_4_stage4] [--ic neutral] [--episodes 5]
@@ -33,8 +33,30 @@ SIM_HZ, SUBSTEPS, ALPHA = 60, 4, 0.25
 MAX_STEPS = 2700  # 180 s at 15 Hz, as the env's truncation
 COLLISION_FT, FLOOR_FT = 200.0, 1000.0
 SWITCH_RATIO = 0.8  # switch target only if another enemy is 20% closer
-COLORS = {"mavi1": [100, 150, 255], "mavi2": [60, 220, 255], "kirmizi1": [255, 50, 50], "kirmizi2": [255, 150, 60]}
-TEAM = {"mavi1": "mavi", "mavi2": "mavi", "kirmizi1": "kirmizi", "kirmizi2": "kirmizi"}
+BLUES = ([100, 150, 255], [60, 220, 255], [170, 120, 255], [40, 90, 200])
+REDS = ([255, 50, 50], [255, 150, 60], [255, 90, 190], [180, 30, 30])
+COLORS, TEAM = {}, {}  # filled by setup_teams(n)
+
+
+def setup_teams(n):
+    COLORS.clear(); TEAM.clear()
+    for team, shades in (("mavi", BLUES), ("kirmizi", REDS)):
+        for i in range(n):
+            COLORS[f"{team}{i + 1}"] = shades[i % len(shades)]
+            TEAM[f"{team}{i + 1}"] = team
+
+
+def formation_slots(n, formation, wing_ft):
+    """(forward, right) offsets in ft of each slot from the leader: 'vic' = leader ahead, wingmen
+    alternately left / right and back; 'abreast' = line abreast."""
+    if formation == "abreast":
+        return [(0.0, (i - (n - 1) / 2.0) * wing_ft) for i in range(n)]
+    slots = [(0.0, 0.0)]
+    for i in range(1, n):
+        k = (i + 1) // 2
+        side = -1.0 if i % 2 else 1.0
+        slots.append((-0.7 * wing_ft * k, side * wing_ft * k))
+    return slots
 
 
 def make_fdm(ic):
@@ -52,20 +74,26 @@ def make_fdm(ic):
     return fdm
 
 
-def initial_conditions(mode, rng, sep_ft=14600.0):
-    """Blue pair south heading north, red pair north heading south, the teams sep_ft apart and the
-    wingmen ~6000 ft apart (neutral); or random positions / headings in a ~12 nm box (random)."""
+def initial_conditions(mode, rng, sep_ft=14600.0, n=2, formation="vic", wing_ft=1500.0):
+    """neutral: blue team south heading north, red team north heading south, sep_ft apart, each team
+    in formation (same altitude band, speed and heading per team, small jitter); random: every
+    aircraft at a random position / heading in a ~12 nm box."""
     lat0, lon0 = 37.6190, -122.3749
-    alt = rng.uniform(12000.0, 18000.0)
+    ft_per_deg = LAT_TO_M / 0.3048
     out = {}
     if mode == "neutral":
-        ft_per_deg = LAT_TO_M / 0.3048
-        lat_off, lon_off = sep_ft / 2.0 / ft_per_deg, 3000.0 / (ft_per_deg * np.cos(np.radians(lat0)))
-        for name, lat, yaw, side in (("mavi1", lat0 - lat_off, 0.0, -1), ("mavi2", lat0 - lat_off, 0.0, 1),
-                                     ("kirmizi1", lat0 + lat_off, 180.0, -1), ("kirmizi2", lat0 + lat_off, 180.0, 1)):
-            out[name] = {"lat": lat, "long": lon0 + side * lon_off, "alt": alt * rng.uniform(0.9, 1.1),
-                         "vc": rng.uniform(350.0, 450.0), "yaw": yaw + rng.uniform(-10.0, 10.0)}
+        for team, lat_c, yaw, fwd_sign in (("mavi", lat0 - sep_ft / 2.0 / ft_per_deg, 0.0, 1.0),
+                                           ("kirmizi", lat0 + sep_ft / 2.0 / ft_per_deg, 180.0, -1.0)):
+            alt, vc, yaw_t = rng.uniform(12000.0, 18000.0), rng.uniform(350.0, 450.0), yaw + rng.uniform(-10.0, 10.0)
+            for i, (fwd, right) in enumerate(formation_slots(n, formation, wing_ft)):
+                # heading north: forward = +lat, right = +east; heading south: both flipped
+                out[f"{team}{i + 1}"] = {
+                    "lat": lat_c + fwd_sign * fwd / ft_per_deg,
+                    "long": lon0 + fwd_sign * right / (ft_per_deg * np.cos(np.radians(lat0))),
+                    "alt": alt + rng.uniform(-150.0, 150.0), "vc": vc + rng.uniform(-5.0, 5.0),
+                    "yaw": yaw_t + rng.uniform(-2.0, 2.0)}
     else:
+        alt = rng.uniform(12000.0, 18000.0)
         for name in COLORS:
             out[name] = {"lat": lat0 + rng.uniform(-0.1, 0.1), "long": lon0 + rng.uniform(-0.1, 0.1),
                          "alt": alt * rng.uniform(0.8, 1.2), "vc": rng.uniform(350.0, 450.0), "yaw": rng.uniform(0.0, 360.0)}
@@ -88,6 +116,9 @@ def main():
     ap.add_argument("--config", default="exp21_stage1_4_stage4", help="config for the observation and the kill rule")
     ap.add_argument("--ic", default="neutral", choices=["neutral", "random"])
     ap.add_argument("--episodes", type=int, default=5)
+    ap.add_argument("--n", type=int, default=2, help="aircraft per team (NvN)")
+    ap.add_argument("--formation", default="vic", choices=["vic", "abreast"], help="neutral start: team formation")
+    ap.add_argument("--wing-ft", type=float, default=1500.0, help="neutral start: spacing between wingmen (ft)")
     ap.add_argument("--sep-ft", type=float, default=14600.0, help="neutral start: distance between the two teams (ft)")
     ap.add_argument("--max-steps", type=int, default=MAX_STEPS,
                     help="episode cap in steps (15 per s; default 2700 = 180 s); 0 = no cap, the episode ends only when a team is gone")
@@ -97,6 +128,7 @@ def main():
     ap.add_argument("--no-viewer", action="store_true")
     args = ap.parse_args()
 
+    setup_teams(args.n)
     cfg = load_experiment_config(args.config, eval_only=True)
     rules = cfg.engagement_rules
     opp_lock = cfg.opp_lock_deg if cfg.opp_lock_deg is not None else 10.0
@@ -108,14 +140,14 @@ def main():
     if not args.no_viewer:
         import rerun as rr
 
-        rr.init("F16_Dogfight_2v2", spawn=True)
+        rr.init("F16_Dogfight_NvN", spawn=True)
         rr.log("bilgi", rr.TextDocument(f"MAVI: {args.blue}\nKIRMIZI: {args.red}\nconfig: {args.config}"), static=True)
 
     rng = np.random.default_rng(args.seed)
     tally = {}
     clock = 0
     for ep in range(args.episodes):
-        ics = initial_conditions(args.ic, rng, args.sep_ft)
+        ics = initial_conditions(args.ic, rng, args.sep_ft, args.n, args.formation, args.wing_ft)
         ac = {}
         for name, ic in ics.items():
             ac[name] = {"fdm": make_fdm(ic), "alive": True, "act": [0.0, 0.0, -1.0, 0.0], "kill": 0, "target": None,
@@ -224,7 +256,7 @@ def main():
         print(f"episode {ep + 1}/{args.episodes} ({args.ic}): {result} after {step} steps (mavi {blue}, kirmizi {red} kaldi)")
         for e in events:
             print("   ", e)
-    print("2v2:", tally)
+    print(f"{args.n}v{args.n}:", tally)
 
 
 if __name__ == "__main__":

@@ -58,13 +58,15 @@ Kapsam: Exp 21'in 1v1 politikası (Stage 1.4 final) üzerine, mavi takımın 2 v
 - **Dostla çarpışma:** düşmanla çarpışmayla aynı (-300 ikisine de).
 - Amaç: saf bireysel ödülde IPPO bencil davranır (aynı düşmana herkes saldırır, dostu korumaz). Küçük paylaşımlı terimler işbirliğine yön verir, bireysel kredi hâlâ baskın kalır.
 
-## 7. Ölü uçaklar (Sample Factory)
+## 7. Ölü uçaklar (Sample Factory) — spike sonucu (2026-10-14)
 
-Sample Factory çoklu ajan ortamında her adımda tüm ajanlardan eylem bekler ve ajan sayısı ortam başına sabit.
+Kaynak kod ve oyuncak bir 3 ajanlı ortamla doğrulandı (`sample_factory` `3d48f55`, non-batched sampling, eğitimlerimizin kullandığı varsayılan):
 
-- **Ölü ajan:** bölüm sonuna kadar sıfır gözlem, sıfır ödül alır, eylemi yok sayılır ("black death", SuperSuit'teki gibi). Bu adımlar öğrenmeye katılır ama bilgi taşımaz. Değer fonksiyonu sıfır gözlemi "ölü" olarak öğrenir.
-- **Ajan sayısı sabit = 3:** 2 mavili senaryolarda üçüncü ajan bölüm boyunca "yok" (baştan ölü). 2 mavili senaryolarda örneklerin 1/3'ü boşa gider.
-- **Doğrulanması gereken (spike):** Sample Factory'nin çoklu ajan oto-reset davranışı, ajan bazında bitişi nasıl işlediği, farklı ajan sayılı ortamları aynı eğitimde karıştırıp karıştıramadığı. Bu bir gün sürebilir, her şeyden önce yapılmalı.
+- **Ölü ajan:** env o ajan için `info["is_active"] = False` döndürür; Sample Factory sonraki adımlarını `policy_id = -1` ile işaretler, öğrenici bunları maskeler (`valids`). Ölüm adımı (terminated=True, -300) normal öğrenilir. Senkron ve asenkron modda çalışıyor.
+- **Ajan sayısı ortam başına sabit = 3** (tüm ortamlarda aynı olmalı). Çoklu ajan ortamı bölüm sonunda kendini sıfırlar (oto-reset).
+- **Baştan pasif ajan** (2 mavili senaryoda boş 3. yuva) asenkron modda eğitimi kilitliyor (0 örnek), senkron modda çalışıyor. Çözüm (iki modda da çalışıyor): boş yuva sıfırlamada aktif, ilk adımda terminated + `is_active=False`. Bölüm başına 1 boş geçiş, önemsiz.
+- **Senkron mod batch kuralı:** `num_workers x num_envs_per_worker x 3 x rollout` = `batch_size x num_batches_per_epoch` (tam kat) olmalı; config'ler buna göre.
+- Oyuncak ortam: oturum scratch'inde `spike/toy_ma.py` (repo dışı).
 
 ## 8. Senaryolar ve başlangıç koşulları
 

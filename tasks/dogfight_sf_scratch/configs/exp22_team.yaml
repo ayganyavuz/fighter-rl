@@ -52,13 +52,42 @@ proximity_all_aspects: true  # Exp 20: the 200-500 ft proximity penalty (0 -> -1
 collision_risk: cpa  # Exp 21: closest-point-of-approach warning (onset 5 s, 200 -> 800 ft) in any geometry, replaces the mutual head-on TTC term
 team:
   scenarios: {"2v1": 0.15, "3v1": 0.15, "2v2": 0.15, "3v2": 0.15, "2v3": 0.15, "3v3": 0.15, "1v1": 0.10}
-  red_anchor_paths:  # ~40% of the red teams; the rest are the run's own snapshots (snap_000000000000 = Exp 21 final)
-    - tasks/dogfight_sf_scratch/eval_pool/targets/e21_s14.pt  # Exp 21 1v1 final
-    - tasks/dogfight_sf_scratch/eval_pool/20260930_010732/ppo_dogfight_109998592_steps.zip  # Exp 12.3.4 final (old pool)
-  anchor_prob: 0.4
+  # anchors (red_mix.anchors): 26 frozen checkpoints, any observation format (v3 308 / v2 294 / legacy SB3).
+  # Not in git: copied next to the run (eval_pool/ is gitignored).
+  red_anchor_paths:
+    # scratch chain, obs v3: Exp 19-21
+    - tasks/dogfight_sf_scratch/eval_pool/targets/e19_s12.pt
+    - tasks/dogfight_sf_scratch/eval_pool/targets/e19_s14.pt
+    - tasks/dogfight_sf_scratch/eval_pool/targets/e20_s11_25M.pt
+    - tasks/dogfight_sf_scratch/eval_pool/targets/e20a_s11_40M.pt
+    - tasks/dogfight_sf_scratch/eval_pool/targets/e21_s11.pt
+    - tasks/dogfight_sf_scratch/eval_pool/targets/e21_s14.pt
+    # scratch chain, obs v2: Exp 15-18, Exp 17 Stage 1.x
+    - tasks/dogfight_sf_scratch/eval_pool/targets/e15_s11.pt
+    - tasks/dogfight_sf_scratch/eval_pool/targets/e17b_s14.pt
+    - tasks/dogfight_sf_scratch/eval_pool/targets/e17b_s14_50M.pt
+    - tasks/dogfight_sf_scratch/eval_pool/targets/e18_s12.pt
+    - tasks/dogfight_sf_scratch/eval_pool/targets/e18_s14.pt
+    - tasks/dogfight_sf_scratch/eval_pool/targets/exp17_stage1_1_final.pt
+    - tasks/dogfight_sf_scratch/eval_pool/targets/stage1_4_60M.pt
+    - tasks/dogfight_sf_scratch/eval_pool/targets/stage1_4_final.pt
+    # old pool78 (SB3, Exp 11.11-12.3.5): middle and last checkpoint of each run
+    - tasks/dogfight_sf_scratch/eval_pool/20260914_003101/ppo_dogfight_39999488_steps.zip
+    - tasks/dogfight_sf_scratch/eval_pool/20260914_003101/ppo_dogfight_74999040_steps.zip
+    - tasks/dogfight_sf_scratch/eval_pool/20260916_204943/ppo_dogfight_39999488_steps.zip
+    - tasks/dogfight_sf_scratch/eval_pool/20260916_204943/ppo_dogfight_74999040_steps.zip
+    - tasks/dogfight_sf_scratch/eval_pool/20260918_040439/ppo_dogfight_44999424_steps.zip
+    - tasks/dogfight_sf_scratch/eval_pool/20260918_040439/ppo_dogfight_89998848_steps.zip
+    - tasks/dogfight_sf_scratch/eval_pool/20260921_140802/ppo_dogfight_49999360_steps.zip
+    - tasks/dogfight_sf_scratch/eval_pool/20260921_140802/ppo_dogfight_94998784_steps.zip
+    - tasks/dogfight_sf_scratch/eval_pool/20260930_010732/ppo_dogfight_54999296_steps.zip
+    - tasks/dogfight_sf_scratch/eval_pool/20260930_010732/ppo_dogfight_109998592_steps.zip
+    - tasks/dogfight_sf_scratch/eval_pool/20260930_180100/ppo_dogfight_44999424_steps.zip
+    - tasks/dogfight_sf_scratch/eval_pool/20260930_180100/ppo_dogfight_84998912_steps.zip
+  red_mix: {league: 0.6, anchors: 0.3, bots: 0.1}  # own snapshots / anchor checkpoints / scripted bots (a behavior per red)
   team_kill_share: 50.0  # to each other living blue on every blue kill
   team_death_share: -50.0  # to each other living blue on every blue loss
-  team_win_bonus: 100.0  # to the living blues when the red team is gone
+  team_win_bonus: 100.0  # to the living blues when the red team is gone, unless a red crashed
   episode_time_s: 450.0
   retarget_s: [10.0, 20.0]
   target_mix: [0.5, 0.25, 0.25]  # nearest / most threatening / random
@@ -67,4 +96,5 @@ notes: >
   IPPO, 2v1 / 3v1 / 2v2 / 3v2 / 2v3 / 3v3 mixed from the start plus 10% 1v1, anchored self-play league for
   the red team, every enemy killable, friendly collision -300, team rewards, 450 s episodes. Env and reward
   settings are Exp 21's (v2 rules, opp_lock 45, proximity all aspects, CPA); the extra enemy / friend input
-  weights start at zero (1v1-identical start). Scripted team bots as anchors are not implemented yet.
+  weights start at zero (1v1-identical start). Red teams: 60% own snapshots, 30% one of 26 anchor checkpoints, 10% the
+  six scripted bots (a behavior per red). env_steps count valid samples only (dead / empty slots excluded).

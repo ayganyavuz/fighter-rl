@@ -52,14 +52,15 @@ def make_fdm(ic):
     return fdm
 
 
-def initial_conditions(mode, rng):
-    """Blue pair south heading north, red pair north heading south, wingmen ~6000 ft apart (neutral);
-    or random positions / headings in a ~12 nm box (random)."""
+def initial_conditions(mode, rng, sep_ft=14600.0):
+    """Blue pair south heading north, red pair north heading south, the teams sep_ft apart and the
+    wingmen ~6000 ft apart (neutral); or random positions / headings in a ~12 nm box (random)."""
     lat0, lon0 = 37.6190, -122.3749
     alt = rng.uniform(12000.0, 18000.0)
     out = {}
     if mode == "neutral":
-        lat_off, lon_off = 0.02, 3000.0 / (LAT_TO_M / 0.3048 * np.cos(np.radians(lat0)))
+        ft_per_deg = LAT_TO_M / 0.3048
+        lat_off, lon_off = sep_ft / 2.0 / ft_per_deg, 3000.0 / (ft_per_deg * np.cos(np.radians(lat0)))
         for name, lat, yaw, side in (("mavi1", lat0 - lat_off, 0.0, -1), ("mavi2", lat0 - lat_off, 0.0, 1),
                                      ("kirmizi1", lat0 + lat_off, 180.0, -1), ("kirmizi2", lat0 + lat_off, 180.0, 1)):
             out[name] = {"lat": lat, "long": lon0 + side * lon_off, "alt": alt * rng.uniform(0.9, 1.1),
@@ -87,6 +88,9 @@ def main():
     ap.add_argument("--config", default="exp21_stage1_4_stage4", help="config for the observation and the kill rule")
     ap.add_argument("--ic", default="neutral", choices=["neutral", "random"])
     ap.add_argument("--episodes", type=int, default=5)
+    ap.add_argument("--sep-ft", type=float, default=14600.0, help="neutral start: distance between the two teams (ft)")
+    ap.add_argument("--max-steps", type=int, default=MAX_STEPS,
+                    help="episode cap in steps (15 per s; default 2700 = 180 s); 0 = no cap, the episode ends only when a team is gone")
     ap.add_argument("--speed", type=float, default=2.0, help="2.0 = test.py pacing, 1.0 = real time, 0 = as fast as possible")
     ap.add_argument("--seed", type=int, default=0)
     ap.add_argument("--deterministic", action="store_true")
@@ -111,7 +115,7 @@ def main():
     tally = {}
     clock = 0
     for ep in range(args.episodes):
-        ics = initial_conditions(args.ic, rng)
+        ics = initial_conditions(args.ic, rng, args.sep_ft)
         ac = {}
         for name, ic in ics.items():
             ac[name] = {"fdm": make_fdm(ic), "alive": True, "act": [0.0, 0.0, -1.0, 0.0], "kill": 0, "target": None,
@@ -122,7 +126,7 @@ def main():
             for name in ac:
                 rr.log(f"radar/{name}/model", rr.Asset3D(path=str(REPO_ROOT / "static/f16.glb")))
                 rr.log(f"radar/{name}/rota", rr.Clear(recursive=False))
-        while step < MAX_STEPS:
+        while args.max_steps <= 0 or step < args.max_steps:
             states = {n: read_state(a["fdm"]) for n, a in ac.items() if a["alive"]}
             # targets: nearest living enemy, with hysteresis
             for n, a in ac.items():

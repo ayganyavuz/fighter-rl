@@ -2268,3 +2268,53 @@ Code: `SelfPlayDogfightEnv.cpa_severity`, env / config parameter `collision_risk
 Reading: from 5M on Exp 21 has the lowest training collision rate in every window (1.8 -> 1.2 -> 0.7 -> 0.8 -> 0.3%; Exp 20 0.9-3.6%, Exp 19 1.3-2.2%), only the first 5M (while the new term is being learnt, `proximity_penalty` -41) is slightly worse. All starts are at 0.98-1.00 win from 15M on (NEUTRAL was 0.92-0.94 at 5-15M, then caught up). The `g_limit_penalty` stays at the Exp 19 level (-2.7..-4.1) instead of Exp 20's -9..-16, consistent with the guess that Exp 20's hard manoeuvres came from leaving the 500 ft band late; an early warning avoids them. `proximity_penalty` (now the combined band + CPA term, not logged separately) falls from -41 to -7 per episode as the policy stops flying collision courses; it stays above the other runs partly because the CPA term exists at all. Episode length as Exp 20 (~680-700, ~50 steps longer than Exp 19, the 45 degree rule), std on the same curve in all three runs (0.92 -> 0.44; Stage 1.2 re-inflates it to 0.5).
 
 Partial reading of the hypothesis (Stage 1.1 only, against the straight bot): supported so far: collisions clearly below Exp 20 and Exp 19, the gate met, no g-load side effect, no loss of kills. The decisive test is Stage 1.4 (self-play; Exp 19's training collision rate rose to 12% there), plus the planned false-alarm check of the CPA term on self-play episodes.
+
+### Exp 22 (Stage 1.5, team training): 2v1 / 3v1 / 2v2 / 3v2 / 2v3 / 3v3 on top of the Exp 21 final, anchored self-play league (`exp22_team`)
+
+**Status:** ready to launch (2026-10-15). Design: `TEAM_TRAINING_DESIGN.md` (decisions by the user 2026-10-14 / 15). Config `tasks/dogfight_sf_scratch/configs/exp22_team.yaml`.
+
+**Setup:**
+- **Learning:** shared-policy IPPO. Every blue aircraft is a Sample Factory agent running the same policy, with its own observation (v3: the designated target with history, the 2 nearest other enemies, the 2 nearest friends) and no central critic. Warm start from the Exp 21 Stage 1.4 final (`e21_s14.pt`). The first-layer weights of the extra-enemy / friend inputs, never trained in 1v1 and still at their random init, are zeroed, so the policy starts exactly 1v1-identical (`test_zero_team_inputs`). `reset_log_std` none, `ent_coef` 0.003, other PPO settings as Exp 21 Stage 1.4.
+- **Env:** `TeamDogfightEnv` (`team_dogfight.py`).
+  - Each episode draws one scenario: 2v1 / 3v1 / 2v2 / 3v2 / 2v3 / 3v3 at 15% each, plus 1v1 at 10%.
+  - Episodes are 450 s.
+  - Team starts are neutral / offensive / defensive / random (the mixed IC weights), each team in vic or line-abreast formation with 1500-6000 ft spacing.
+  - Engagement rules are Exp 21's (v2, 3 deg / 500-3000 ft kill cone, 5-step kill, `opp_lock_deg` 45, proximity in every aspect, CPA).
+  - Every enemy can be killed (a kill counter for every shooter-enemy pair).
+  - Shaping and WEZ reward apply only against the designated target. The target is chosen nearest 50% / most threatening 25% / random 25%, redrawn every 10-20 s and when the target dies.
+  - Danger comes from the most threatening enemy; proximity and CPA from the closest call among all other aircraft, friends included.
+  - A collision with any aircraft, friend or enemy, is -300 and kills both.
+- **Team reward:** +50 to every other living blue per blue kill, -50 to them per blue loss, +100 to the living blues when the red team is gone without a red crash (an opponent crash stays neutral, as in 1v1).
+- **Red team, one draw per episode:**
+  - 60%: the run's own league snapshots (every 5M; snap_0 = Exp 21 final).
+  - 30%: one of 26 anchor checkpoints. The scratch chain's Exp 15-21 policies (v2 and v3 observations) and the middle and last checkpoint of each of the six old pool78 runs (Exp 11.11-12.3.5, SB3). Each red policy gets the observation it was trained on.
+  - 10%: the six scripted bots, a behavior per red, each reacting to its nearest living blue. `scripted_controls` was refactored to a per-aircraft function, and the 1v1 traces of all 6 behaviors are identical before and after.
+- **Sample Factory:**
+  - 3 agent slots per env. Dead and empty slots (the third slot in 2-blue scenarios) report `is_active=False` and are masked.
+  - `env_steps` count only valid samples, so `total_timesteps` 200M = 200M real agent samples. Sample Factory itself would also count the masked slots, ~40% of all slots.
+  - 128 envs x 3 slots x 1024 rollout = 24 x 16384 samples per update (sync mode).
+- **Checks:**
+  - N = M = 1 regression: in compat mode with the team terms off, the team reward code gives the 1v1 env's rewards, reward components, dones and observations at every step (6 seeds: victory, defeat, timeouts).
+  - The wrapper's slot rules (`test_sf_wrapper_slots`), every red kind and observation format (`test_red_kinds`).
+  - A local smoke training run.
+- **Metrics:** `team/{win,loss,draw}`, overall, per scenario (`team/2v1_win` ...) and per red kind (`team/vs_league_*`, `vs_anchors_*`, `vs_bots_*`); kills, losses, friendly / enemy collisions, crashes, red crashes and episode length per episode; plus the per-blue 1v1 metrics (`rewards/*`, `outcome/*`, `rewards/team_reward`). The 1v1 bot evaluation every 50M stays as a regression monitor.
+
+**Hypothesis:** the 1v1 engagement policy carries over to team fights, and shared-policy IPPO with team-shared terms and an anchored league teaches it to use numbers and to avoid friends:
+- (a) against the anchors, with 2 or 3 blues vs fewer or equal reds, the team win rate rises clearly above where it starts (the Exp 21 final flying in teams, measured at the start of the run and with `eval_team.py`);
+- (b) friendly collisions stay rare (< 2% of episodes) without a curriculum, since the CPA warning already covers friends;
+- (c) the 1v1 bot evaluation stays near the Exp 21 final, with no forgetting thanks to the 10% 1v1 share;
+- (d) unlike Exp 21 Stage 1.4, self-play does not drift into passivity: the timeout (`team/draw`) share stays low because the anchors keep the league honest.
+
+Disproved if:
+- the team win rate against the anchors does not improve over the Exp 21 final in teams;
+- friendly collisions dominate the losses;
+- the 1v1 bot win rate drops clearly;
+- or draws / timeouts rise above ~30%.
+
+**Risks:**
+- (a) credit noise from the team terms (a blue rewarded for a teammate's kill);
+- (b) target reassignment every 10-20 s breaks up engagements;
+- (c) frozen red teams that are too weak lead to overfitting to easy wins (hence the league);
+- (d) the wasted simulation of masked slots, ~1.6x more CPU per real sample than the counted steps suggest.
+
+**Evaluation plan:** `eval_team.py` (to be written during the run): the blue policy deterministic, 50-100 episodes per scenario against (a) the Exp 21 final in teams, (b) the old pool, (c) the scripted bots in teams. Baseline: the Exp 21 final itself as blue in the same matchups.

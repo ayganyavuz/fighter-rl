@@ -1,0 +1,476 @@
+"""N vs M dogfight (Stage 1.5, TEAM_TRAINING_DESIGN.md): N blue learners against M red aircraft flown by
+frozen policies (self-play league + anchors).
+
+Names: blue = agent_1 .. agent_N (the RL agents), red = agent_{N+1} .. agent_{N+M} (simulated bodies, like
+agent_2 of the 1v1 league). Every aircraft has a designated target (TargetAssigner below); the
+observation puts it in the target slot, the two nearest other living enemies and the two nearest living
+friends in the extra slots (observation v3). Rules (engagement_rules v2 only):
+
+- shaping (closing, offensive, energy, WEZ reward, ...) against the designated target, exactly the 1v1 terms;
+- danger penalty from the most threatening living enemy, proximity penalty (200-500 ft band, CPA warning)
+  from the closest call among all other aircraft, friends included;
+- a kill counter per (shooter, enemy) pair for every living enemy: any enemy can be killed;
+- crash (< 1000 ft), collision (< 200 ft with any aircraft, both die), out of bounds (nearest enemy > 150000
+  ft) and being killed remove an aircraft; a kill does not end the shooter's episode;
+- team terms: team_kill_share to the other living blues on every blue kill, team_death_share to them on
+  every blue loss, team_win_bonus to the living blues when the red team is gone;
+- the episode ends when a team is gone (living blues terminated) or after episode_time_s (truncated).
+
+compat_1v1=True (N = M = 1 only) keeps the 1v1 env's reset, initial conditions and opponent driving (same
+random draws), so the reward code of this class can be compared step by step with SelfPlayDogfightEnv
+(test_team_env_matches_1v1). The team reward code is used in both modes.
+"""
+
+from collections import deque
+
+import numpy as np
+
+from tasks.dogfight_sf_scratch.base_env import BaseEnv
+from tasks.dogfight_sf_scratch.dogfight import SelfPlayDogfightEnv, _load_opponent_policy
+from tasks.dogfight_sf_scratch.observation import geometry, make_legacy_builder, read_state, relative_ned
+from tasks.dogfight_sf_scratch.sensors import ControlNoiseModel, SensorModel
+
+FT_PER_DEG = 20925000.0 * np.pi / 180.0
+
+
+def formation_slots(n, formation, wing_ft):
+    """(forward, right) offsets in ft of each slot from the leader: 'vic' (leader ahead, wingmen alternately
+    left / right and back) or 'abreast' (line abreast)."""
+    if formation == "abreast":
+        return [(0.0, (i - (n - 1) / 2.0) * wing_ft) for i in range(n)]
+    slots = [(0.0, 0.0)]
+    for i in range(1, n):
+        k = (i + 1) // 2
+        slots.append((-0.7 * wing_ft * k, (-1.0 if i % 2 else 1.0) * wing_ft * k))
+    return slots
+
+
+class TeamDogfightEnv(SelfPlayDogfightEnv):
+    def __init__(self, n_blue=2, n_red=2, red_pool_dir="", red_anchor_paths=(), anchor_prob=0.4,
+                 team_kill_share=50.0, team_death_share=-50.0, team_win_bonus=100.0, episode_time_s=450.0,
+                 retarget_s=(10.0, 20.0), target_mix=(0.5, 0.25, 0.25), compat_1v1=False, **kwargs):
+        if kwargs.get("engagement_rules", "v1") != "v2":
+            raise ValueError("TeamDogfightEnv needs engagement_rules v2")
+        if kwargs.get("noise_cfg") is not None or kwargs.get("noise_override") is not None:
+            raise NotImplementedError("no Stage 5 noise in the team env yet")
+        if kwargs.get("dummy_opponent"):
+            raise ValueError("TeamDogfightEnv: red aircraft are flown by policies, no dummy_opponent")
+        if compat_1v1 and (n_blue, n_red) != (1, 1):
+            raise ValueError("compat_1v1 needs n_blue = n_red = 1")
+        if not red_pool_dir and not red_anchor_paths:
+            raise ValueError("TeamDogfightEnv needs red_pool_dir and / or red_anchor_paths")
+        self.n_blue, self.n_red = int(n_blue), int(n_red)
+        self.compat_1v1 = bool(compat_1v1)
+        self.red_anchor_paths = tuple(red_anchor_paths)
+        self.anchor_prob = float(anchor_prob)
+        self.team_kill_share = float(team_kill_share)
+        self.team_death_share = float(team_death_share)
+        self.team_win_bonus = float(team_win_bonus)
+        self.episode_time_s = float(episode_time_s)
+        self.retarget_s = tuple(retarget_s)
+        self.target_mix = tuple(target_mix)
+        kwargs.setdefault("symmetric_wez", True)
+        # the parent's league machinery (pool listing; in compat mode also the opponent's sampling and
+        # driving) needs league_pool_dir set even when only anchors are used
+        super().__init__(league_pool_dir=red_pool_dir or "_anchors_only_", **kwargs)
+        if not red_pool_dir:
+            self.league_pool_dir = ""
+        self.blue = [f"agent_{i + 1}" for i in range(self.n_blue)]
+        self.red = [f"agent_{self.n_blue + i + 1}" for i in range(self.n_red)]
+        self.team = {**{a: "blue" for a in self.blue}, **{a: "red" for a in self.red}}
+        box = self.action_spaces["agent_1"]
+        obs_space = self.observation_spaces["agent_1"]
+        self.possible_agents = list(self.blue)
+        self.agents = list(self.blue)
+        self.sim_agents = self.blue + self.red
+        self.action_spaces = {a: box for a in self.blue}
+        self.observation_spaces = {a: obs_space for a in self.blue}
+        keys = list(self.reward_components["agent_1"]) + ["team_reward"]
+        self.reward_components = {a: dict.fromkeys(keys, 0.0) for a in self.blue}
+        self.tracking_time = {a: 0 for a in self.blue}
+        self.eval_metrics = {a: self._fresh_eval_metrics() for a in self.sim_agents}
+        self._step_cache = {a: self._fresh_cache() for a in self.sim_agents}
+        self._prev_action = {a: np.zeros(self.action_dim, dtype=np.float32) for a in self.blue}
+        self._prev_offensive_score = {a: None for a in self.blue}
+        self._energy_history = {a: deque(maxlen=self.ENERGY_TREND_WINDOW_STEPS) for a in self.blue}
+        self._offensive_score_history = {a: deque(maxlen=self.ENERGY_TREND_WINDOW_STEPS) for a in self.blue}
+        self._obs_builders = {a: self._default_builder() for a in self.sim_agents}
+        self._sensor_models = {a: SensorModel() for a in self.sim_agents}
+        self._ctrl_models = {a: ControlNoiseModel(self.action_dim) for a in self.sim_agents}
+        self._alive = set(self.sim_agents)
+        self._targets = {}
+        self._retarget_at = {}
+        self._kill_ctr = {}
+        self._prev_dist = {a: 0.0 for a in self.blue}
+        self._remove_next = set()
+        self._red_policy = None
+        self.team_stats = {}
+
+    @staticmethod
+    def _fresh_eval_metrics():
+        return {"min_dist": float("inf"), "dominance_time": 0, "fine_aim_time": 0, "very_fine_aim_time": 0,
+                "first_wez_time": -1.0, "total_wez_time": 0}
+
+    @staticmethod
+    def _fresh_cache():
+        return {"ata_rad": 0.0, "aa_rad": 0.0, "ata_n_rad": 0.0, "opp_ata_n_rad": 0.0, "dist_ft": 0.0}
+
+    # ------------------------------------------------------------------ reset
+    def _get_initial_conditions(self):
+        if self.compat_1v1:
+            return super()._get_initial_conditions()
+        mode = self.ic_mode
+        if mode == "mixed":
+            mode = np.random.choice(self.IC_MIXED_MODES, p=self.IC_MIXED_WEIGHTS)
+        self._active_ic_mode = mode
+        lat0, lon0 = 37.6190, -122.3749
+        lo, hi = 1.0 - self.IC_ENERGY_SPREAD, 1.0 + self.IC_ENERGY_SPREAD
+        shared_alt, shared_vc = np.random.uniform(10000.0, 20000.0), np.random.uniform(350.0, 450.0)
+        ics = {}
+        if mode == "random":
+            for a in self.sim_agents:
+                ics[a] = {"alt": shared_alt * np.random.uniform(lo, hi), "vc": shared_vc * np.random.uniform(lo, hi),
+                          "pitch": 0.0, "roll": 0.0, "yaw": np.random.uniform(0.0, 360.0),
+                          "lat": lat0 + np.random.uniform(-0.10, 0.10), "long": lon0 + np.random.uniform(-0.10, 0.10)}
+            return ics
+        sep = np.random.uniform(18000.0, 90000.0) if mode == "neutral" else np.random.uniform(6000.0, 18000.0)
+        # (team, centre latitude offset in ft, heading): neutral head-on, offensive blue behind red, defensive red behind blue
+        layout = {"neutral": (("blue", -sep / 2.0, 0.0), ("red", sep / 2.0, 180.0)),
+                  "offensive": (("blue", -sep, 0.0), ("red", 0.0, 0.0)),
+                  "defensive": (("blue", 0.0, 0.0), ("red", -sep, 0.0))}[mode]
+        cos_lat = np.cos(np.radians(lat0))
+        for team, north, heading in layout:
+            members = self.blue if team == "blue" else self.red
+            formation = str(np.random.choice(("vic", "abreast")))
+            wing = np.random.uniform(1500.0, 6000.0)
+            yaw_t = heading + np.random.uniform(-15.0, 15.0)
+            alt_t, vc_t = shared_alt * np.random.uniform(lo, hi), shared_vc * np.random.uniform(lo, hi)
+            c, s_ = np.cos(np.radians(yaw_t)), np.sin(np.radians(yaw_t))
+            for a, (fwd, right) in zip(members, formation_slots(len(members), formation, wing)):
+                dn, de = fwd * c - right * s_, fwd * s_ + right * c  # forward along the heading, right of it
+                ics[a] = {"alt": alt_t + np.random.uniform(-200.0, 200.0), "vc": vc_t * np.random.uniform(0.98, 1.02),
+                          "pitch": 0.0, "roll": 0.0, "yaw": yaw_t + np.random.uniform(-3.0, 3.0),
+                          "lat": lat0 + (north + dn) / FT_PER_DEG, "long": lon0 + de / (FT_PER_DEG * cos_lat)}
+        return ics
+
+    def _task_reset(self):
+        if self.compat_1v1:
+            super()._task_reset()
+        else:
+            # the parent's per-agent resets, without its single-opponent league / scripted draws
+            league, self.league = self.league, False
+            super()._task_reset()
+            self.league = league
+            self._sample_red_policy()
+        for a in self.blue:
+            self.reward_components[a] = dict.fromkeys(self.reward_components[a], 0.0)
+        self._alive = set(self.sim_agents)
+        self._remove_next = set()
+        self._kill_ctr = {(s, e): 0 for s in self.sim_agents for e in self.sim_agents if self.team[s] != self.team[e]}
+        self._prev_dist = {a: 0.0 for a in self.blue}
+        self._targets, self._retarget_at = {}, {}
+        self.team_stats = {"blue_kills": 0, "red_kills": 0, "blue_lost": 0, "red_lost": 0, "friendly_collisions": 0,
+                           "enemy_collisions": 0, "crashes": 0}
+        self._update_targets()
+
+    def _sample_red_policy(self):
+        """One frozen policy per episode for the whole red team: an anchor with anchor_prob (or when the pool
+        is empty), otherwise a pool snapshot."""
+        paths = self._list_opponent_paths() if self.league_pool_dir else []
+        if self.red_anchor_paths and (not paths or np.random.random() < self.anchor_prob):
+            path = str(np.random.choice(self.red_anchor_paths))
+        else:
+            path = str(np.random.choice(paths))
+        self._red_policy = _load_opponent_policy(path)
+        self._red_policy_path = path
+        dim = getattr(self._red_policy, "legacy_obs_dim", None)
+        for r in self.red:
+            self._obs_builders[r] = make_legacy_builder(dim) if dim else self._default_builder()
+
+    # ------------------------------------------------------------- targeting
+    def _sim_time(self):
+        return next(iter(self.fdms.values())).get_sim_time()
+
+    def _update_targets(self):
+        if self.compat_1v1:
+            self._targets = {"agent_1": "agent_2", "agent_2": "agent_1"}
+            return
+        now = self._sim_time()
+        for a in self.sim_agents:
+            if a not in self._alive:
+                continue
+            enemies = [e for e in self.sim_agents if e in self._alive and self.team[e] != self.team[a]]
+            cur = self._targets.get(a)
+            if not enemies:
+                self._targets[a] = None
+                continue
+            if len(enemies) == 1:
+                new = enemies[0]
+            elif cur in enemies and now < self._retarget_at.get(a, 0.0):
+                new = cur
+            else:
+                new = self._choose_target(a, enemies)
+                self._retarget_at[a] = now + np.random.uniform(*self.retarget_s)
+            if new != cur and cur is not None:
+                self._on_target_change(a)
+            self._targets[a] = new
+
+    def _choose_target(self, a, enemies):
+        """Nearest (target_mix[0]), most threatening (target_mix[1]: the enemy whose nose points closest to
+        any aircraft of a's team) or random (rest)."""
+        st = {x: read_state(self.fdms[x]) for x in self.sim_agents if x in self._alive}
+        r = np.random.random()
+        if r < self.target_mix[0]:
+            return min(enemies, key=lambda e: np.linalg.norm(relative_ned(st[a], st[e])))
+        if r < self.target_mix[0] + self.target_mix[1]:
+            mates = [m for m in st if self.team[m] == self.team[a]]
+            return min(enemies, key=lambda e: min(geometry(st[e], st[m], nose=True)["ata"] for m in mates))
+        return str(np.random.choice(enemies))
+
+    def _on_target_change(self, a):
+        """A new target: fresh observation history and target-relative state (closing, offensive trend)."""
+        self._obs_builders[a].reset()
+        if a in self.blue:
+            self._prev_dist[a] = 0.0
+            self._prev_offensive_score[a] = None
+            self._energy_history[a].clear()
+            self._offensive_score_history[a].clear()
+
+    # ------------------------------------------------------------ simulation
+    def step(self, actions):
+        if self.compat_1v1:
+            return super().step(actions)
+        for a in self._remove_next:  # aircraft that left the fight last step stop being simulated
+            self.fdms.pop(a, None)
+        self._remove_next = set()
+        if actions:
+            self._drive_reds()
+        return BaseEnv.step(self, actions)
+
+    def _drive_reds(self):
+        for r in self.red:
+            if r not in self._alive or self._targets.get(r) is None:
+                continue
+            obs = self._get_obs(r)
+            action, _ = self._red_policy.predict(obs, deterministic=False)
+            f = self.fdms[r]
+            f["fcs/aileron-cmd-norm"] = float(action[0])
+            f["fcs/elevator-cmd-norm"] = float(action[1])
+            f["fcs/throttle-cmd-norm[0]"] = float((action[2] + 1.0) / 2.0)
+            if self.use_rudder and len(action) > 3:
+                f["fcs/rudder-cmd-norm"] = float(np.clip(action[3], -1.0, 1.0))
+
+    def _get_obs(self, agent_id):
+        own = read_state(self.fdms[agent_id])
+        tgt = self._targets.get(agent_id)
+        target = read_state(self.fdms[tgt]) if tgt is not None and tgt in self.fdms else None
+        builder = self._obs_builders[agent_id]
+        if getattr(builder, "legacy", False):
+            if not self.compat_1v1:  # the 1v1 path fills the cache in _fill_opponent_geometry
+                gm = geometry(own, target)
+                self._step_cache[agent_id] = {**self._step_cache[agent_id], "ata_rad": gm["ata"], "aa_rad": gm["aa"],
+                                              "dist_ft": gm["dist"]}
+            c = self._step_cache[agent_id]
+            return builder.build(own, target, c["ata_rad"], c["aa_rad"], c["dist_ft"])
+        extra, friends = [], []
+        if not self.compat_1v1:
+            others = [x for x in self.sim_agents if x != agent_id and x in self._alive and x in self.fdms]
+            states = {x: read_state(self.fdms[x]) for x in others}
+            near = sorted(others, key=lambda x: np.linalg.norm(relative_ned(own, states[x])))
+            extra = [(x, states[x]) for x in near if self.team[x] != self.team[agent_id] and x != tgt][:2]
+            friends = [(x, states[x]) for x in near if self.team[x] == self.team[agent_id]][:2]
+        obs = builder.build(own, target, extra, friends)
+        sensor = self._sensor_models.get(agent_id)
+        if sensor is not None and sensor.active:
+            raise NotImplementedError("sensor noise is not ported to the team env")
+        return obs
+
+    # ---------------------------------------------------------------- reward
+    def _ecef(self, a):
+        f = self.fdms[a]
+        return np.array([f["position/ecef-x-ft"], f["position/ecef-y-ft"], f["position/ecef-z-ft"]])
+
+    def _calculate_rewards_and_dones(self, actions):
+        rewards = {a: 0.0 for a in self.possible_agents}
+        terminations = {a: False for a in self.possible_agents}
+        truncations = {a: False for a in self.possible_agents}
+        for a in self.possible_agents:
+            for key in self.reward_components[a]:
+                self.reward_components[a][key] = 0.0
+        living = [a for a in self.sim_agents if a in self._alive]
+        pos = {a: self._ecef(a) for a in living}
+
+        def dist(a, b):
+            return np.linalg.norm(pos[a] - pos[b])
+
+        self._update_targets()
+        dt = self.substeps / self.sim_rate_hz
+        died, kills, collided = set(), [], set()
+        for agent_id in self.blue:
+            if agent_id not in self._alive or agent_id not in self.agents:
+                continue
+            tgt = self._targets.get(agent_id)
+            if tgt is None:
+                continue
+            fdm = self.fdms[agent_id]
+            current_dist = dist(agent_id, tgt)
+            distance_delta = self._prev_dist[agent_id] - current_dist if self._prev_dist[agent_id] > 0 else 0.0
+            self._prev_dist[agent_id] = current_dist
+            closure_fps = distance_delta / dt if dt > 0 else 0.0
+
+            g = self._pair_geometry(agent_id, tgt, current_dist)
+            current_alt = g["current_alt"]
+            self._record_eval_metrics(agent_id, tgt, g, current_dist)
+            self._step_cache[agent_id] = {"ata_rad": g["ata_vel"], "aa_rad": g["aa_vel"], "ata_n_rad": g["ata_n"],
+                                          "opp_ata_n_rad": g["opp_ata_n"], "dist_ft": current_dist}
+            step_reward = self._shaping_reward(agent_id, g, actions, current_dist, distance_delta)
+
+            # WEZ reward against the target; danger from the most threatening enemy; a kill counter per enemy
+            enemies = [e for e in living if self.team[e] == "red"]
+            geo = {tgt: (g, current_dist)}
+            for e in enemies:
+                if e != tgt:
+                    d_e = dist(agent_id, e)
+                    geo[e] = (self._pair_geometry(agent_id, e, d_e), d_e)
+            ata_deg_w = g["ata_rad"] * 180.0 / np.pi
+            opp_ata_deg_w = g["opp_ata_rad"] * 180.0 / np.pi
+            danger_p = 0.0
+            wez_reward = 0.0
+            for e in [tgt] + [x for x in enemies if x != tgt]:
+                ge, d_e = geo[e]
+                if ge["in_rng"]:
+                    opp_deg_e = opp_ata_deg_w if e == tgt else (np.pi - ge["aa_rad"]) * 180.0 / np.pi
+                    danger_p = min(danger_p, self.v2_danger(opp_deg_e) * self.reward_weights.get("danger_penalty", 0.0))
+            if g["in_rng"]:
+                wez_reward = self.v2_wez_reward(ata_deg_w, opp_ata_deg_w, self.opp_lock_deg, self.opp_ramp_end_deg) * self.reward_weights["wez_reward"]
+            step_reward += danger_p + wez_reward
+            self.reward_components[agent_id]["danger_penalty"] = danger_p
+            for e in enemies:
+                ge, d_e = geo[e]
+                a_deg = ata_deg_w if e == tgt else ge["ata_rad"] * 180.0 / np.pi
+                o_deg = opp_ata_deg_w if e == tgt else (np.pi - ge["aa_rad"]) * 180.0 / np.pi
+                ok = ge["in_rng"] and a_deg < self.KILL_CONE_DEG and o_deg >= self.opp_lock_deg
+                self._kill_ctr[(agent_id, e)] = self._kill_ctr[(agent_id, e)] + 1 if ok else max(0, self._kill_ctr[(agent_id, e)] - 1)
+            self.tracking_time[agent_id] = self._kill_ctr[(agent_id, tgt)]
+            self.reward_components[agent_id]["wez_reward"] = wez_reward
+
+            crash_p = vic_reward = out_of_bounds_p = col_p = low_alt_p = 0.0
+            if current_alt >= 1000.0 and current_alt < 3000.0:
+                low_alt_p = -1.0 * ((3000.0 - current_alt) / 2000.0) * self.reward_weights.get("low_altitude_penalty", 0.0)
+                step_reward += low_alt_p
+            self.reward_components[agent_id]["low_altitude_penalty"] = low_alt_p
+            others = [o for o in living if o != agent_id]
+            d_other = {o: (current_dist if o == tgt else dist(agent_id, o)) for o in others}
+            nearest_enemy = min(geo[e][1] for e in enemies)
+            hit = [o for o in others if d_other[o] < 200.0]
+            if current_alt < 1000.0:
+                crash_p = -100.0 * self.reward_weights["crash_penalty"]
+                step_reward += crash_p
+                terminations[agent_id] = True
+                died.add(agent_id)
+                self.team_stats["crashes"] += 1
+            elif hit:
+                col_p = -100.0 * self.reward_weights.get("collision_penalty", 0.0)
+                step_reward += col_p
+                terminations[agent_id] = True
+                died.add(agent_id)
+                for o in hit:
+                    died.add(o)
+                    collided.add(tuple(sorted((agent_id, o))))
+            elif nearest_enemy > 150000.0:
+                out_of_bounds_p = -50.0 * self.reward_weights["out_of_bounds_penalty"]
+                step_reward += out_of_bounds_p
+                terminations[agent_id] = True
+                died.add(agent_id)
+            else:
+                for e in enemies:
+                    if e not in died and self._kill_ctr[(agent_id, e)] >= self.tracking_steps_to_win:
+                        vic_reward += 100.0 * self.reward_weights["victory_reward"]
+                        died.add(e)
+                        kills.append((agent_id, e))
+                        self._kill_ctr[(agent_id, e)] = 0
+                step_reward += vic_reward
+            self.reward_components[agent_id]["crash_penalty"] = crash_p
+            self.reward_components[agent_id]["out_of_bounds_penalty"] = out_of_bounds_p
+            self.reward_components[agent_id]["victory_reward"] = vic_reward
+
+            # proximity: the closest call among all other aircraft (the target term is the 1v1 one)
+            prox_p = self._proximity_penalty(agent_id, g, current_dist, closure_fps)
+            for o in others:
+                if o == tgt:
+                    continue
+                go = geo[o][0] if o in geo else self._pair_geometry(agent_id, o, d_other[o])
+                opp_ata_o = np.pi - go["aa_rad"]
+                close = self.proximity_close_severity(d_other[o], opp_ata_o, self.proximity_all_aspects)
+                risk = self.cpa_severity(go["los_vector"], go["v2_vector"] - go["v1_vector"]) if self.collision_risk == "cpa" else 0.0
+                prox_p = min(prox_p, -10.0 * max(close, risk) * self.reward_weights.get("proximity_penalty", 0.0))
+            step_reward += prox_p
+            self.reward_components[agent_id]["collision_penalty"] = col_p
+            self.reward_components[agent_id]["proximity_penalty"] = prox_p
+
+            if fdm.get_sim_time() > self.episode_time_s:
+                truncations[agent_id] = True
+            rewards[agent_id] += step_reward
+
+        # the red team's kills (the 1v1 symmetric_wez rule, against every living blue), after the blues so a
+        # same-step mutual kill resolves as the blue's (as in 1v1)
+        for r in self.red:
+            if r not in self._alive or r in died:
+                continue
+            for b in self.blue:
+                if b not in self._alive or b in died or terminations.get(b) or truncations.get(b):
+                    continue
+                d_rb = dist(r, b)
+                gr = self._pair_geometry(r, b, d_rb)
+                ok = (self.WEZ_MIN_FT <= d_rb < self.WEZ_MAX_FT and np.degrees(gr["ata_n"]) < self.KILL_CONE_DEG
+                      and np.degrees(gr["opp_ata_n"]) >= self.opp_lock_deg)
+                self._kill_ctr[(r, b)] = self._kill_ctr[(r, b)] + 1 if ok else max(0, self._kill_ctr[(r, b)] - 1)
+                if self._kill_ctr[(r, b)] >= self.tracking_steps_to_win:
+                    defeat_p = -100.0 * self.reward_weights["defeat_penalty"]
+                    rewards[b] += defeat_p
+                    self.reward_components[b]["defeat_penalty"] = defeat_p
+                    terminations[b] = True
+                    died.add(b)
+                    kills.append((r, b))
+                    self._kill_ctr[(r, b)] = 0
+        # red crashes and red-red collisions
+        reds = [r for r in self.red if r in self._alive and r not in died]
+        for i, r in enumerate(reds):
+            if self.fdms[r]["position/h-sl-ft"] < 1000.0:
+                died.add(r)
+                self.team_stats["crashes"] += 1
+                for b in self.blue:  # telemetry marker of the 1v1 env (an opponent crash, no reward)
+                    if b in self._alive and b not in died and not terminations.get(b) and not truncations.get(b):
+                        self.reward_components[b]["opponent_crash"] = 1.0
+            for r2 in reds[i + 1:]:
+                if dist(r, r2) < 200.0:
+                    died |= {r, r2}
+                    collided.add(tuple(sorted((r, r2))))
+        for a, b in collided:
+            self.team_stats["friendly_collisions" if self.team[a] == self.team[b] else "enemy_collisions"] += 1
+
+        # deaths, team terms, end of the episode
+        for s, e in kills:
+            self.team_stats["blue_kills" if self.team[s] == "blue" else "red_kills"] += 1
+        for d in died:
+            if d in self._alive:
+                self._alive.discard(d)
+                self.team_stats["blue_lost" if self.team[d] == "blue" else "red_lost"] += 1
+                if not self.compat_1v1:
+                    self._remove_next.add(d)
+        living_blue = [b for b in self.blue if b in self._alive]
+        for b in living_blue:
+            team_r = self.team_kill_share * sum(1 for s, e in kills if self.team[s] == "blue" and s != b)
+            team_r += self.team_death_share * sum(1 for d in died if d in self.blue and d != b)
+            if not any(r in self._alive for r in self.red):
+                team_r += self.team_win_bonus
+            rewards[b] += team_r
+            self.reward_components[b]["team_reward"] = team_r
+        if not any(r in self._alive for r in self.red) or not living_blue:
+            for b in living_blue:
+                if not truncations.get(b):
+                    terminations[b] = True
+        self._update_targets()
+
+        self._step_done = {a: bool(terminations.get(a) or truncations.get(a)) for a in self.possible_agents}
+        return rewards, terminations, truncations

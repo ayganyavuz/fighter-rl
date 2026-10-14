@@ -103,10 +103,11 @@ def main():
         totals, trails, origin, alive_before, step = {b: 0.0 for b in env.blue}, {}, None, set(env._alive), 0
         if rr is not None:
             rr.log("telemetri/olaylar", rr.TextLog(header))
+            # every aircraft of the previous episode goes, not only this scenario's names (a 3v2 leaves
+            # agent_4 / agent_5 behind in a following 2v1, and agent_3 changes team between scenarios)
+            rr.log("radar", rr.Clear(recursive=True))
             for n in env.sim_agents:
                 rr.log(f"radar/{n}/model", rr.Asset3D(path=str(REPO_ROOT / "static/f16.glb")))
-                for part in ("rota", "koni", "etiket"):
-                    rr.log(f"radar/{n}/{part}", rr.Clear(recursive=False))
         while env.agents:
             actions = {a: blue.predict(obs[a], deterministic=args.deterministic)[0] for a in env.agents}
             obs, rewards, _, _, _ = env.step(actions)

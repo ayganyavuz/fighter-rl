@@ -40,9 +40,9 @@ REDS = ([255, 50, 50], [255, 150, 60], [255, 90, 190], [180, 30, 30])
 COLORS, TEAM = {}, {}  # filled by setup_teams(n)
 
 
-def setup_teams(n):
+def setup_teams(n_blue, n_red=None):
     COLORS.clear(); TEAM.clear()
-    for team, shades in (("mavi", BLUES), ("kirmizi", REDS)):
+    for team, shades, n in (("mavi", BLUES, n_blue), ("kirmizi", REDS, n_blue if n_red is None else n_red)):
         for i in range(n):
             COLORS[f"{team}{i + 1}"] = shades[i % len(shades)]
             TEAM[f"{team}{i + 1}"] = team
@@ -76,7 +76,7 @@ def make_fdm(ic):
     return fdm
 
 
-def initial_conditions(mode, rng, sep_ft=14600.0, n=2, formation="vic", wing_ft=1500.0):
+def initial_conditions(mode, rng, sep_ft=14600.0, n=2, formation="vic", wing_ft=1500.0, n_red=None):
     """neutral: blue team south heading north, red team north heading south, sep_ft apart, each team
     in formation (same altitude band, speed and heading per team, small jitter); random: every
     aircraft at a random position / heading in a ~12 nm box."""
@@ -87,7 +87,8 @@ def initial_conditions(mode, rng, sep_ft=14600.0, n=2, formation="vic", wing_ft=
         for team, lat_c, yaw, fwd_sign in (("mavi", lat0 - sep_ft / 2.0 / ft_per_deg, 0.0, 1.0),
                                            ("kirmizi", lat0 + sep_ft / 2.0 / ft_per_deg, 180.0, -1.0)):
             alt, vc, yaw_t = rng.uniform(12000.0, 18000.0), rng.uniform(350.0, 450.0), yaw + rng.uniform(-10.0, 10.0)
-            for i, (fwd, right) in enumerate(formation_slots(n, formation, wing_ft)):
+            n_team = n if team == "mavi" or n_red is None else n_red
+            for i, (fwd, right) in enumerate(formation_slots(n_team, formation, wing_ft)):
                 # heading north: forward = +lat, right = +east; heading south: both flipped
                 out[f"{team}{i + 1}"] = {
                     "lat": lat_c + fwd_sign * fwd / ft_per_deg,
@@ -119,6 +120,8 @@ def main():
     ap.add_argument("--ic", default="neutral", choices=["neutral", "random"])
     ap.add_argument("--episodes", type=int, default=5)
     ap.add_argument("--n", type=int, default=2, help="aircraft per team (NvN)")
+    ap.add_argument("--n-blue", type=int, default=None, help="blue team size (default --n)")
+    ap.add_argument("--n-red", type=int, default=None, help="red team size (default --n)")
     ap.add_argument("--formation", default="vic", choices=["vic", "abreast"], help="neutral start: team formation")
     ap.add_argument("--wing-ft", type=float, default=1500.0, help="neutral start: spacing between wingmen (ft)")
     ap.add_argument("--sep-ft", type=float, default=14600.0, help="neutral start: distance between the two teams (ft)")
@@ -130,7 +133,9 @@ def main():
     ap.add_argument("--no-viewer", action="store_true")
     args = ap.parse_args()
 
-    setup_teams(args.n)
+    n_blue = args.n_blue or args.n
+    n_red = args.n_red or args.n
+    setup_teams(n_blue, n_red)
     cfg = load_experiment_config(args.config, eval_only=True)
     rules = cfg.engagement_rules
     opp_lock = cfg.opp_lock_deg if cfg.opp_lock_deg is not None else 10.0
@@ -149,7 +154,7 @@ def main():
     tally = {}
     clock = 0
     for ep in range(args.episodes):
-        ics = initial_conditions(args.ic, rng, args.sep_ft, args.n, args.formation, args.wing_ft)
+        ics = initial_conditions(args.ic, rng, args.sep_ft, n_blue, args.formation, args.wing_ft, n_red)
         ac = {}
         for name, ic in ics.items():
             ac[name] = {"fdm": make_fdm(ic), "alive": True, "act": [0.0, 0.0, -1.0, 0.0], "kill": 0, "target": None,
@@ -264,7 +269,7 @@ def main():
         print(f"episode {ep + 1}/{args.episodes} ({args.ic}): {result} after {step} steps (mavi {blue}, kirmizi {red} kaldi)")
         for e in events:
             print("   ", e)
-    print(f"{args.n}v{args.n}:", tally)
+    print(f"{n_blue}v{n_red}:", tally)
 
 
 if __name__ == "__main__":

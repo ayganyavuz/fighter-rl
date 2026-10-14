@@ -1029,6 +1029,401 @@ class SelfPlayDogfightEnv(BaseEnv):
 
         return info
 
+    def _pair_geometry(self, agent_id, opponent_id, current_dist):
+        """Geometry and energy of agent_id against opponent_id after the integration step (the
+        per-agent head of the reward loop, unchanged; shared with TeamDogfightEnv)."""
+        opp_fdm = self.fdms[opponent_id]
+        fdm = self.fdms[agent_id]
+
+        # Survival
+        current_alt = fdm["position/h-sl-ft"]
+        g_force = fdm["accelerations/Nz"]
+
+        vt_fps = fdm["velocities/vt-fps"]
+        specific_energy = current_alt + (vt_fps**2) / (2 * 32.174)
+
+
+        # Delta Energy
+        opp_vt_fps = opp_fdm["velocities/vt-fps"]
+        opp_alt = opp_fdm["position/h-sl-ft"]
+        opp_specific_energy = opp_alt + (opp_vt_fps**2) / (2 * 32.174)
+        delta_energy = specific_energy - opp_specific_energy
+        norm_delta_energy = delta_energy / 50000.0
+
+        # ATA and AA calcs. (current_dist zaten yukarıda var)
+        lat1, lon1 = fdm["position/lat-geod-rad"], fdm["position/long-gc-rad"]
+        lat2, lon2 = (
+            opp_fdm["position/lat-geod-rad"],
+            opp_fdm["position/long-gc-rad"],
+        )
+        R_ft = 20925000.0
+
+        dN = (lat2 - lat1) * R_ft
+        dE = (lon2 - lon1) * R_ft * np.cos(lat1)
+        dD = current_alt - opp_alt
+        los_vector = np.array([dN, dE, dD])
+        los_dist = np.linalg.norm(los_vector)
+
+        v1_vector = np.array(
+            [
+                fdm["velocities/v-north-fps"],
+                fdm["velocities/v-east-fps"],
+                fdm["velocities/v-down-fps"],
+            ]
+        )
+        v2_vector = np.array(
+            [
+                opp_fdm["velocities/v-north-fps"],
+                opp_fdm["velocities/v-east-fps"],
+                opp_fdm["velocities/v-down-fps"],
+            ]
+        )
+
+        v1_speed = np.linalg.norm(v1_vector)
+        v2_speed = np.linalg.norm(v2_vector)
+
+        ata_rad = 0.0
+        if v1_speed > 0 and los_dist > 0:
+            ata_cos = np.dot(v1_vector, los_vector) / (v1_speed * los_dist)
+            ata_rad = np.arccos(np.clip(ata_cos, -1.0, 1.0))
+
+        aa_rad = 0.0
+        if v2_speed > 0 and los_dist > 0:
+            aa_cos = np.dot(v2_vector, los_vector) / (v2_speed * los_dist)
+            aa_rad = np.arccos(np.clip(aa_cos, -1.0, 1.0))
+
+        # Nose-based angles (the original ATA / AA above use the velocity vectors). The cache
+        # keeps the velocity-based ones for the legacy observation builders; engagement_rules
+        # "v2" drives every reward / metric from the nose-based ones.
+        ata_vel, aa_vel = ata_rad, aa_rad
+        nose_own = nose_ned(fdm["attitude/phi-rad"], fdm["attitude/pitch-rad"], fdm["attitude/psi-rad"])
+        nose_opp = nose_ned(opp_fdm["attitude/phi-rad"], opp_fdm["attitude/pitch-rad"], opp_fdm["attitude/psi-rad"])
+        ata_n = float(np.arccos(np.clip(np.dot(nose_own, los_vector) / los_dist, -1.0, 1.0))) if los_dist > 0 else 0.0
+        opp_ata_n = float(np.arccos(np.clip(-np.dot(nose_opp, los_vector) / los_dist, -1.0, 1.0))) if los_dist > 0 else 0.0
+        if self.engagement_rules == "v2":
+            ata_rad = ata_n
+            aa_rad = np.pi - opp_ata_n
+        in_rng = (self.WEZ_MIN_FT if self.engagement_rules == "v2" else 0.0) <= current_dist < self.WEZ_MAX_FT
+
+        norm_ata = ata_rad / np.pi
+        norm_aa = aa_rad / np.pi
+
+        return dict(fdm=fdm, current_alt=current_alt, g_force=g_force, specific_energy=specific_energy,
+                    norm_delta_energy=norm_delta_energy, los_vector=los_vector, v1_vector=v1_vector,
+                    v2_vector=v2_vector, ata_rad=ata_rad, aa_rad=aa_rad, ata_vel=ata_vel, aa_vel=aa_vel,
+                    ata_n=ata_n, opp_ata_n=opp_ata_n, in_rng=in_rng, norm_ata=norm_ata, norm_aa=norm_aa)
+
+    def _record_eval_metrics(self, agent_id, opponent_id, g, current_dist):
+        ata_rad, aa_rad, fdm, in_rng = g["ata_rad"], g["aa_rad"], g["fdm"], g["in_rng"]
+        # --- YENİ: EVAL METRİKLERİNİ KAYDETME ---
+        ata_deg = ata_rad * (180.0 / np.pi)
+        aa_deg = aa_rad * (180.0 / np.pi)
+        # GERÇEK GEOMETRİ: Rakibin ATA'sı bizim Aspect Angle'ımızın 180 derece tersidir.
+        opp_ata_deg = 180.0 - aa_deg
+        
+        sim_time = fdm.get_sim_time()
+
+        self.eval_metrics[agent_id]["min_dist"] = min(self.eval_metrics[agent_id]["min_dist"], current_dist)
+        
+        # ÜSTÜNLÜK: Benim burnum ona, onun burnunun bana baktığından daha iyi bakıyorsa!
+        if ata_deg < opp_ata_deg:
+            self.eval_metrics[agent_id]["dominance_time"] += 1
+            
+        if in_rng and ata_deg < 15.0:
+            self.eval_metrics[agent_id]["total_wez_time"] += 1
+            if self.eval_metrics[agent_id]["first_wez_time"] == -1.0:
+                self.eval_metrics[agent_id]["first_wez_time"] = sim_time
+            if ata_deg < 3.0:
+                self.eval_metrics[agent_id]["fine_aim_time"] += 1
+            if ata_deg < 1.0:
+                self.eval_metrics[agent_id]["very_fine_aim_time"] += 1
+
+        if opponent_id not in self.possible_agents: # Scripted bota karşıysa onun da metriklerini hesapla
+            self.eval_metrics[opponent_id]["min_dist"] = min(self.eval_metrics[opponent_id]["min_dist"], current_dist)
+            
+            # Rakibin Üstünlüğü
+            if opp_ata_deg < ata_deg:
+                self.eval_metrics[opponent_id]["dominance_time"] += 1
+                
+            if in_rng and opp_ata_deg < 15.0:
+                self.eval_metrics[opponent_id]["total_wez_time"] += 1
+                if self.eval_metrics[opponent_id]["first_wez_time"] == -1.0:
+                    self.eval_metrics[opponent_id]["first_wez_time"] = sim_time
+                if opp_ata_deg < 3.0:
+                    self.eval_metrics[opponent_id]["fine_aim_time"] += 1
+                if opp_ata_deg < 1.0:
+                    self.eval_metrics[opponent_id]["very_fine_aim_time"] += 1
+        # ----------------------------------------
+
+
+
+    def _shaping_reward(self, agent_id, g, actions, current_dist, distance_delta):
+        """Survival / time / g-limit / energy trend / recovery / action / roll / offensive / energy /
+        closing terms against the given opponent (unchanged); stores opp_ata_rad and
+        is_mutual_headon in g for the later terms."""
+        fdm, current_alt, g_force = g["fdm"], g["current_alt"], g["g_force"]
+        specific_energy, norm_delta_energy = g["specific_energy"], g["norm_delta_energy"]
+        ata_rad, aa_rad, norm_ata, norm_aa = g["ata_rad"], g["aa_rad"], g["norm_ata"], g["norm_aa"]
+        # Reward Shaping
+        step_reward = 0.0
+
+        # Survival Reward / Time Penalty
+        survival_reward = 0.05 * self.reward_weights["survival_reward"]
+        step_reward += survival_reward
+        self.reward_components[agent_id]["survival_reward"] = survival_reward
+
+        time_p = -0.025 * self.reward_weights.get("time_penalty", 0.0)
+        step_reward += time_p
+        self.reward_components[agent_id]["time_penalty"] = time_p
+
+        # G Limit
+        g_limit_p = 0.0
+        if g_force > 9.0 or g_force < -3.0:
+            g_limit_p = -0.5 * self.reward_weights["g_limit_penalty"]
+            step_reward += g_limit_p
+        self.reward_components[agent_id]["g_limit_penalty"] = g_limit_p
+
+        # Energy Trend (Exp 11.8, reworked Exp 12.2) — was the last
+        # ENERGY_TREND_WINDOW_STEPS' worth of own energy spending "worth
+        # it"? Weighted average of two signals over the same window: how
+        # much specific energy changed, and how much offensive_score
+        # changed. Both gained -> reward (best outcome); both lost ->
+        # penalty (worst outcome); one up one down -> partial, energy
+        # weighted higher (ENERGY_TREND_ENERGY_WEIGHT > _OFFENSE_WEIGHT --
+        # a bit more scared of losing energy than of losing angle). Each
+        # signal is its own clip(-1,1), so neither can dominate by going
+        # further past its own "full scale" than the other.
+        offensive_score = (1.0 - norm_ata) + (1.0 - norm_aa)
+        energy_history = self._energy_history[agent_id]
+        off_history = self._offensive_score_history[agent_id]
+        trend_p = 0.0
+        if len(energy_history) == energy_history.maxlen:
+            energy_drop = energy_history[0] - specific_energy
+            off_delta = offensive_score - off_history[0]
+            e = float(np.clip(-energy_drop / self.ENERGY_TREND_NORM_FT, -1.0, 1.0))
+            o = float(np.clip(off_delta / self.OFFENSIVE_TREND_NORM, -1.0, 1.0))
+            combined = (
+                self.ENERGY_TREND_ENERGY_WEIGHT * e
+                + self.ENERGY_TREND_OFFENSE_WEIGHT * o
+            )
+            if e > 0.0 and o < 0.0 and combined > 0.0:
+                combined /= self.ENERGY_TREND_LEAK_DAMPING
+            trend_p = combined * self.reward_weights.get("energy_trend_penalty", 0.0)
+            step_reward += trend_p
+        energy_history.append(specific_energy)
+        off_history.append(offensive_score)
+        self.reward_components[agent_id]["energy_trend_penalty"] = trend_p
+
+        # Recovery Reward (Exp 11.10) — unconditional, unilateral "bail out"
+        # incentive: paid for positive climb rate whenever below
+        # RECOVERY_ALT_THRESHOLD_FT, independent of the opponent and of
+        # whether the engagement is resolving. Complements the purely
+        # punitive energy_trend_penalty/low_altitude_penalty (which say
+        # "this is bad" but never "this correction is good") and fills the
+        # gap delta_energy_reward leaves below 3000ft (it only pays above).
+        recovery_reward = 0.0
+        if current_alt < self.RECOVERY_ALT_THRESHOLD_FT:
+            climb_fps = fdm["velocities/h-dot-fps"]
+            recovery_reward = (
+                np.clip(climb_fps / self.RECOVERY_CLIMB_NORM_FPS, 0.0, 1.0)
+                * self.reward_weights.get("recovery_reward", 0.0)
+            )
+            step_reward += recovery_reward
+        self.reward_components[agent_id]["recovery_reward"] = recovery_reward
+
+        # Stability — penalize control rate (jitter), not sustained deflection, so
+        # holding a hard turn is free while rapid aileron/elevator reversals are taxed.
+        agent_actions = actions[agent_id]
+        d_ail = agent_actions[0] - self._prev_action[agent_id][0]
+        d_elev = agent_actions[1] - self._prev_action[agent_id][1]
+        action_p = (
+            -0.1 * (d_ail**2 + d_elev**2) * self.reward_weights["action_penalty"]
+        )
+        step_reward += action_p
+        self.reward_components[agent_id]["action_penalty"] = action_p
+        
+        # Positioning & Geometry — gated by range: nose-on pays only inside ~8 nm and
+        # keeps climbing all the way to WEZ range (full weight at ~6000 ft), so there is
+        # a gradient for the final approach and parking just outside guns is not optimal.
+        closeness = np.clip(
+            (self.offensive_gate_outer_ft - current_dist)
+            / self.offensive_gate_span_ft,
+            0.0,
+            1.0,
+        )
+
+        # Roll Penalty — penalize sustained deflection of aileron and elevator.
+        # Applied based on distance: fully active when far away (1.0 - closeness = 1.0)
+        # and smoothly fades to zero when close (closeness = 1.0) so the agent is completely
+        # free to maneuver without penalty during dogfights.
+        aileron_effort = max(0.0, abs(agent_actions[0]) - 0.25)
+        elevator_effort = max(0.0, abs(agent_actions[1]) - 0.25)
+        effort_p = (
+            -0.1 * (aileron_effort**2 + elevator_effort**2) 
+            * (1.0 - closeness) 
+            * self.reward_weights["roll_penalty"]
+        )
+        step_reward += effort_p
+        self.reward_components[agent_id]["roll_penalty"] = effort_p
+        
+        self._prev_action[agent_id] = np.array(agent_actions, dtype=np.float32)
+
+        # Reversal bonus (Exp 11.11): credit narrowing the gap from a
+        # not-ahead position, on top of the existing level term -- see
+        # REVERSAL_SCALE for why. No bonus once already ahead (>1.0),
+        # so it can't be farmed by oscillating around a winning position.
+        prev_score = self._prev_offensive_score[agent_id]
+        reversal_bonus = 0.0
+        if prev_score is not None and offensive_score <= 1.0:
+            delta_off = offensive_score - prev_score
+            if delta_off > 0:
+                reversal_bonus = delta_off * self.REVERSAL_SCALE
+        self._prev_offensive_score[agent_id] = offensive_score
+
+        off_reward = (
+            (offensive_score - 1.0 + reversal_bonus)
+            * closeness
+            * self.reward_weights["offensive_reward"]
+        )
+        step_reward += off_reward
+        self.reward_components[agent_id]["offensive_reward"] = off_reward
+
+        # Energy
+        en_reward = 0.0
+        # Enerji avantajı varsa VE uçak 3000 fitin (ceza sınırının) üzerindeyse ödül ver
+        if norm_delta_energy > 0 and current_alt >= 3000.0:
+            en_reward = 0.05 * self.reward_weights["delta_energy_reward"]
+            step_reward += en_reward
+        self.reward_components[agent_id]["delta_energy_reward"] = en_reward
+
+        opp_ata_rad = np.pi - aa_rad
+        is_mutual_headon = (
+            ata_rad < self.HEAD_ON_GATE_RAD and opp_ata_rad < self.HEAD_ON_GATE_RAD
+        )
+
+        # Closing reward — strong, bounded pull toward the merge. Capped at
+        # zero inside a mutual head-on standoff (Exp 11.9): neither side has
+        # an angle there, so closing further is just racing toward a
+        # collision, not a tactical gain. Opening (negative distance_delta)
+        # still gets its normal (negative) value -- only the positive,
+        # closing side is capped.
+        dist_reward = (
+            np.clip(distance_delta / 80.0, -0.5, 0.5)
+            * self.reward_weights["distance_reward"]
+        )
+        if is_mutual_headon and current_dist < self.HEAD_ON_CAP_FT:
+            dist_reward = min(dist_reward, 0.0)
+        if self.engagement_rules == "v2" and current_dist < self.CLOSING_REWARD_MIN_FT:
+            dist_reward = min(dist_reward, 0.0)
+
+        # Advantage-gating (Exp 12, replaces 11.11's binary disengage
+        # gate): distance_reward used to pay the same +-0.5 cap regardless
+        # of angle, so closing on a bad angle was rewarded identically to
+        # closing on a good one -- a repro showed the agent rushing a
+        # DEFENSIVE start straight into a bad-angle merge on exactly this
+        # incentive, getting WEZ-locked in ~150 steps. Scale dist_reward
+        # (both directions) by how disadvantaged the agent currently is;
+        # quadratic so it bites hardest at a mediocre "half-improved"
+        # angle, not just the extremes; skipped entirely once angle is
+        # neutral-or-better so OFFENSIVE's press-the-advantage pressure is
+        # untouched; energy only matters while angle is still bad, and is
+        # averaged (not min'd) with angle so a strong energy edge can
+        # offset a still-recovering angle instead of one bad factor
+        # zeroing everything.
+        if offensive_score < 1.0 and current_dist < self.HEAD_ON_CAP_FT:
+            angle_frac = np.clip(offensive_score, 0.0, 1.0)
+            energy_frac = np.clip(1.0 + norm_delta_energy / self.ENERGY_ADVANTAGE_K, 0.0, 1.0)
+            advantage_frac = (angle_frac + energy_frac) / 2.0
+            dist_reward *= advantage_frac ** 2
+
+        step_reward += dist_reward
+        self.reward_components[agent_id]["distance_reward"] = dist_reward
+
+        g["opp_ata_rad"], g["is_mutual_headon"] = opp_ata_rad, is_mutual_headon
+        return step_reward
+
+    def _wez_danger_reward(self, agent_id, g, current_dist, step_reward):
+        """WEZ reward, danger penalty and the kill counter against the given opponent (unchanged)."""
+        ata_rad, opp_ata_rad, in_rng = g["ata_rad"], g["opp_ata_rad"], g["in_rng"]
+        if self.engagement_rules == "v2":
+            ata_deg_w = ata_rad * 180.0 / np.pi
+            opp_ata_deg_w = opp_ata_rad * 180.0 / np.pi
+            danger_p = 0.0
+            wez_reward = 0.0
+            if in_rng:
+                danger_p = self.v2_danger(opp_ata_deg_w) * self.reward_weights.get("danger_penalty", 0.0)
+                wez_reward = self.v2_wez_reward(ata_deg_w, opp_ata_deg_w, self.opp_lock_deg, self.opp_ramp_end_deg) * self.reward_weights["wez_reward"]
+            step_reward += danger_p + wez_reward
+            self.reward_components[agent_id]["danger_penalty"] = danger_p
+            # Kill cone: in range, nose within 3 deg, and the opponent is not holding us
+            # inside OPP_LOCK_DEG (then our WEZ does not count at all).
+            if in_rng and ata_deg_w < self.KILL_CONE_DEG and opp_ata_deg_w >= self.opp_lock_deg:
+                self.tracking_time[agent_id] += 1
+            else:
+                self.tracking_time[agent_id] = max(0, self.tracking_time[agent_id] - 1)
+            self.reward_components[agent_id]["wez_reward"] = wez_reward
+        else:
+            in_opp_wez = current_dist < 3000.0 and opp_ata_rad < (15.0 * np.pi / 180.0)
+
+            in_wez = current_dist < 3000.0 and ata_rad < (15.0 * np.pi / 180.0)
+
+            # Savunma (Danger Zone) Cezası -- scaled by Fine Aim multiplier.
+            danger_p = 0.0
+            if in_opp_wez:
+                opp_ata_deg = opp_ata_rad * 180.0 / np.pi
+                danger_quality = np.clip(1.0 - opp_ata_deg / 15.0, 0.0, 1.0)
+                danger_mult = 1.0 + (self.FINE_AIM_MAX_MULT - 1.0) * danger_quality
+                danger_p = -2.0 * danger_mult * self.reward_weights.get("danger_penalty", 0.0)
+                step_reward += danger_p
+            self.reward_components[agent_id]["danger_penalty"] = danger_p
+
+            wez_reward = 0.0
+            # Sadece hedef biz değilsek ödül kazanılabilir (Face shot engelleme)
+            if in_wez and not in_opp_wez:
+                # Fine Aim multiplier (see FINE_AIM_MAX_MULT).
+                ata_deg = ata_rad * 180.0 / np.pi
+                aim_quality = np.clip(1.0 - ata_deg / 15.0, 0.0, 1.0)
+                fine_aim_mult = 1.0 + (self.FINE_AIM_MAX_MULT - 1.0) * aim_quality
+                wez_reward = 2.0 * fine_aim_mult * self.reward_weights["wez_reward"]
+                step_reward += wez_reward
+                self.tracking_time[agent_id] += 1
+            else:
+                self.tracking_time[agent_id] = max(0, self.tracking_time[agent_id] - 1)
+            self.reward_components[agent_id]["wez_reward"] = wez_reward
+
+        return step_reward
+
+    def _proximity_penalty(self, agent_id, g, current_dist, closure_fps):
+        """proximity_penalty against the given opponent (unchanged): -10 x max(200-500 ft band,
+        early warning) x weight."""
+        opp_ata_rad, is_mutual_headon = g["opp_ata_rad"], g["is_mutual_headon"]
+        los_vector, v1_vector, v2_vector = g["los_vector"], g["v1_vector"], g["v2_vector"]
+        # Proximity/collision risk (Exp 11.9): one knob, two triggers blended
+        # by severity (whichever is worse wins) --
+        #  - close_severity: raw closeness backstop, unchanged from before
+        #    (200-500ft, any aspect that isn't clearly behind the opponent; every aspect
+        #    with proximity_all_aspects, Exp 20).
+        #  - ttc_severity: early warning for a fast mutual head-on closure
+        #    (time-to-collision < TTC_ONSET_S), so a "chicken game" merge
+        #    starts costing well before the old 500ft gate, not just in the
+        #    last fraction of a second before impact.
+        close_severity = self.proximity_close_severity(current_dist, opp_ata_rad, self.proximity_all_aspects)
+
+        ttc_severity = 0.0
+        if self.collision_risk == "cpa":
+            ttc_severity = self.cpa_severity(los_vector, v2_vector - v1_vector)
+        elif is_mutual_headon and closure_fps > 0:
+            ttc = current_dist / closure_fps
+            if ttc < self.TTC_ONSET_S:
+                ttc_severity = ((self.TTC_ONSET_S - ttc) / self.TTC_ONSET_S) ** 2
+
+        prox_p = (
+            -10.0
+            * max(close_severity, ttc_severity)
+            * self.reward_weights.get("proximity_penalty", 0.0)
+        )
+        return prox_p
+
     def _calculate_rewards_and_dones(self, actions):
         rewards = {agent: 0.0 for agent in self.possible_agents}
         terminations = {agent: False for agent in self.possible_agents}
@@ -1072,351 +1467,21 @@ class SelfPlayDogfightEnv(BaseEnv):
                 continue
 
             fdm = self.fdms[agent_id]
-
-            # Survival
-            current_alt = fdm["position/h-sl-ft"]
-            g_force = fdm["accelerations/Nz"]
-
-            vt_fps = fdm["velocities/vt-fps"]
-            specific_energy = current_alt + (vt_fps**2) / (2 * 32.174)
-
             opponent_id = next(uid for uid in self.fdms.keys() if uid != agent_id)
-            opp_fdm = self.fdms[opponent_id]
-
-            # Delta Energy
-            opp_vt_fps = opp_fdm["velocities/vt-fps"]
-            opp_alt = opp_fdm["position/h-sl-ft"]
-            opp_specific_energy = opp_alt + (opp_vt_fps**2) / (2 * 32.174)
-            delta_energy = specific_energy - opp_specific_energy
-            norm_delta_energy = delta_energy / 50000.0
-
-            # ATA and AA calcs. (current_dist zaten yukarıda var)
-            lat1, lon1 = fdm["position/lat-geod-rad"], fdm["position/long-gc-rad"]
-            lat2, lon2 = (
-                opp_fdm["position/lat-geod-rad"],
-                opp_fdm["position/long-gc-rad"],
-            )
-            R_ft = 20925000.0
-
-            dN = (lat2 - lat1) * R_ft
-            dE = (lon2 - lon1) * R_ft * np.cos(lat1)
-            dD = current_alt - opp_alt
-            los_vector = np.array([dN, dE, dD])
-            los_dist = np.linalg.norm(los_vector)
-
-            v1_vector = np.array(
-                [
-                    fdm["velocities/v-north-fps"],
-                    fdm["velocities/v-east-fps"],
-                    fdm["velocities/v-down-fps"],
-                ]
-            )
-            v2_vector = np.array(
-                [
-                    opp_fdm["velocities/v-north-fps"],
-                    opp_fdm["velocities/v-east-fps"],
-                    opp_fdm["velocities/v-down-fps"],
-                ]
-            )
-
-            v1_speed = np.linalg.norm(v1_vector)
-            v2_speed = np.linalg.norm(v2_vector)
-
-            ata_rad = 0.0
-            if v1_speed > 0 and los_dist > 0:
-                ata_cos = np.dot(v1_vector, los_vector) / (v1_speed * los_dist)
-                ata_rad = np.arccos(np.clip(ata_cos, -1.0, 1.0))
-
-            aa_rad = 0.0
-            if v2_speed > 0 and los_dist > 0:
-                aa_cos = np.dot(v2_vector, los_vector) / (v2_speed * los_dist)
-                aa_rad = np.arccos(np.clip(aa_cos, -1.0, 1.0))
-
-            # Nose-based angles (the original ATA / AA above use the velocity vectors). The cache
-            # keeps the velocity-based ones for the legacy observation builders; engagement_rules
-            # "v2" drives every reward / metric from the nose-based ones.
-            ata_vel, aa_vel = ata_rad, aa_rad
-            nose_own = nose_ned(fdm["attitude/phi-rad"], fdm["attitude/pitch-rad"], fdm["attitude/psi-rad"])
-            nose_opp = nose_ned(opp_fdm["attitude/phi-rad"], opp_fdm["attitude/pitch-rad"], opp_fdm["attitude/psi-rad"])
-            ata_n = float(np.arccos(np.clip(np.dot(nose_own, los_vector) / los_dist, -1.0, 1.0))) if los_dist > 0 else 0.0
-            opp_ata_n = float(np.arccos(np.clip(-np.dot(nose_opp, los_vector) / los_dist, -1.0, 1.0))) if los_dist > 0 else 0.0
-            if self.engagement_rules == "v2":
-                ata_rad = ata_n
-                aa_rad = np.pi - opp_ata_n
-            in_rng = (self.WEZ_MIN_FT if self.engagement_rules == "v2" else 0.0) <= current_dist < self.WEZ_MAX_FT
-
-            norm_ata = ata_rad / np.pi
-            norm_aa = aa_rad / np.pi
-
-            # --- YENİ: EVAL METRİKLERİNİ KAYDETME ---
-            ata_deg = ata_rad * (180.0 / np.pi)
-            aa_deg = aa_rad * (180.0 / np.pi)
-            # GERÇEK GEOMETRİ: Rakibin ATA'sı bizim Aspect Angle'ımızın 180 derece tersidir.
-            opp_ata_deg = 180.0 - aa_deg
-            
-            sim_time = fdm.get_sim_time()
-
-            self.eval_metrics[agent_id]["min_dist"] = min(self.eval_metrics[agent_id]["min_dist"], current_dist)
-            
-            # ÜSTÜNLÜK: Benim burnum ona, onun burnunun bana baktığından daha iyi bakıyorsa!
-            if ata_deg < opp_ata_deg:
-                self.eval_metrics[agent_id]["dominance_time"] += 1
-                
-            if in_rng and ata_deg < 15.0:
-                self.eval_metrics[agent_id]["total_wez_time"] += 1
-                if self.eval_metrics[agent_id]["first_wez_time"] == -1.0:
-                    self.eval_metrics[agent_id]["first_wez_time"] = sim_time
-                if ata_deg < 3.0:
-                    self.eval_metrics[agent_id]["fine_aim_time"] += 1
-                if ata_deg < 1.0:
-                    self.eval_metrics[agent_id]["very_fine_aim_time"] += 1
-
-            if opponent_id not in self.possible_agents: # Scripted bota karşıysa onun da metriklerini hesapla
-                self.eval_metrics[opponent_id]["min_dist"] = min(self.eval_metrics[opponent_id]["min_dist"], current_dist)
-                
-                # Rakibin Üstünlüğü
-                if opp_ata_deg < ata_deg:
-                    self.eval_metrics[opponent_id]["dominance_time"] += 1
-                    
-                if in_rng and opp_ata_deg < 15.0:
-                    self.eval_metrics[opponent_id]["total_wez_time"] += 1
-                    if self.eval_metrics[opponent_id]["first_wez_time"] == -1.0:
-                        self.eval_metrics[opponent_id]["first_wez_time"] = sim_time
-                    if opp_ata_deg < 3.0:
-                        self.eval_metrics[opponent_id]["fine_aim_time"] += 1
-                    if opp_ata_deg < 1.0:
-                        self.eval_metrics[opponent_id]["very_fine_aim_time"] += 1
-            # ----------------------------------------
-
+            g = self._pair_geometry(agent_id, opponent_id, current_dist)
+            current_alt = g["current_alt"]
+            self._record_eval_metrics(agent_id, opponent_id, g, current_dist)
 
             self._step_cache[agent_id] = {
-                "ata_rad": ata_vel,
-                "aa_rad": aa_vel,
-                "ata_n_rad": ata_n,
-                "opp_ata_n_rad": opp_ata_n,
+                "ata_rad": g["ata_vel"],
+                "aa_rad": g["aa_vel"],
+                "ata_n_rad": g["ata_n"],
+                "opp_ata_n_rad": g["opp_ata_n"],
                 "dist_ft": current_dist,
             }
 
-            # Reward Shaping
-            step_reward = 0.0
-
-            # Survival Reward / Time Penalty
-            survival_reward = 0.05 * self.reward_weights["survival_reward"]
-            step_reward += survival_reward
-            self.reward_components[agent_id]["survival_reward"] = survival_reward
-
-            time_p = -0.025 * self.reward_weights.get("time_penalty", 0.0)
-            step_reward += time_p
-            self.reward_components[agent_id]["time_penalty"] = time_p
-
-            # G Limit
-            g_limit_p = 0.0
-            if g_force > 9.0 or g_force < -3.0:
-                g_limit_p = -0.5 * self.reward_weights["g_limit_penalty"]
-                step_reward += g_limit_p
-            self.reward_components[agent_id]["g_limit_penalty"] = g_limit_p
-
-            # Energy Trend (Exp 11.8, reworked Exp 12.2) — was the last
-            # ENERGY_TREND_WINDOW_STEPS' worth of own energy spending "worth
-            # it"? Weighted average of two signals over the same window: how
-            # much specific energy changed, and how much offensive_score
-            # changed. Both gained -> reward (best outcome); both lost ->
-            # penalty (worst outcome); one up one down -> partial, energy
-            # weighted higher (ENERGY_TREND_ENERGY_WEIGHT > _OFFENSE_WEIGHT --
-            # a bit more scared of losing energy than of losing angle). Each
-            # signal is its own clip(-1,1), so neither can dominate by going
-            # further past its own "full scale" than the other.
-            offensive_score = (1.0 - norm_ata) + (1.0 - norm_aa)
-            energy_history = self._energy_history[agent_id]
-            off_history = self._offensive_score_history[agent_id]
-            trend_p = 0.0
-            if len(energy_history) == energy_history.maxlen:
-                energy_drop = energy_history[0] - specific_energy
-                off_delta = offensive_score - off_history[0]
-                e = float(np.clip(-energy_drop / self.ENERGY_TREND_NORM_FT, -1.0, 1.0))
-                o = float(np.clip(off_delta / self.OFFENSIVE_TREND_NORM, -1.0, 1.0))
-                combined = (
-                    self.ENERGY_TREND_ENERGY_WEIGHT * e
-                    + self.ENERGY_TREND_OFFENSE_WEIGHT * o
-                )
-                if e > 0.0 and o < 0.0 and combined > 0.0:
-                    combined /= self.ENERGY_TREND_LEAK_DAMPING
-                trend_p = combined * self.reward_weights.get("energy_trend_penalty", 0.0)
-                step_reward += trend_p
-            energy_history.append(specific_energy)
-            off_history.append(offensive_score)
-            self.reward_components[agent_id]["energy_trend_penalty"] = trend_p
-
-            # Recovery Reward (Exp 11.10) — unconditional, unilateral "bail out"
-            # incentive: paid for positive climb rate whenever below
-            # RECOVERY_ALT_THRESHOLD_FT, independent of the opponent and of
-            # whether the engagement is resolving. Complements the purely
-            # punitive energy_trend_penalty/low_altitude_penalty (which say
-            # "this is bad" but never "this correction is good") and fills the
-            # gap delta_energy_reward leaves below 3000ft (it only pays above).
-            recovery_reward = 0.0
-            if current_alt < self.RECOVERY_ALT_THRESHOLD_FT:
-                climb_fps = fdm["velocities/h-dot-fps"]
-                recovery_reward = (
-                    np.clip(climb_fps / self.RECOVERY_CLIMB_NORM_FPS, 0.0, 1.0)
-                    * self.reward_weights.get("recovery_reward", 0.0)
-                )
-                step_reward += recovery_reward
-            self.reward_components[agent_id]["recovery_reward"] = recovery_reward
-
-            # Stability — penalize control rate (jitter), not sustained deflection, so
-            # holding a hard turn is free while rapid aileron/elevator reversals are taxed.
-            agent_actions = actions[agent_id]
-            d_ail = agent_actions[0] - self._prev_action[agent_id][0]
-            d_elev = agent_actions[1] - self._prev_action[agent_id][1]
-            action_p = (
-                -0.1 * (d_ail**2 + d_elev**2) * self.reward_weights["action_penalty"]
-            )
-            step_reward += action_p
-            self.reward_components[agent_id]["action_penalty"] = action_p
-            
-            # Positioning & Geometry — gated by range: nose-on pays only inside ~8 nm and
-            # keeps climbing all the way to WEZ range (full weight at ~6000 ft), so there is
-            # a gradient for the final approach and parking just outside guns is not optimal.
-            closeness = np.clip(
-                (self.offensive_gate_outer_ft - current_dist)
-                / self.offensive_gate_span_ft,
-                0.0,
-                1.0,
-            )
-
-            # Roll Penalty — penalize sustained deflection of aileron and elevator.
-            # Applied based on distance: fully active when far away (1.0 - closeness = 1.0)
-            # and smoothly fades to zero when close (closeness = 1.0) so the agent is completely
-            # free to maneuver without penalty during dogfights.
-            aileron_effort = max(0.0, abs(agent_actions[0]) - 0.25)
-            elevator_effort = max(0.0, abs(agent_actions[1]) - 0.25)
-            effort_p = (
-                -0.1 * (aileron_effort**2 + elevator_effort**2) 
-                * (1.0 - closeness) 
-                * self.reward_weights["roll_penalty"]
-            )
-            step_reward += effort_p
-            self.reward_components[agent_id]["roll_penalty"] = effort_p
-            
-            self._prev_action[agent_id] = np.array(agent_actions, dtype=np.float32)
-
-            # Reversal bonus (Exp 11.11): credit narrowing the gap from a
-            # not-ahead position, on top of the existing level term -- see
-            # REVERSAL_SCALE for why. No bonus once already ahead (>1.0),
-            # so it can't be farmed by oscillating around a winning position.
-            prev_score = self._prev_offensive_score[agent_id]
-            reversal_bonus = 0.0
-            if prev_score is not None and offensive_score <= 1.0:
-                delta_off = offensive_score - prev_score
-                if delta_off > 0:
-                    reversal_bonus = delta_off * self.REVERSAL_SCALE
-            self._prev_offensive_score[agent_id] = offensive_score
-
-            off_reward = (
-                (offensive_score - 1.0 + reversal_bonus)
-                * closeness
-                * self.reward_weights["offensive_reward"]
-            )
-            step_reward += off_reward
-            self.reward_components[agent_id]["offensive_reward"] = off_reward
-
-            # Energy
-            en_reward = 0.0
-            # Enerji avantajı varsa VE uçak 3000 fitin (ceza sınırının) üzerindeyse ödül ver
-            if norm_delta_energy > 0 and current_alt >= 3000.0:
-                en_reward = 0.05 * self.reward_weights["delta_energy_reward"]
-                step_reward += en_reward
-            self.reward_components[agent_id]["delta_energy_reward"] = en_reward
-
-            opp_ata_rad = np.pi - aa_rad
-            is_mutual_headon = (
-                ata_rad < self.HEAD_ON_GATE_RAD and opp_ata_rad < self.HEAD_ON_GATE_RAD
-            )
-
-            # Closing reward — strong, bounded pull toward the merge. Capped at
-            # zero inside a mutual head-on standoff (Exp 11.9): neither side has
-            # an angle there, so closing further is just racing toward a
-            # collision, not a tactical gain. Opening (negative distance_delta)
-            # still gets its normal (negative) value -- only the positive,
-            # closing side is capped.
-            dist_reward = (
-                np.clip(distance_delta / 80.0, -0.5, 0.5)
-                * self.reward_weights["distance_reward"]
-            )
-            if is_mutual_headon and current_dist < self.HEAD_ON_CAP_FT:
-                dist_reward = min(dist_reward, 0.0)
-            if self.engagement_rules == "v2" and current_dist < self.CLOSING_REWARD_MIN_FT:
-                dist_reward = min(dist_reward, 0.0)
-
-            # Advantage-gating (Exp 12, replaces 11.11's binary disengage
-            # gate): distance_reward used to pay the same +-0.5 cap regardless
-            # of angle, so closing on a bad angle was rewarded identically to
-            # closing on a good one -- a repro showed the agent rushing a
-            # DEFENSIVE start straight into a bad-angle merge on exactly this
-            # incentive, getting WEZ-locked in ~150 steps. Scale dist_reward
-            # (both directions) by how disadvantaged the agent currently is;
-            # quadratic so it bites hardest at a mediocre "half-improved"
-            # angle, not just the extremes; skipped entirely once angle is
-            # neutral-or-better so OFFENSIVE's press-the-advantage pressure is
-            # untouched; energy only matters while angle is still bad, and is
-            # averaged (not min'd) with angle so a strong energy edge can
-            # offset a still-recovering angle instead of one bad factor
-            # zeroing everything.
-            if offensive_score < 1.0 and current_dist < self.HEAD_ON_CAP_FT:
-                angle_frac = np.clip(offensive_score, 0.0, 1.0)
-                energy_frac = np.clip(1.0 + norm_delta_energy / self.ENERGY_ADVANTAGE_K, 0.0, 1.0)
-                advantage_frac = (angle_frac + energy_frac) / 2.0
-                dist_reward *= advantage_frac ** 2
-
-            step_reward += dist_reward
-            self.reward_components[agent_id]["distance_reward"] = dist_reward
-
-            if self.engagement_rules == "v2":
-                ata_deg_w = ata_rad * 180.0 / np.pi
-                opp_ata_deg_w = opp_ata_rad * 180.0 / np.pi
-                danger_p = 0.0
-                wez_reward = 0.0
-                if in_rng:
-                    danger_p = self.v2_danger(opp_ata_deg_w) * self.reward_weights.get("danger_penalty", 0.0)
-                    wez_reward = self.v2_wez_reward(ata_deg_w, opp_ata_deg_w, self.opp_lock_deg, self.opp_ramp_end_deg) * self.reward_weights["wez_reward"]
-                step_reward += danger_p + wez_reward
-                self.reward_components[agent_id]["danger_penalty"] = danger_p
-                # Kill cone: in range, nose within 3 deg, and the opponent is not holding us
-                # inside OPP_LOCK_DEG (then our WEZ does not count at all).
-                if in_rng and ata_deg_w < self.KILL_CONE_DEG and opp_ata_deg_w >= self.opp_lock_deg:
-                    self.tracking_time[agent_id] += 1
-                else:
-                    self.tracking_time[agent_id] = max(0, self.tracking_time[agent_id] - 1)
-                self.reward_components[agent_id]["wez_reward"] = wez_reward
-            else:
-                in_opp_wez = current_dist < 3000.0 and opp_ata_rad < (15.0 * np.pi / 180.0)
-
-                in_wez = current_dist < 3000.0 and ata_rad < (15.0 * np.pi / 180.0)
-
-                # Savunma (Danger Zone) Cezası -- scaled by Fine Aim multiplier.
-                danger_p = 0.0
-                if in_opp_wez:
-                    opp_ata_deg = opp_ata_rad * 180.0 / np.pi
-                    danger_quality = np.clip(1.0 - opp_ata_deg / 15.0, 0.0, 1.0)
-                    danger_mult = 1.0 + (self.FINE_AIM_MAX_MULT - 1.0) * danger_quality
-                    danger_p = -2.0 * danger_mult * self.reward_weights.get("danger_penalty", 0.0)
-                    step_reward += danger_p
-                self.reward_components[agent_id]["danger_penalty"] = danger_p
-
-                wez_reward = 0.0
-                # Sadece hedef biz değilsek ödül kazanılabilir (Face shot engelleme)
-                if in_wez and not in_opp_wez:
-                    # Fine Aim multiplier (see FINE_AIM_MAX_MULT).
-                    ata_deg = ata_rad * 180.0 / np.pi
-                    aim_quality = np.clip(1.0 - ata_deg / 15.0, 0.0, 1.0)
-                    fine_aim_mult = 1.0 + (self.FINE_AIM_MAX_MULT - 1.0) * aim_quality
-                    wez_reward = 2.0 * fine_aim_mult * self.reward_weights["wez_reward"]
-                    step_reward += wez_reward
-                    self.tracking_time[agent_id] += 1
-                else:
-                    self.tracking_time[agent_id] = max(0, self.tracking_time[agent_id] - 1)
-                self.reward_components[agent_id]["wez_reward"] = wez_reward
+            step_reward = self._shaping_reward(agent_id, g, actions, current_dist, distance_delta)
+            step_reward = self._wez_danger_reward(agent_id, g, current_dist, step_reward)
 
             crash_p = 0.0
             vic_reward = 0.0
@@ -1469,30 +1534,7 @@ class SelfPlayDogfightEnv(BaseEnv):
             self.reward_components[agent_id]["out_of_bounds_penalty"] = out_of_bounds_p
             self.reward_components[agent_id]["victory_reward"] = vic_reward
             
-            # Proximity/collision risk (Exp 11.9): one knob, two triggers blended
-            # by severity (whichever is worse wins) --
-            #  - close_severity: raw closeness backstop, unchanged from before
-            #    (200-500ft, any aspect that isn't clearly behind the opponent; every aspect
-            #    with proximity_all_aspects, Exp 20).
-            #  - ttc_severity: early warning for a fast mutual head-on closure
-            #    (time-to-collision < TTC_ONSET_S), so a "chicken game" merge
-            #    starts costing well before the old 500ft gate, not just in the
-            #    last fraction of a second before impact.
-            close_severity = self.proximity_close_severity(current_dist, opp_ata_rad, self.proximity_all_aspects)
-
-            ttc_severity = 0.0
-            if self.collision_risk == "cpa":
-                ttc_severity = self.cpa_severity(los_vector, v2_vector - v1_vector)
-            elif is_mutual_headon and closure_fps > 0:
-                ttc = current_dist / closure_fps
-                if ttc < self.TTC_ONSET_S:
-                    ttc_severity = ((self.TTC_ONSET_S - ttc) / self.TTC_ONSET_S) ** 2
-
-            prox_p = (
-                -10.0
-                * max(close_severity, ttc_severity)
-                * self.reward_weights.get("proximity_penalty", 0.0)
-            )
+            prox_p = self._proximity_penalty(agent_id, g, current_dist, closure_fps)
             step_reward += prox_p
             self.reward_components[agent_id]["collision_penalty"] = col_p
             self.reward_components[agent_id]["proximity_penalty"] = prox_p

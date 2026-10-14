@@ -12,7 +12,8 @@ within 3 deg, target's nose at least opp_lock_deg away, tracking_steps_to_win co
 <3000 ft, 15 deg), counted for the shooter's current target. A killed aircraft, two aircraft closer
 than 200 ft (collision) and an aircraft below 1000 ft (crash) leave the fight. The episode ends when a
 team is gone or after 180 s. JSBSim set up and stepped as base_env.py (60 Hz x 4 substeps, actuator
-lag alpha 0.25). Only v2 / v3 policies (no legacy checkpoints).
+lag alpha 0.25). A team may fly a pre-v2 checkpoint (.zip / .pt with 112 / 140 / 168 inputs): its observation
+is built in the old format (velocity-based ATA / AA), and its 3-dim action leaves the rudder centred.
 """
 
 import argparse
@@ -23,7 +24,8 @@ import jsbsim
 import numpy as np
 
 from tasks.dogfight_sf_scratch.experiment_config import load_experiment_config
-from tasks.dogfight_sf_scratch.observation import ObservationBuilder, geometry, nose_ned, read_state, relative_ned
+from tasks.dogfight_sf_scratch.observation import (LEGACY_DIMS, ObservationBuilder, geometry, make_legacy_builder, nose_ned,
+                                                    read_state, relative_ned)
 from tasks.dogfight_sf_scratch.policy_net import load_policy
 from tasks.dogfight_sf_scratch.watch import LAT_TO_M, aircraft_quat, cone_strips, read_pose
 
@@ -151,7 +153,9 @@ def main():
         ac = {}
         for name, ic in ics.items():
             ac[name] = {"fdm": make_fdm(ic), "alive": True, "act": [0.0, 0.0, -1.0, 0.0], "kill": 0, "target": None,
-                        "builder": ObservationBuilder(cfg.temporal_stack_lags, dt=SUBSTEPS / SIM_HZ, version=cfg.obs_version),
+                        "builder": (make_legacy_builder(pols[TEAM[name]].arch["obs_dim"])
+                                    if pols[TEAM[name]].arch["obs_dim"] in LEGACY_DIMS else
+                                    ObservationBuilder(cfg.temporal_stack_lags, dt=SUBSTEPS / SIM_HZ, version=cfg.obs_version)),
                         "trail": []}
         origin, events, step = None, [], 0
         if rr is not None:
@@ -180,7 +184,11 @@ def main():
             for n, a in ac.items():
                 if not a["alive"]:
                     continue
-                obs = a["builder"].build(states[n], states[a["target"]])
+                if getattr(a["builder"], "legacy", False):  # old format: velocity-based ATA / AA, as the old env
+                    g = geometry(states[n], states[a["target"]])
+                    obs = a["builder"].build(states[n], states[a["target"]], g["ata"], g["aa"], g["dist"])
+                else:
+                    obs = a["builder"].build(states[n], states[a["target"]])
                 act = np.clip(np.asarray(pols[TEAM[n]].predict(obs, deterministic=args.deterministic)[0], dtype=np.float32), -1, 1)
                 act = np.concatenate([act, np.zeros(4 - len(act), dtype=np.float32)]) if len(act) < 4 else act
                 for i in range(4):

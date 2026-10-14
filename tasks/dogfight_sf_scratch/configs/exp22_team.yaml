@@ -1,0 +1,70 @@
+name: exp22_team
+reward_weights:
+  survival_reward: 0.0
+  g_limit_penalty: 1.0
+  action_penalty: 1.0
+  offensive_reward: 1.0
+  delta_energy_reward: 0.1
+  distance_reward: 0.0  # Exp 17: no closing reward after Stage 1.1
+  wez_reward: 1.0
+  crash_penalty: 3.0  # Exp 19: x3 (+-300 / -300)
+  out_of_bounds_penalty: 1.0
+  victory_reward: 3.0  # Exp 19: x3 (+-300 / -300)
+  defeat_penalty: 3.0  # Exp 19: x3 (+-300 / -300)
+  danger_penalty: 1.0
+  collision_penalty: 3.0  # Exp 19: x3 (+-300 / -300)
+  proximity_penalty: 1.0
+  roll_penalty: 5.0  # Exp 17: raised from 1.0
+  low_altitude_penalty: 1.0
+  time_penalty: 1.0
+  energy_trend_penalty: 1.0
+  recovery_reward: 1.0
+offensive_gate_outer_ft: 30000.0
+offensive_gate_span_ft: 24000.0
+activation_fn: relu
+net_arch:
+  pi: [256, 128, 64]
+  vf: [256, 256, 128]
+lr: 0.0003
+n_steps: 1024
+n_epochs: 5
+batch_size: 16384
+gamma: 0.99
+num_vec_envs: 128  # x 3 agent slots: 128 * 1024 * 3 = 393216 samples per update = 24 x 16384
+clip_reward: 10.0
+temporal_stack_lags: [100, 50, 2, 1, 0]
+ent_coef: 0.003  # Exp 15 ran 0.001; Exp 17 raises it (see EXPERIMENTS.md, Exp 17 third change)
+total_timesteps: 200000000  # agent samples (Sample Factory counts every slot)
+dummy_opponent: false
+opponent_behavior: straight  # ignored in league mode
+ic_mode: mixed
+init_from_checkpoint: tasks/dogfight_sf_scratch/eval_pool/targets/e21_s14.pt  # Exp 21 Stage 1.4 final
+league: true
+league_snapshot_freq: 5000000
+symmetric_wez: true
+reset_log_std: null  # start from the loaded 1v1 policy as is
+action_bound_penalty: 0.1  # Exp 17: -0.1 * sum max(0,|raw|-1)^2 on aileron / elevator / rudder
+engagement_rules: v2  # Exp 19: nose-based ATA, 500-3000 ft / 3 deg kill cone, graded WEZ reward and danger
+obs_version: v3  # Exp 19: nose-based ATA / AA + tanh(ATA / 8 deg) features
+tracking_steps_to_win: 5  # Exp 19: 5 consecutive kill-cone steps (Exp 17: 16)
+opp_lock_deg: 45  # Exp 20: no kill and no WEZ reward while the opponent's nose is within 45 deg of us (ramp 45 -> 55; Exp 19: 10 -> 20)
+proximity_all_aspects: true  # Exp 20: the 200-500 ft proximity penalty (0 -> -10 per step) also when we are behind the opponent
+collision_risk: cpa  # Exp 21: closest-point-of-approach warning (onset 5 s, 200 -> 800 ft) in any geometry, replaces the mutual head-on TTC term
+team:
+  scenarios: {"2v1": 0.15, "3v1": 0.15, "2v2": 0.15, "3v2": 0.15, "2v3": 0.15, "3v3": 0.15, "1v1": 0.10}
+  red_anchor_paths:  # ~40% of the red teams; the rest are the run's own snapshots (snap_000000000000 = Exp 21 final)
+    - tasks/dogfight_sf_scratch/eval_pool/targets/e21_s14.pt  # Exp 21 1v1 final
+    - tasks/dogfight_sf_scratch/eval_pool/20260930_010732/ppo_dogfight_109998592_steps.zip  # Exp 12.3.4 final (old pool)
+  anchor_prob: 0.4
+  team_kill_share: 50.0  # to each other living blue on every blue kill
+  team_death_share: -50.0  # to each other living blue on every blue loss
+  team_win_bonus: 100.0  # to the living blues when the red team is gone
+  episode_time_s: 450.0
+  retarget_s: [10.0, 20.0]
+  target_mix: [0.5, 0.25, 0.25]  # nearest / most threatening / random
+notes: >
+  Exp 22 (Stage 1.5, TEAM_TRAINING_DESIGN.md): team training on top of the Exp 21 final. Shared-policy
+  IPPO, 2v1 / 3v1 / 2v2 / 3v2 / 2v3 / 3v3 mixed from the start plus 10% 1v1, anchored self-play league for
+  the red team, every enemy killable, friendly collision -300, team rewards, 450 s episodes. Env and reward
+  settings are Exp 21's (v2 rules, opp_lock 45, proximity all aspects, CPA); the extra enemy / friend input
+  weights start at zero (1v1-identical start). Scripted team bots as anchors are not implemented yet.

@@ -35,8 +35,8 @@ SIM_HZ, SUBSTEPS, ALPHA = 60, 4, 0.25
 MAX_STEPS = 2700  # 180 s at 15 Hz, as the env's truncation
 COLLISION_FT, FLOOR_FT = 200.0, 1000.0
 SWITCH_RATIO = 0.8  # switch target only if another enemy is 20% closer
-BLUES = ([100, 150, 255], [60, 220, 255], [170, 120, 255], [40, 90, 200])
-REDS = ([255, 50, 50], [255, 150, 60], [255, 90, 190], [180, 30, 30])
+BLUES = ([100, 150, 255],)  # one colour per team (names tell the aircraft apart)
+REDS = ([255, 50, 50],)
 COLORS, TEAM = {}, {}  # filled by setup_teams(n)
 
 

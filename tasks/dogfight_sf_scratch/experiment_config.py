@@ -115,7 +115,7 @@ class DogfightExperimentConfig:
     # Team training (Exp 22, TEAM_TRAINING_DESIGN.md): N blue learners (shared policy, Sample Factory
     # multi-agent, team_env_wrapper.TeamDogfightSFEnv) against M red aircraft flown by the league.
     # Keys: scenarios ({"2v1": weight, ...}, drawn per episode) plus TeamDogfightEnv arguments
-    # (red_anchor_paths, anchor_prob, team_kill_share, team_death_share, team_win_bonus,
+    # (red_anchor_paths, red_mix, team_kill_share, team_death_share, team_win_bonus,
     # episode_time_s, retarget_s, target_mix). None = 1v1 (DogfightSFEnv). Needs league and v2 rules.
     team: dict | None = None
     notes: str = ""
@@ -175,7 +175,7 @@ class DogfightExperimentConfig:
             if self.early_exit.get("every_steps", 0) % self.league_snapshot_freq:
                 raise ValueError("early_exit.every_steps must be a multiple of league_snapshot_freq")
         if self.team is not None:
-            allowed = {"scenarios", "red_anchor_paths", "anchor_prob", "team_kill_share", "team_death_share",
+            allowed = {"scenarios", "red_anchor_paths", "red_mix", "team_kill_share", "team_death_share",
                        "team_win_bonus", "episode_time_s", "retarget_s", "target_mix"}
             unknown = set(self.team) - allowed
             if unknown:

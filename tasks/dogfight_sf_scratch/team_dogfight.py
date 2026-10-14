@@ -13,7 +13,11 @@ friends in the extra slots (observation v3). Rules (engagement_rules v2 only):
 - crash (< 1000 ft), collision (< 200 ft with any aircraft, both die), out of bounds (nearest enemy > 150000
   ft) and being killed remove an aircraft; a kill does not end the shooter's episode;
 - team terms: team_kill_share to the other living blues on every blue kill, team_death_share to them on
-  every blue loss, team_win_bonus to the living blues when the red team is gone;
+  every blue loss, team_win_bonus to the living blues when the red team is gone without a red crash (an
+  opponent crash is neutral, as in 1v1);
+- the red team (one draw per episode, red_mix): the run's own league snapshots, one of the anchor
+  checkpoints (any observation format: v3, v2 or the pre-v2 legacy ones), or the scripted bots (each red its
+  own SCRIPTED_BEHAVIORS behavior, reacting to its nearest living blue);
 - the episode ends when a team is gone (living blues terminated) or after episode_time_s (truncated).
 
 compat_1v1=True (N = M = 1 only) keeps the 1v1 env's reset, initial conditions and opponent driving (same
@@ -27,7 +31,8 @@ import numpy as np
 
 from tasks.dogfight_sf_scratch.base_env import BaseEnv
 from tasks.dogfight_sf_scratch.dogfight import SelfPlayDogfightEnv, _load_opponent_policy
-from tasks.dogfight_sf_scratch.observation import geometry, make_legacy_builder, read_state, relative_ned
+from tasks.dogfight_sf_scratch.observation import (ObservationBuilder, geometry, make_legacy_builder, obs_dim, read_state,
+                                                   relative_ned)
 from tasks.dogfight_sf_scratch.sensors import ControlNoiseModel, SensorModel
 
 FT_PER_DEG = 20925000.0 * np.pi / 180.0
@@ -46,7 +51,9 @@ def formation_slots(n, formation, wing_ft):
 
 
 class TeamDogfightEnv(SelfPlayDogfightEnv):
-    def __init__(self, n_blue=2, n_red=2, red_pool_dir="", red_anchor_paths=(), anchor_prob=0.4,
+    RED_KINDS = ("league", "anchors", "bots")
+
+    def __init__(self, n_blue=2, n_red=2, red_pool_dir="", red_anchor_paths=(), red_mix=None,
                  team_kill_share=50.0, team_death_share=-50.0, team_win_bonus=100.0, episode_time_s=450.0,
                  retarget_s=(10.0, 20.0), target_mix=(0.5, 0.25, 0.25), compat_1v1=False, **kwargs):
         if kwargs.get("engagement_rules", "v1") != "v2":
@@ -57,12 +64,17 @@ class TeamDogfightEnv(SelfPlayDogfightEnv):
             raise ValueError("TeamDogfightEnv: red aircraft are flown by policies, no dummy_opponent")
         if compat_1v1 and (n_blue, n_red) != (1, 1):
             raise ValueError("compat_1v1 needs n_blue = n_red = 1")
-        if not red_pool_dir and not red_anchor_paths:
-            raise ValueError("TeamDogfightEnv needs red_pool_dir and / or red_anchor_paths")
+        if not red_pool_dir and not red_anchor_paths and not (red_mix or {}).get("bots"):
+            raise ValueError("TeamDogfightEnv needs red_pool_dir, red_anchor_paths and / or bots in red_mix")
         self.n_blue, self.n_red = int(n_blue), int(n_red)
         self.compat_1v1 = bool(compat_1v1)
         self.red_anchor_paths = tuple(red_anchor_paths)
-        self.anchor_prob = float(anchor_prob)
+        # share of the red teams per kind; a kind without opponents (empty pool, no anchors) falls back to
+        # the next available one in RED_KINDS order
+        mix = dict(red_mix or {"league": 0.6, "anchors": 0.4, "bots": 0.0})
+        if set(mix) - set(self.RED_KINDS) or any(v < 0 for v in mix.values()) or sum(mix.values()) <= 0:
+            raise ValueError(f"red_mix: weights >= 0 over {self.RED_KINDS}, got {mix}")
+        self.red_mix = np.array([mix.get(k, 0.0) for k in self.RED_KINDS], dtype=float) / sum(mix.values())
         self.team_kill_share = float(team_kill_share)
         self.team_death_share = float(team_death_share)
         self.team_win_bonus = float(team_win_bonus)
@@ -104,6 +116,8 @@ class TeamDogfightEnv(SelfPlayDogfightEnv):
         self._prev_dist = {a: 0.0 for a in self.blue}
         self._remove_next = set()
         self._red_policy = None
+        self._red_kind = None
+        self._red_bots = {}
         self.team_stats = {}
 
     @staticmethod
@@ -170,22 +184,42 @@ class TeamDogfightEnv(SelfPlayDogfightEnv):
         self._prev_dist = {a: 0.0 for a in self.blue}
         self._targets, self._retarget_at = {}, {}
         self.team_stats = {"blue_kills": 0, "red_kills": 0, "blue_lost": 0, "red_lost": 0, "friendly_collisions": 0,
-                           "enemy_collisions": 0, "crashes": 0}
+                           "enemy_collisions": 0, "crashes": 0,
+                           "red_crashes": 0}
         self._update_targets()
 
     def _sample_red_policy(self):
-        """One frozen policy per episode for the whole red team: an anchor with anchor_prob (or when the pool
-        is empty), otherwise a pool snapshot."""
+        """The red team of this episode (red_mix): one frozen policy for the whole team (a league snapshot or
+        an anchor checkpoint) or the scripted bots (a behavior per aircraft)."""
         paths = self._list_opponent_paths() if self.league_pool_dir else []
-        if self.red_anchor_paths and (not paths or np.random.random() < self.anchor_prob):
-            path = str(np.random.choice(self.red_anchor_paths))
-        else:
-            path = str(np.random.choice(paths))
+        available = {"league": bool(paths), "anchors": bool(self.red_anchor_paths), "bots": True}
+        kind = self.RED_KINDS[np.random.choice(len(self.RED_KINDS), p=self.red_mix)]
+        if not available[kind]:
+            kind = next(k for k in self.RED_KINDS if available[k])
+        self._red_kind = kind
+        self._red_policy, self._red_policy_path, self._red_bots = None, None, {}
+        if kind == "bots":
+            for r in self.red:
+                behavior = str(np.random.choice(self.SCRIPTED_BEHAVIORS))
+                self._red_bots[r] = (behavior, self.new_scripted_state(self.fdms[r]["position/h-sl-ft"]))
+            return
+        path = str(np.random.choice(paths if kind == "league" else self.red_anchor_paths))
         self._red_policy = _load_opponent_policy(path)
         self._red_policy_path = path
-        dim = getattr(self._red_policy, "legacy_obs_dim", None)
         for r in self.red:
-            self._obs_builders[r] = make_legacy_builder(dim) if dim else self._default_builder()
+            self._obs_builders[r] = self._builder_for_policy(self._red_policy)
+
+    def _builder_for_policy(self, policy):
+        """The observation a frozen policy was trained on, from its input width: pre-v2 legacy formats,
+        v2 (294) or the env's own v3."""
+        dim = getattr(policy, "legacy_obs_dim", None)
+        if dim:
+            return make_legacy_builder(dim)
+        width = policy.arch["obs_dim"]
+        for version in ("v3", "v2"):
+            if width == obs_dim(self.temporal_stack_lags, version):
+                return ObservationBuilder(self.temporal_stack_lags, dt=self.substeps / self.sim_rate_hz, version=version)
+        raise ValueError(f"no observation format with {width} inputs for a red policy")
 
     # ------------------------------------------------------------- targeting
     def _sim_time(self):
@@ -250,6 +284,14 @@ class TeamDogfightEnv(SelfPlayDogfightEnv):
     def _drive_reds(self):
         for r in self.red:
             if r not in self._alive or self._targets.get(r) is None:
+                continue
+            if self._red_kind == "bots":
+                blues = [b for b in self.blue if b in self._alive]
+                own = self._ecef(r)
+                d = {b: np.linalg.norm(self._ecef(b) - own) for b in blues}
+                threat = min(blues, key=d.get)
+                behavior, state = self._red_bots[r]
+                self.scripted_controls(self.fdms[r], self.fdms[threat], behavior, state, d[threat])
                 continue
             obs = self._get_obs(r)
             action, _ = self._red_policy.predict(obs, deterministic=False)
@@ -439,6 +481,7 @@ class TeamDogfightEnv(SelfPlayDogfightEnv):
             if self.fdms[r]["position/h-sl-ft"] < 1000.0:
                 died.add(r)
                 self.team_stats["crashes"] += 1
+                self.team_stats["red_crashes"] += 1
                 for b in self.blue:  # telemetry marker of the 1v1 env (an opponent crash, no reward)
                     if b in self._alive and b not in died and not terminations.get(b) and not truncations.get(b):
                         self.reward_components[b]["opponent_crash"] = 1.0
@@ -462,7 +505,7 @@ class TeamDogfightEnv(SelfPlayDogfightEnv):
         for b in living_blue:
             team_r = self.team_kill_share * sum(1 for s, e in kills if self.team[s] == "blue" and s != b)
             team_r += self.team_death_share * sum(1 for d in died if d in self.blue and d != b)
-            if not any(r in self._alive for r in self.red):
+            if not any(r in self._alive for r in self.red) and not self.team_stats["red_crashes"]:
                 team_r += self.team_win_bonus
             rewards[b] += team_r
             self.reward_components[b]["team_reward"] = team_r

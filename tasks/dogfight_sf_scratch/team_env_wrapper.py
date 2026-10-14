@@ -15,7 +15,7 @@ the design, checked with a toy env):
 
 Per-blue episode stats are the 1v1 ones (episode_metrics.flatten_episode_summary) plus the action-bound
 terms; the team outcome is reported once per episode, by the first slot that ends at the last step, as
-`team/*` metrics, also split per scenario (`team/<n>v<m>_*`).
+`team/*` metrics, also split per scenario (`team/<n>v<m>_*`) and per red team kind (`team/vs_<kind>_*`).
 """
 
 import gymnasium as gym
@@ -25,7 +25,8 @@ from tasks.dogfight_sf_scratch.episode_metrics import flatten_episode_summary
 from tasks.dogfight_sf_scratch.team_dogfight import TeamDogfightEnv
 
 MAX_BLUE = 3
-TEAM_COUNTS = ("blue_kills", "red_kills", "blue_lost", "red_lost", "friendly_collisions", "enemy_collisions", "crashes")
+TEAM_COUNTS = ("blue_kills", "red_kills", "blue_lost", "red_lost", "friendly_collisions", "enemy_collisions", "crashes",
+               "red_crashes")
 
 
 def parse_scenarios(scenarios):
@@ -166,6 +167,11 @@ class TeamDogfightSFEnv(gym.Env):
         out[f"team/{tag}_blue_lost"] = float(st["blue_lost"])
         out[f"team/{tag}_friendly_collisions"] = float(st["friendly_collisions"])
         out[f"team/{tag}_episode_s"] = out["team/episode_s"]
+        kind = self._env._red_kind  # league / anchors / bots
+        for key in ("win", "loss", "draw"):
+            out[f"team/vs_{kind}_{key}"] = float(outcome == key)
+        for k in self._env.RED_KINDS:
+            out[f"team/red_{k}_share"] = float(kind == k)
         return out
 
     def close(self):

@@ -113,6 +113,29 @@ def test_team_env_runs(scenarios=((2, 1), (2, 3), (3, 3))):
         print(f"  {nb}v{nr}: {steps} steps, {env.team_stats}")
 
 
+def test_red_kinds():
+    """Each red team kind flies: scripted bots (a behavior per red) and anchor checkpoints in every
+    observation format (v3 308, v2 294, legacy SB3), when those files are on disk."""
+    pool, path = _pool_dir()
+    policy = _load_opponent_policy(path)
+    here = Path(__file__).resolve().parent / "eval_pool"
+    anchors = [p for p in (here / "targets" / "e21_s14.pt", here / "targets" / "e18_s14.pt",
+                           here / "20260930_010732" / "ppo_dogfight_109998592_steps.zip") if p.exists()]
+    cases = [("bots", {"bots": 1.0}, [])] + [("anchors", {"anchors": 1.0}, [str(a)]) for a in anchors]
+    for kind, mix, paths in cases:
+        env = TeamDogfightEnv(n_blue=2, n_red=2, red_pool_dir=pool, red_anchor_paths=paths, red_mix=mix,
+                              episode_time_s=30.0, **_env_kwargs())
+        np.random.seed(7)
+        obs, _ = env.reset()
+        assert env._red_kind == kind
+        if kind == "bots":
+            assert set(env._red_bots) == set(env.red) and env._red_policy is None
+        while env.agents:
+            obs, r, te, tr, _ = env.step({a: policy.predict(obs[a], deterministic=False)[0] for a in env.agents})
+        label = Path(paths[0]).name if paths else ",".join(b for b, _ in env._red_bots.values())
+        print(f"  {kind} ({label}): {env.team_stats}")
+
+
 def test_zero_team_inputs():
     """After zeroing, the policy ignores the extra enemy / friend inputs and is unchanged on 1v1 inputs."""
     from tasks.dogfight_sf_scratch.observation import DEFAULT_LAGS, team_input_columns

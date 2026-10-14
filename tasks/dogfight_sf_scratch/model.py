@@ -40,10 +40,38 @@ def _set_process_torch_threads(cfg):
         log.info(f"{name}: torch threads -> {torch.get_num_threads()}")
 
 
+def _count_valid_samples_only():
+    """Team runs: the learner's env_steps (train_for_env_steps, summaries, league snapshot / eval
+    intervals) count only valid samples. Sample Factory adds the whole batch, including the masked
+    steps of dead and empty agent slots (~40% in team runs). Patched on the learner class in the
+    process that builds the model (the learner runs in its own spawned process)."""
+    from sample_factory.algo.learning.learner import Learner
+
+    if getattr(Learner, "_dogfight_valid_only", False):
+        return
+    prepare, train = Learner._prepare_batch, Learner.train
+
+    def _prepare_batch(self, batch):
+        buff, experience_size, num_invalids = prepare(self, batch)
+        self._dogfight_num_invalids = int(num_invalids)
+        return buff, experience_size, num_invalids
+
+    def _train(self, batch):
+        before = self.env_steps
+        result = train(self, batch)
+        if self.env_steps != before:  # the batch was trained on and counted
+            self.env_steps -= self._dogfight_num_invalids * (self.env_info.frameskip if self.cfg.summaries_use_frameskip else 1)
+        return result
+
+    Learner._prepare_batch, Learner.train, Learner._dogfight_valid_only = _prepare_batch, _train, True
+
+
 class DogfightActorCritic(ActorCritic):
     def __init__(self, obs_space, action_space, cfg):
         super().__init__(obs_space, action_space, cfg)
         _set_process_torch_threads(cfg)
+        if getattr(cfg, "dogfight_count_valid_only", False):
+            _count_valid_samples_only()
         obs_dim = obs_space["obs"].shape[0]
         act_dim = action_space.shape[0]
 

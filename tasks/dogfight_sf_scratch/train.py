@@ -98,6 +98,8 @@ def add_dogfight_args(parser):
     p.add_argument("--dogfight_zero_team_inputs", type=str2bool, default=False,
                    help="warm start of a team run: zero the extra enemy / friend input weights")
     p.add_argument("--dogfight_lags", type=int, nargs="*", default=list(DEFAULT_LAGS))
+    p.add_argument("--dogfight_count_valid_only", type=str2bool, default=False,
+                   help="env_steps count only valid samples (team runs: dead / empty slots excluded)")
     p.add_argument("--dogfight_learner_threads", type=int, default=16)
     p.add_argument("--dogfight_inference_threads", type=int, default=4)
 
@@ -156,6 +158,8 @@ def build_sf_argv(cfg, args, experiment, train_dir, pool_dir):
         argv.append(f"--dogfight_init_policy={cfg.init_from_checkpoint}")
     if cfg.reset_log_std is not None:
         argv.append(f"--dogfight_reset_log_std={cfg.reset_log_std}")
+    if cfg.team is not None:
+        argv.append("--dogfight_count_valid_only=True")
     if cfg.team is not None and cfg.init_from_checkpoint:
         if cfg.obs_version != "v3":
             raise ValueError("team runs use observation v3")

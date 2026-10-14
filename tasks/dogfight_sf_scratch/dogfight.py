@@ -613,10 +613,7 @@ class SelfPlayDogfightEnv(BaseEnv):
             # constant random bank target, resampled every few seconds (_jink_next_t
             # = 0 forces a sample on the first driven step). break_extend: 3-mode
             # state machine (cruise -> break -> extend), see _drive_scripted_opponent.
-            self._jink_target = 0.0
-            self._jink_next_t = 0.0
-            self._be_mode = "cruise"
-            self._be_break_until = 0.0
+            self._scripted_state = self.new_scripted_state(self._dummy_alt_target)
 
         # League: pick this episode's frozen opponent from the pool.
         # _dummy_alt_target is unused here (the opponent flies itself).
@@ -788,7 +785,27 @@ class SelfPlayDogfightEnv(BaseEnv):
         opp_ata_n = float(np.arccos(np.clip(-np.dot(nose1, los) / los_dist, -1.0, 1.0))) if los_dist > 0 else 0.0
         self._step_cache["agent_2"] = {"ata_rad": ata, "aa_rad": aa, "ata_n_rad": ata_n, "opp_ata_n_rad": opp_ata_n, "dist_ft": dist}
 
+    @staticmethod
+    def new_scripted_state(alt_target):
+        """Per-aircraft state of the scripted autopilot: altitude to hold, jinking's bank target and
+        resample time, break_extend's mode machine."""
+        return {"alt_target": float(alt_target), "jink_target": 0.0, "jink_next_t": 0.0, "be_mode": "cruise",
+                "be_break_until": 0.0}
+
     def _drive_scripted_opponent(self):
+        # _step_cache is populated by _calculate_rewards_and_dones (runs after
+        # this, in super().step()), so this reads last step's distance -- a
+        # 1-step-stale but adequate threat signal. Falls back to "far" (0.0 is
+        # falsy) right after reset, before the cache has a real value.
+        dist = self._step_cache.get("agent_1", {}).get("dist_ft", 0.0) or 1e9
+        self.scripted_controls(self.fdms["agent_2"], self.fdms["agent_1"], self._active_opponent_behavior,
+                               self._scripted_state, dist)
+
+    @staticmethod
+    def scripted_controls(fdm, threat_fdm, behavior, state, dist):
+        """Write one step of the scripted autopilot's commands to `fdm`, reacting to `threat_fdm` at
+        distance `dist` (ft); `state` from new_scripted_state, updated in place. The 1v1 env drives
+        agent_2 against agent_1 with it, the team env every red aircraft against its nearest blue."""
         # Stability-augmented autopilot for the scripted opponent. The open-loop F16
         # FDM is laterally unstable (rolls inverted) with an undamped phugoid, so any
         # fixed control diverges and crashes; these loops damp yaw, hold the reset
@@ -814,31 +831,24 @@ class SelfPlayDogfightEnv(BaseEnv):
         # wings-level until agent_1 closes inside 8000 ft, break hard away for 6 s,
         # then extend -- turn to put agent_1 on the tail and run at full throttle
         # until separation exceeds 15000 ft, then back to cruise.
-        f2 = self.fdms["agent_2"]
+        f2 = fdm
         roll = f2["attitude/phi-rad"]
         p = f2["velocities/p-rad_sec"]
         r = f2["velocities/r-rad_sec"]
         q = f2["velocities/q-rad_sec"]
         alt = f2["position/h-sl-ft"]
         vc = f2["velocities/vc-kts"]
-        behavior = self._active_opponent_behavior
         t = f2.get_sim_time()
 
         def bearing_to_agent():
             # Flat-earth bearing from the opponent to agent_1, relative to the
             # opponent's heading, wrapped to [-pi, pi] (positive = agent to the right).
-            f1 = self.fdms["agent_1"]
+            f1 = threat_fdm
             dN = (f1["position/lat-geod-rad"] - f2["position/lat-geod-rad"]) * 20925000.0
             dE = ((f1["position/long-gc-rad"] - f2["position/long-gc-rad"])
                   * 20925000.0 * np.cos(f2["position/lat-geod-rad"]))
             bearing = np.arctan2(dE, dN) - f2["attitude/psi-rad"]
             return (bearing + np.pi) % (2.0 * np.pi) - np.pi
-
-        # _step_cache is populated by _calculate_rewards_and_dones (runs after
-        # this, in super().step()), so this reads last step's distance -- a
-        # 1-step-stale but adequate threat signal. Falls back to "far" (0.0 is
-        # falsy) right after reset, before the cache has a real value.
-        dist = self._step_cache.get("agent_1", {}).get("dist_ft", 0.0) or 1e9
 
         roll_target = 0.0
         throttle_gain = 0.5 + 0.02 * (350.0 - vc)
@@ -851,28 +861,28 @@ class SelfPlayDogfightEnv(BaseEnv):
         elif behavior == "aggressive":
             roll_target = np.clip(1.5 * bearing_to_agent(), -np.radians(55.0), np.radians(55.0))
         elif behavior == "jinking":
-            if t >= self._jink_next_t:
-                self._jink_target = np.random.uniform(-np.radians(35.0), np.radians(35.0))
-                self._jink_next_t = t + np.random.uniform(3.0, 7.0)
-            roll_target = self._jink_target
+            if t >= state["jink_next_t"]:
+                state["jink_target"] = np.random.uniform(-np.radians(35.0), np.radians(35.0))
+                state["jink_next_t"] = t + np.random.uniform(3.0, 7.0)
+            roll_target = state["jink_target"]
         elif behavior == "break_extend":
-            if self._be_mode == "cruise":
+            if state["be_mode"] == "cruise":
                 if dist < 8000.0:
-                    self._be_mode = "break"
-                    self._be_break_until = t + 6.0
-            elif self._be_mode == "break":
-                if t >= self._be_break_until:
-                    self._be_mode = "extend"
-            elif self._be_mode == "extend":
+                    state["be_mode"] = "break"
+                    state["be_break_until"] = t + 6.0
+            elif state["be_mode"] == "break":
+                if t >= state["be_break_until"]:
+                    state["be_mode"] = "extend"
+            elif state["be_mode"] == "extend":
                 if dist > 15000.0:
-                    self._be_mode = "cruise"
+                    state["be_mode"] = "cruise"
                 elif dist < 8000.0:
-                    self._be_mode = "break"
-                    self._be_break_until = t + 6.0
-            if self._be_mode == "break":
+                    state["be_mode"] = "break"
+                    state["be_break_until"] = t + 6.0
+            if state["be_mode"] == "break":
                 break_dir = -1.0 if bearing_to_agent() > 0 else 1.0
                 roll_target = break_dir * np.radians(60.0)
-            elif self._be_mode == "extend":
+            elif state["be_mode"] == "extend":
                 # Turn until agent_1 sits at the tail (bearing +-pi), then run.
                 away_err = (bearing_to_agent() + 2.0 * np.pi) % (2.0 * np.pi) - np.pi
                 roll_target = np.clip(1.2 * away_err, -np.radians(45.0), np.radians(45.0))
@@ -881,7 +891,7 @@ class SelfPlayDogfightEnv(BaseEnv):
         f2["fcs/aileron-cmd-norm"] = np.clip(-8.0 * (roll - roll_target) - 3.2 * p, -0.6, 0.6)
         f2["fcs/rudder-cmd-norm"] = np.clip(-4.0 * r, -0.6, 0.6)
         f2["fcs/elevator-cmd-norm"] = np.clip(
-            0.3 * (alt - self._dummy_alt_target) / 1000.0 + 4.0 * q, -0.4, 0.4
+            0.3 * (alt - state["alt_target"]) / 1000.0 + 4.0 * q, -0.4, 0.4
         )
         f2["fcs/throttle-cmd-norm[0]"] = np.clip(throttle_gain, 0.0, 1.0)
 

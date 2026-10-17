@@ -23,6 +23,46 @@ torch.load = _patched_torch_load
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 
+FT_TO_M = 0.3048
+BLUE = [100, 150, 255]
+RED = [255, 50, 50]
+# Health = the env's own leaky WEZ hold counter, counted down: a victory fires
+# once the counter exceeds WEZ_HOLD_STEPS, i.e. at WEZ_HOLD_STEPS + 1.
+HP_MAX = SelfPlayDogfightEnv.WEZ_HOLD_STEPS + 1
+
+
+def wez_cone_strips(apex, axis, length_m, half_angle_deg, segments=32, spokes=8):
+    """Wireframe cone (base ring + apex spokes) along `axis`, in scene metres."""
+    axis = axis / np.linalg.norm(axis)
+    helper = np.array([0.0, 0.0, 1.0]) if abs(axis[2]) < 0.9 else np.array([1.0, 0.0, 0.0])
+    u = np.cross(axis, helper)
+    u /= np.linalg.norm(u)
+    w = np.cross(axis, u)
+    radius = length_m * np.tan(np.radians(half_angle_deg))
+    angles = np.linspace(0.0, 2.0 * np.pi, segments + 1)
+    ring = apex + axis * length_m + radius * (np.outer(np.cos(angles), u) + np.outer(np.sin(angles), w))
+    return [ring] + [[apex, ring[k]] for k in range(0, segments, segments // spokes)]
+
+
+def in_cone(apex, axis, target, length_m, half_angle_deg):
+    los = target - apex
+    dist = np.linalg.norm(los)
+    if dist == 0.0 or dist >= length_m:
+        return False
+    cos_angle = np.dot(axis, los) / (np.linalg.norm(axis) * dist)
+    return np.degrees(np.arccos(np.clip(cos_angle, -1.0, 1.0))) < half_angle_deg
+
+
+HP_LABEL_OFFSET_M = 200.0
+
+
+def log_hp_label(name, label, position, hp, color):
+    """Health bar as a screen-space text label floating above the aircraft."""
+    bar = "#" * hp + "-" * (HP_MAX - hp)
+    text = f"{label} [{bar}] {hp}/{HP_MAX}" + (" VURULDU" if hp == 0 else "")
+    anchor = np.asarray(position, dtype=float) + [0.0, 0.0, HP_LABEL_OFFSET_M]
+    rr.log(f"radar/{name}/hp", rr.Points3D([anchor], radii=-2.0, colors=color, labels=text, show_labels=True))
+
 
 def latest_checkpoint():
     """Highest-step checkpoint from the most recent run subdirectory."""
@@ -56,8 +96,12 @@ def _agent_format(checkpoint_path):
 def test_dogfight(
     dummy=True, opponent="straight", checkpoint_a=None, checkpoint_b=None,
     noise="clean", noise_both=False,
+    show_wez=False, show_hp=False, stochastic=False,
 ):
     print("Egitilmis Dogfight modeli test ediliyor...")
+    # Deterministic by default, matching eval_advanced/eval_winrate; sampling adds
+    # the policy's action std on top of its mean, which reads as jitter.
+    deterministic = not stochastic
 
     checkpoint_a = checkpoint_a or latest_checkpoint()
     # Stage 5 noise preset (noise_config.noise_presets). Sensor/control/delay noise
@@ -145,6 +189,13 @@ def test_dogfight(
 
     # 2. Rerun baslatma
     rr.init("F16_Dogfight_Arena", spawn=True)
+    wez_len_m = SelfPlayDogfightEnv.WEZ_RANGE_FT * FT_TO_M
+    wez_deg = SelfPlayDogfightEnv.WEZ_HALF_ANGLE_DEG
+    # Each side's kill progress on the other (env tracking_time), carried over
+    # when a step's info lacks it (e.g. a black_death'd agent).
+    blue_counter, red_counter = 0, 0
+    blue_hp, red_hp = HP_MAX, HP_MAX
+    last_pos = {}
 
     def get_aircraft_quat(roll, pitch, yaw):
         """JSBSim (NED) Euler acilarindan Rerun (ENU) Quaternion'a temiz donusum."""
@@ -179,8 +230,8 @@ def test_dogfight(
             # many longer-lag frames precede them.
             obs_a_in = obs_a if use_temporal_a else obs_a[-112:]
             obs_b_in = obs_b if use_temporal_b else obs_b[-112:]
-            action_a, _ = model.predict(obs_a_in, deterministic=False)
-            action_b, _ = (model_b if model_b is not None else model).predict(obs_b_in, deterministic=False)
+            action_a, _ = model.predict(obs_a_in, deterministic=deterministic)
+            action_b, _ = (model_b if model_b is not None else model).predict(obs_b_in, deterministic=deterministic)
             action = np.stack([action_a, action_b], axis=0)
             obs_dict, rewards_dict, terms_dict, truncs_dict, infos_dict = env.step(
                 {"agent_1": action_a, "agent_2": action_b}
@@ -194,16 +245,43 @@ def test_dogfight(
             if "agent_2" in obs_dict:
                 obs_b = obs_dict["agent_2"]
         elif model_b is not None:
-            action_a, _ = model.predict(obs[0:1], deterministic=False)
-            action_b, _ = model_b.predict(obs[1:2], deterministic=False)
+            action_a, _ = model.predict(obs[0:1], deterministic=deterministic)
+            action_b, _ = model_b.predict(obs[1:2], deterministic=deterministic)
             action = np.concatenate([action_a, action_b], axis=0)
             obs, rewards, dones, infos = env.step(action)
         elif model:
-            action, _states = model.predict(obs, deterministic=False)
+            action, _states = model.predict(obs, deterministic=deterministic)
             obs, rewards, dones, infos = env.step(action)
         else:
             action = np.array([env.action_space.sample() for _ in range(env.num_envs)])
             obs, rewards, dones, infos = env.step(action)
+
+        if show_hp:
+            blue_info = infos[0] if len(infos) > 0 else {}
+            red_info = infos[1] if (not dummy and len(infos) > 1) else {}
+            blue_counter = blue_info.get("tracking_time", blue_counter)
+            red_counter = red_info.get("tracking_time", red_counter)
+            if any(dones):
+                # Depending on the wrapper path a kill surfaces either as tracking_time
+                # reaching HP_MAX (black_death reports done one step later) or only in
+                # the terminal reward_components, SuperSuit having merged the reset
+                # info (tracking_time=0) over the terminal one on the done step.
+                if blue_info.get("reward_components", {}).get("victory_reward", 0.0) > 0:
+                    blue_counter = HP_MAX
+                elif red_info.get("reward_components", {}).get("victory_reward", 0.0) > 0:
+                    red_counter = HP_MAX
+            kill = "Mavi" if blue_counter >= HP_MAX else ("Kirmizi" if red_counter >= HP_MAX else None)
+            blue_hp, red_hp = max(0, HP_MAX - red_counter), max(0, HP_MAX - blue_counter)
+            if kill:
+                # The kill step may end the episode before positions are logged
+                # below, so show the zeroed bar at the aircraft's last position.
+                for name, label, hp, color in (("agent_0", "MAVI", blue_hp, BLUE), ("agent_1", "KIRMIZI", red_hp, RED)):
+                    if name in last_pos:
+                        log_hp_label(name, label, last_pos[name], hp, color)
+                print(f"{kill} WEZ kill! Adim: {step}")
+                time.sleep(1.0)
+            if any(dones):
+                blue_counter, red_counter = 0, 0
 
         if any(dones):
             print(f"bitti! Adim: {step} | Ortam sifirlaniyor...")
@@ -214,6 +292,7 @@ def test_dogfight(
             else:
                 obs = env.reset()
             origin_lat = None
+            last_pos.clear()
             continue
 
         # Dummy modunda RL ajani agent_0 -> infos[0]; scripted rakip agent_1 ->
@@ -247,6 +326,9 @@ def test_dogfight(
                 ),
             )
             trajectories["agent_0"].append([x_0, y_0, z_0])
+            last_pos["agent_0"] = [x_0, y_0, z_0]
+            if show_hp:
+                log_hp_label("agent_0", "MAVI", last_pos["agent_0"], blue_hp, BLUE)
             if len(trajectories["agent_0"]) > 2:
                 rr.log(
                     "radar/agent_0/rota",
@@ -269,10 +351,34 @@ def test_dogfight(
                 ),
             )
             trajectories["agent_1"].append([x_1, y_1, z_1])
+            last_pos["agent_1"] = [x_1, y_1, z_1]
+            if show_hp:
+                log_hp_label("agent_1", "KIRMIZI", last_pos["agent_1"], red_hp, RED)
             if len(trajectories["agent_1"]) > 2:
                 rr.log(
                     "radar/agent_1/rota",
                     rr.LineStrips3D([trajectories["agent_1"]], colors=[255, 50, 50]),
+                )
+
+        if show_wez and "lon" in info_0 and "lon" in info_1:
+            # Cone axis is the velocity vector (NED -> scene ENU), matching how the
+            # env measures ATA, not the nose. Brightens while the other is inside.
+            p0, p1 = np.array([x_0, y_0, z_0]), np.array([x_1, y_1, z_1])
+            for name, info, apex, target, color in (
+                ("agent_0", info_0, p0, p1, BLUE),
+                ("agent_1", info_1, p1, p0, RED),
+            ):
+                axis = np.array([info["v_east_fps"], info["v_north_fps"], -info["v_down_fps"]])
+                if np.linalg.norm(axis) == 0.0:
+                    continue
+                hot = in_cone(apex, axis, target, wez_len_m, wez_deg)
+                rr.log(
+                    f"radar/{name}/wez",
+                    rr.LineStrips3D(
+                        wez_cone_strips(apex, axis, wez_len_m, wez_deg),
+                        colors=color + [255 if hot else 90],
+                        radii=-2.5 if hot else -1.0,
+                    ),
                 )
 
         # 4. Telemetri (her 5 adimda bir)
@@ -342,6 +448,24 @@ if __name__ == "__main__":
         action="store_true",
         help="Also give agent_1 (checkpoint_b) the same sensor/control/delay noise (RL vs RL only).",
     )
+    parser.add_argument(
+        "--wez",
+        action="store_true",
+        help="Draw each aircraft's gun WEZ cone (SelfPlayDogfightEnv.WEZ_* geometry), "
+        "along its velocity vector like the env's ATA.",
+    )
+    parser.add_argument(
+        "--hp",
+        action="store_true",
+        help="Health bar label above each aircraft in the 3D view, driven by the env's own leaky WEZ hold "
+        "counter: -1 per step held in the other's WEZ (face-shot rule included), +1 otherwise.",
+    )
+    parser.add_argument(
+        "--stochastic",
+        action="store_true",
+        help="Sample actions from the policy distribution instead of taking its mean "
+        "(the default, as in eval_advanced/eval_winrate).",
+    )
     args = parser.parse_args()
     test_dogfight(
         dummy=args.dummy,
@@ -350,4 +474,7 @@ if __name__ == "__main__":
         checkpoint_b=args.checkpoint_b,
         noise=args.noise,
         noise_both=args.noise_both,
+        show_wez=args.wez,
+        show_hp=args.hp,
+        stochastic=args.stochastic,
     )

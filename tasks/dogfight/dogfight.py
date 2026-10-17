@@ -162,7 +162,13 @@ class SelfPlayDogfightEnv(BaseEnv):
     # repros (~5000-10000) while keeping both aircraft in the same rough band.
     IC_ENERGY_SPREAD = 0.25
 
-    # Fine Aim multiplier: 1.0x at the 15deg WEZ edge, FINE_AIM_MAX_MULT at a
+    # Gun WEZ geometry and kill rule: holding the opponent inside the cone for
+    # more than WEZ_HOLD_STEPS (leaky) steps is a victory.
+    WEZ_RANGE_FT = 3000.0
+    WEZ_HALF_ANGLE_DEG = 15.0
+    WEZ_HOLD_STEPS = 15
+
+    # Fine Aim multiplier: 1.0x at the WEZ edge, FINE_AIM_MAX_MULT at a
     # dead-on 0deg lock, linear in between. Scales wez_reward/danger_penalty.
     FINE_AIM_MAX_MULT = 3.0
 
@@ -1155,7 +1161,7 @@ class SelfPlayDogfightEnv(BaseEnv):
             if ata_deg < opp_ata_deg:
                 self.eval_metrics[agent_id]["dominance_time"] += 1
                 
-            if current_dist < 3000.0 and ata_deg < 15.0:
+            if current_dist < self.WEZ_RANGE_FT and ata_deg < self.WEZ_HALF_ANGLE_DEG:
                 self.eval_metrics[agent_id]["total_wez_time"] += 1
                 if self.eval_metrics[agent_id]["first_wez_time"] == -1.0:
                     self.eval_metrics[agent_id]["first_wez_time"] = sim_time
@@ -1171,7 +1177,7 @@ class SelfPlayDogfightEnv(BaseEnv):
                 if opp_ata_deg < ata_deg:
                     self.eval_metrics[opponent_id]["dominance_time"] += 1
                     
-                if current_dist < 3000.0 and opp_ata_deg < 15.0:
+                if current_dist < self.WEZ_RANGE_FT and opp_ata_deg < self.WEZ_HALF_ANGLE_DEG:
                     self.eval_metrics[opponent_id]["total_wez_time"] += 1
                     if self.eval_metrics[opponent_id]["first_wez_time"] == -1.0:
                         self.eval_metrics[opponent_id]["first_wez_time"] = sim_time
@@ -1361,15 +1367,16 @@ class SelfPlayDogfightEnv(BaseEnv):
             step_reward += dist_reward
             self.reward_components[agent_id]["distance_reward"] = dist_reward
 
-            in_opp_wez = current_dist < 3000.0 and opp_ata_rad < (15.0 * np.pi / 180.0)
+            wez_half_angle_rad = self.WEZ_HALF_ANGLE_DEG * np.pi / 180.0
+            in_opp_wez = current_dist < self.WEZ_RANGE_FT and opp_ata_rad < wez_half_angle_rad
 
-            in_wez = current_dist < 3000.0 and ata_rad < (15.0 * np.pi / 180.0)
+            in_wez = current_dist < self.WEZ_RANGE_FT and ata_rad < wez_half_angle_rad
 
             # Savunma (Danger Zone) Cezası -- scaled by Fine Aim multiplier.
             danger_p = 0.0
             if in_opp_wez:
                 opp_ata_deg = opp_ata_rad * 180.0 / np.pi
-                danger_quality = np.clip(1.0 - opp_ata_deg / 15.0, 0.0, 1.0)
+                danger_quality = np.clip(1.0 - opp_ata_deg / self.WEZ_HALF_ANGLE_DEG, 0.0, 1.0)
                 danger_mult = 1.0 + (self.FINE_AIM_MAX_MULT - 1.0) * danger_quality
                 danger_p = -2.0 * danger_mult * self.reward_weights.get("danger_penalty", 0.0)
                 step_reward += danger_p
@@ -1380,7 +1387,7 @@ class SelfPlayDogfightEnv(BaseEnv):
             if in_wez and not in_opp_wez:
                 # Fine Aim multiplier (see FINE_AIM_MAX_MULT).
                 ata_deg = ata_rad * 180.0 / np.pi
-                aim_quality = np.clip(1.0 - ata_deg / 15.0, 0.0, 1.0)
+                aim_quality = np.clip(1.0 - ata_deg / self.WEZ_HALF_ANGLE_DEG, 0.0, 1.0)
                 fine_aim_mult = 1.0 + (self.FINE_AIM_MAX_MULT - 1.0) * aim_quality
                 wez_reward = 2.0 * fine_aim_mult * self.reward_weights["wez_reward"]
                 step_reward += wez_reward
@@ -1421,7 +1428,7 @@ class SelfPlayDogfightEnv(BaseEnv):
                 step_reward += out_of_bounds_p
                 terminations[agent_id] = True
 
-            elif self.tracking_time[agent_id] > 15:
+            elif self.tracking_time[agent_id] > self.WEZ_HOLD_STEPS:
                 vic_reward = 100.0 * self.reward_weights["victory_reward"]
                 step_reward += vic_reward
                 terminations[agent_id] = True
@@ -1484,12 +1491,15 @@ class SelfPlayDogfightEnv(BaseEnv):
             if not terminations["agent_1"] and not truncations["agent_1"]:
                 self._fill_opponent_geometry()
                 opp_ata = self._step_cache["agent_2"]["ata_rad"]
-                opp_in_wez = current_dist < 3000.0 and opp_ata < (15.0 * np.pi / 180.0)
+                opp_in_wez = (
+                    current_dist < self.WEZ_RANGE_FT
+                    and opp_ata < (self.WEZ_HALF_ANGLE_DEG * np.pi / 180.0)
+                )
                 if opp_in_wez:
                     self._opp_tracking_time += 1
                 else:
                     self._opp_tracking_time = max(0, self._opp_tracking_time - 1)
-                if self._opp_tracking_time > 15:
+                if self._opp_tracking_time > self.WEZ_HOLD_STEPS:
                     defeat_p = -100.0 * self.reward_weights["defeat_penalty"]
                     rewards["agent_1"] += defeat_p
                     self.reward_components["agent_1"]["defeat_penalty"] = defeat_p

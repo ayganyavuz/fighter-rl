@@ -13,4 +13,4 @@ wandb/
 static/*
 tasks/debug_runs/
 tasks/dogfight_sf_scratch/train_dir/
-**/noise_progress.tx
+**/noise_progress.txt

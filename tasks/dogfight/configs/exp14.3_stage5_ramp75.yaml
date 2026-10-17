@@ -1,0 +1,85 @@
+name: exp14.3_stage5_ramp75
+
+reward_weights:
+  survival_reward: 0.0
+  g_limit_penalty: 1.0
+  action_penalty: 1.0
+  offensive_reward: 1.0
+  delta_energy_reward: 0.1
+  distance_reward: 1.0
+  wez_reward: 1.0
+  crash_penalty: 1.0
+  out_of_bounds_penalty: 1.0
+  victory_reward: 1.0
+  defeat_penalty: 1.0
+  danger_penalty: 1.0
+  collision_penalty: 1.0
+  proximity_penalty: 1.0
+  roll_penalty: 1.0
+  low_altitude_penalty: 1.0
+  time_penalty: 1.0
+  energy_trend_penalty: 1.0
+  recovery_reward: 1.0
+
+offensive_gate_outer_ft: 30000.0
+offensive_gate_span_ft: 24000.0
+
+activation_fn: relu
+net_arch:
+  pi: [256, 128, 64]
+  vf: [256, 256, 128]
+
+lr: 0.0003
+n_steps: 1024
+n_epochs: 5
+ent_coef: 0.003  # as Exp 14.1
+batch_size: 16384
+gamma: 0.99
+
+total_timesteps: 125000000
+
+dummy_opponent: false
+stack_size: 1  # env composes its own 6-frame stack internally, see use_temporal_stack/temporal_stack_lags
+num_vec_envs: 256
+clip_reward: 10.0
+
+opponent_behavior: straight  # ignored in league mode (scripted dummy episodes always sample a random behavior)
+ic_mode: mixed  # 55% random / 10% offensive / 15% neutral / 20% defensive per reset
+init_from_checkpoint: tasks/dogfight/models_checkpoints/20260930_010732/ppo_dogfight_99998720_steps
+
+league: true
+league_snapshot_freq: 5000000
+symmetric_wez: true
+reset_log_std: 0.5
+
+use_temporal_stack: true
+temporal_stack_lags: [100, 50, 3, 2, 1, 0]
+
+# Extra clean-trained "legacy" opponents for the pool (checkpoint prefixes without
+# .zip, same 168-dim layout). init_from_checkpoint (20260930_010732 @ 100M) is always
+# in the pool as the step-0 legacy snapshot, so it is not listed again here (a second
+# copy would double its sampling weight). Starting pool = 4 legacy opponents:
+# 010732@50M, 010732@100M, 010732@110M, 180100@30M.
+league_extra_seeds:
+  - tasks/dogfight/models_checkpoints/20260930_010732/ppo_dogfight_49999360_steps
+  - tasks/dogfight/models_checkpoints/20260930_010732/ppo_dogfight_109998592_steps
+  - tasks/dogfight/models_checkpoints/20260930_180100/ppo_dogfight_29999616_steps
+
+# Stage 5, ramp stretched 30M -> 75M (Exp 14.2: 50M). Everything else as Exp 14.1/14.2
+# (ent_coef 0.003, wind sigma 10 kts). The discrete stages keep their fractions of the
+# ramp: severity levels open at 25/50/75/100% (18.75M/37.5M/56.25M/75M), delay levels
+# at 1/3 and 2/3 (25M/50M). NoiseConfig.ramp_steps also sets the legacy/ramp/mature
+# pool-group boundary, so snapshots up to 75M count as the "ramp" group.
+noise:
+  wind_sigma_kts_max: 10.0
+  ramp_steps: 75000000
+  severity_stage_steps: [18750000, 37500000, 56250000, 75000000]
+  delay_stage_steps: [25000000, 50000000]
+
+notes: >
+  Exp 14.3 (Stage 5): identical to Exp 14.2 except the noise ramp is 75M steps instead
+  of 50M and the run is 125M steps (so 50M steps are still spent at full noise, as in
+  14.2). Dose-response on the ramp length: 30M (Exp 14.1) -> 50M (14.2, mean win over
+  5 bot conditions 63.2 -> 65.2, "all at train max" 66.7 -> 75.4) -> 75M. If the gain
+  keeps growing the ramp is the lever; if it saturates ~50M is enough. Evaluate
+  checkpoints 50-125M every 5M with the noise sweep (bots + fixed RL opponents).

@@ -207,6 +207,9 @@ class BaseEnv(ParallelEnv):
                 "alpha_deg": fdm['aero/alpha-deg'],
                 "aileron_cmd": fdm['fcs/aileron-cmd-norm'],
                 "elevator_cmd": fdm['fcs/elevator-cmd-norm'],
+                "v_north_fps": fdm['velocities/v-north-fps'],
+                "v_east_fps": fdm['velocities/v-east-fps'],
+                "v_down_fps": fdm['velocities/v-down-fps'],
             }
         else:
             # Debug modunda değilsek FPS'i korumak için boş sözlük dön

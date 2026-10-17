@@ -1,0 +1,95 @@
+{
+  "name": "exp14.2_stage5_ramp50",
+  "reward_weights": {
+    "survival_reward": 0.0,
+    "g_limit_penalty": 1.0,
+    "action_penalty": 1.0,
+    "offensive_reward": 1.0,
+    "delta_energy_reward": 0.1,
+    "distance_reward": 1.0,
+    "wez_reward": 1.0,
+    "crash_penalty": 1.0,
+    "out_of_bounds_penalty": 1.0,
+    "victory_reward": 1.0,
+    "defeat_penalty": 1.0,
+    "danger_penalty": 1.0,
+    "collision_penalty": 1.0,
+    "proximity_penalty": 1.0,
+    "roll_penalty": 1.0,
+    "low_altitude_penalty": 1.0,
+    "time_penalty": 1.0,
+    "energy_trend_penalty": 1.0,
+    "recovery_reward": 1.0
+  },
+  "offensive_gate_outer_ft": 30000.0,
+  "offensive_gate_span_ft": 24000.0,
+  "activation_fn": "relu",
+  "net_arch": {
+    "pi": [
+      256,
+      128,
+      64
+    ],
+    "vf": [
+      256,
+      256,
+      128
+    ]
+  },
+  "lr": 0.0003,
+  "n_steps": 1024,
+  "n_epochs": 5,
+  "ent_coef": 0.003,
+  "batch_size": 16384,
+  "gamma": 0.99,
+  "total_timesteps": 100000000,
+  "dummy_opponent": false,
+  "stack_size": 1,
+  "num_vec_envs": 256,
+  "clip_reward": 10.0,
+  "device": "auto",
+  "opponent_behavior": "straight",
+  "ic_mode": "mixed",
+  "init_from_checkpoint": "tasks/dogfight/models_checkpoints/20260930_010732/ppo_dogfight_99998720_steps",
+  "league": true,
+  "league_snapshot_freq": 5000000,
+  "symmetric_wez": true,
+  "reset_log_std": 0.5,
+  "use_temporal_stack": true,
+  "temporal_stack_lags": [
+    100,
+    50,
+    3,
+    2,
+    1,
+    0
+  ],
+  "noise": {
+    "wind_sigma_kts_max": 10.0,
+    "ramp_steps": 50000000,
+    "severity_stage_steps": [
+      12500000,
+      25000000,
+      37500000,
+      50000000
+    ],
+    "delay_stage_steps": [
+      16666667,
+      33333333
+    ]
+  },
+  "league_extra_seeds": [
+    "tasks/dogfight/models_checkpoints/20260930_010732/ppo_dogfight_49999360_steps",
+    "tasks/dogfight/models_checkpoints/20260930_010732/ppo_dogfight_109998592_steps",
+    "tasks/dogfight/models_checkpoints/20260930_180100/ppo_dogfight_29999616_steps"
+  ],
+  "notes": "Exp 14.2 (Stage 5): identical to Exp 14.1 (ent_coef 0.003, wind sigma 10 kts, same init, pool, reset_log_std 0.5) except the noise ramp is 50M steps instead of 30M and the run is 80M steps. Exp 14 and 14.1 both peaked at ~30M (ramp end) and then degraded (14.1: mean win over 10 noise conditions 52.2@30M, 49.3@55M, 47.4@100M); at 30M three things coincide: ramp end, start of the \"mature\" pool group and the entropy collapse. Stretching the ramp moves the first two to 50M but not the third: if the best checkpoint moves to ~50M the peak tracks the curriculum/pool schedule, if it stays at ~30M it is optimiser-driven (next: lr decay). Evaluate checkpoints 20-80M every 5M with the noise sweep.\n",
+  "experiment_name": "exp14.2_stage5_ramp50",
+  "num_cpus": 6,
+  "run_id": "20261011_113500",
+  "git": {
+    "commit": "22a7f78a6e05970b5776637719cd55be8fb257ad",
+    "dirty": true,
+    "diff": "diff --git a/tasks/dogfight/models_checkpoints/20261010_163844/noise_progress.txt b/tasks/dogfight/models_checkpoints/20261010_163844/noise_progress.txt\nindex 9705bea..49b19e1 100644\n--- a/tasks/dogfight/models_checkpoints/20261010_163844/noise_progress.txt\n+++ b/tasks/dogfight/models_checkpoints/20261010_163844/noise_progress.txt\n@@ -1 +1 @@\n-58195968\n\\ No newline at end of file\n+109806592\n\\ No newline at end of file\n"
+  }
+}

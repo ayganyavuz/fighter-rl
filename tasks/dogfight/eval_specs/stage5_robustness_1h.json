@@ -1,0 +1,49 @@
+{
+ "config": "exp12.3.5_stage4_ent_coef",
+ "episodes": 10,
+ "seed_base": 20261016,
+ "scenarios": [
+  "random",
+  "neutral",
+  "offensive",
+  "defensive"
+ ],
+ "targets": {
+  "N50": "C:\\Users\\Mehmet Ali\\Desktop\\bitirme\\fighter-rl\\tasks\\dogfight\\models_checkpoints\\20260930_010732\\ppo_dogfight_49999360_steps.zip",
+  "N100": "C:\\Users\\Mehmet Ali\\Desktop\\bitirme\\fighter-rl\\tasks\\dogfight\\models_checkpoints\\20260930_010732\\ppo_dogfight_99998720_steps.zip",
+  "R30@30": "C:\\Users\\Mehmet Ali\\Desktop\\bitirme\\fighter-rl\\tasks\\dogfight\\models_checkpoints\\20261010_163844\\ppo_dogfight_29999616_steps.zip",
+  "R30@100": "C:\\Users\\Mehmet Ali\\Desktop\\bitirme\\fighter-rl\\tasks\\dogfight\\models_checkpoints\\20261010_163844\\ppo_dogfight_99998720_steps.zip",
+  "R50@50": "C:\\Users\\Mehmet Ali\\Desktop\\bitirme\\fighter-rl\\tasks\\dogfight\\models_checkpoints\\20261011_113500\\ppo_dogfight_49999360_steps.zip",
+  "R50@70": "C:\\Users\\Mehmet Ali\\Desktop\\bitirme\\fighter-rl\\tasks\\dogfight\\models_checkpoints\\20261011_113500\\ppo_dogfight_69999104_steps.zip",
+  "R50@90": "C:\\Users\\Mehmet Ali\\Desktop\\bitirme\\fighter-rl\\tasks\\dogfight\\models_checkpoints\\20261011_113500\\ppo_dogfight_89998848_steps.zip",
+  "R50@110": "C:\\Users\\Mehmet Ali\\Desktop\\bitirme\\fighter-rl\\tasks\\dogfight\\models_checkpoints\\20261011_113500\\ppo_dogfight_109998592_steps.zip",
+  "R75@50": "C:\\Users\\Mehmet Ali\\Desktop\\bitirme\\fighter-rl\\tasks\\dogfight\\models_checkpoints\\20261013_235619\\ppo_dogfight_49999360_steps.zip",
+  "R75@75": "C:\\Users\\Mehmet Ali\\Desktop\\bitirme\\fighter-rl\\tasks\\dogfight\\models_checkpoints\\20261013_235619\\ppo_dogfight_74999040_steps.zip",
+  "R75@100": "C:\\Users\\Mehmet Ali\\Desktop\\bitirme\\fighter-rl\\tasks\\dogfight\\models_checkpoints\\20261013_235619\\ppo_dogfight_99998720_steps.zip",
+  "R75@125": "C:\\Users\\Mehmet Ali\\Desktop\\bitirme\\fighter-rl\\tasks\\dogfight\\models_checkpoints\\20261013_235619\\ppo_dogfight_124998400_steps.zip"
+ },
+ "opponents": {
+  "bot_aggressive": "bot:aggressive",
+  "bot_defensive": "bot:defensive",
+  "bot_jinking": "bot:jinking",
+  "bot_break_extend": "bot:break_extend",
+  "e1234_30": "C:\\Users\\Mehmet Ali\\Desktop\\bitirme\\fighter-rl\\tasks\\dogfight\\models_checkpoints\\20260930_010732\\ppo_dogfight_29999616_steps.zip",
+  "e1234_85": "C:\\Users\\Mehmet Ali\\Desktop\\bitirme\\fighter-rl\\tasks\\dogfight\\models_checkpoints\\20260930_010732\\ppo_dogfight_84998912_steps.zip",
+  "iso_40": "C:\\Users\\Mehmet Ali\\Desktop\\bitirme\\fighter-rl\\tasks\\dogfight\\models_checkpoints\\20260928_153339\\ppo_dogfight_39999488_steps.zip",
+  "e1233_45": "C:\\Users\\Mehmet Ali\\Desktop\\bitirme\\fighter-rl\\tasks\\dogfight\\models_checkpoints\\20260921_140802\\ppo_dogfight_44999424_steps.zip",
+  "e122_90": "C:\\Users\\Mehmet Ali\\Desktop\\bitirme\\fighter-rl\\tasks\\dogfight\\models_checkpoints\\20260918_040439\\ppo_dogfight_89998848_steps.zip",
+  "e1232_90": "C:\\Users\\Mehmet Ali\\Desktop\\bitirme\\fighter-rl\\tasks\\dogfight\\models_checkpoints\\20260920_085039\\ppo_dogfight_89998848_steps.zip"
+ },
+ "subgroups": {
+  "pool: same lineage as the N targets (e1234_30, e1234_85, iso_40)": [
+   "e1234_30",
+   "e1234_85",
+   "iso_40"
+  ],
+  "pool: other lineages (12.3.3, 12.2, 12.3.2)": [
+   "e1233_45",
+   "e122_90",
+   "e1232_90"
+  ]
+ }
+}

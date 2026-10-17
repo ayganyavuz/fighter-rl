@@ -1,0 +1,98 @@
+{
+ "config": "exp12.3.5_stage4_ent_coef",
+ "episodes": 10,
+ "seed_base": 20261016,
+ "scenarios": [
+  "random",
+  "neutral",
+  "offensive",
+  "defensive"
+ ],
+ "targets": {
+  "N50": "C:\\Users\\Mehmet Ali\\Desktop\\bitirme\\fighter-rl\\tasks\\dogfight\\models_checkpoints\\20260930_010732\\ppo_dogfight_49999360_steps.zip",
+  "N100": "C:\\Users\\Mehmet Ali\\Desktop\\bitirme\\fighter-rl\\tasks\\dogfight\\models_checkpoints\\20260930_010732\\ppo_dogfight_99998720_steps.zip",
+  "R30@30": "C:\\Users\\Mehmet Ali\\Desktop\\bitirme\\fighter-rl\\tasks\\dogfight\\models_checkpoints\\20261010_163844\\ppo_dogfight_29999616_steps.zip",
+  "R30@100": "C:\\Users\\Mehmet Ali\\Desktop\\bitirme\\fighter-rl\\tasks\\dogfight\\models_checkpoints\\20261010_163844\\ppo_dogfight_99998720_steps.zip",
+  "R50@50": "C:\\Users\\Mehmet Ali\\Desktop\\bitirme\\fighter-rl\\tasks\\dogfight\\models_checkpoints\\20261011_113500\\ppo_dogfight_49999360_steps.zip",
+  "R50@70": "C:\\Users\\Mehmet Ali\\Desktop\\bitirme\\fighter-rl\\tasks\\dogfight\\models_checkpoints\\20261011_113500\\ppo_dogfight_69999104_steps.zip",
+  "R50@90": "C:\\Users\\Mehmet Ali\\Desktop\\bitirme\\fighter-rl\\tasks\\dogfight\\models_checkpoints\\20261011_113500\\ppo_dogfight_89998848_steps.zip",
+  "R50@110": "C:\\Users\\Mehmet Ali\\Desktop\\bitirme\\fighter-rl\\tasks\\dogfight\\models_checkpoints\\20261011_113500\\ppo_dogfight_109998592_steps.zip",
+  "R75@50": "C:\\Users\\Mehmet Ali\\Desktop\\bitirme\\fighter-rl\\tasks\\dogfight\\models_checkpoints\\20261013_235619\\ppo_dogfight_49999360_steps.zip",
+  "R75@75": "C:\\Users\\Mehmet Ali\\Desktop\\bitirme\\fighter-rl\\tasks\\dogfight\\models_checkpoints\\20261013_235619\\ppo_dogfight_74999040_steps.zip",
+  "R75@100": "C:\\Users\\Mehmet Ali\\Desktop\\bitirme\\fighter-rl\\tasks\\dogfight\\models_checkpoints\\20261013_235619\\ppo_dogfight_99998720_steps.zip",
+  "R75@125": "C:\\Users\\Mehmet Ali\\Desktop\\bitirme\\fighter-rl\\tasks\\dogfight\\models_checkpoints\\20261013_235619\\ppo_dogfight_124998400_steps.zip"
+ },
+ "opponents": {
+  "n14@30": "C:\\Users\\Mehmet Ali\\Desktop\\bitirme\\fighter-rl\\tasks\\dogfight\\models_checkpoints\\20261009_232229\\ppo_dogfight_29999616_steps.zip",
+  "n14@60": "C:\\Users\\Mehmet Ali\\Desktop\\bitirme\\fighter-rl\\tasks\\dogfight\\models_checkpoints\\20261009_232229\\ppo_dogfight_59999232_steps.zip",
+  "n14@100": "C:\\Users\\Mehmet Ali\\Desktop\\bitirme\\fighter-rl\\tasks\\dogfight\\models_checkpoints\\20261009_232229\\ppo_dogfight_99998720_steps.zip"
+ },
+ "subgroups": {
+  "pool: noise-trained (Exp 14 @30/60/100M)": [
+   "n14@30",
+   "n14@60",
+   "n14@100"
+  ]
+ },
+ "conditions": {
+  "clean": null,
+  "train": {
+   "agent_1": {
+    "sensor_eps": 0.1,
+    "sensor_beta": 0.1,
+    "delay": 2,
+    "ctrl_bias": 0.05,
+    "ctrl_noise": 0.05
+   },
+   "wind_sigma_kts": 10.0,
+   "severity": 4
+  },
+  "train2x": {
+   "agent_1": {
+    "sensor_eps": 0.2,
+    "sensor_beta": 0.2,
+    "delay": 4,
+    "ctrl_bias": 0.1,
+    "ctrl_noise": 0.1
+   },
+   "wind_sigma_kts": 20.0,
+   "severity": 6
+  },
+  "train_both": {
+   "agent_1": {
+    "sensor_eps": 0.1,
+    "sensor_beta": 0.1,
+    "delay": 2,
+    "ctrl_bias": 0.05,
+    "ctrl_noise": 0.05
+   },
+   "agent_2": {
+    "sensor_eps": 0.1,
+    "sensor_beta": 0.1,
+    "delay": 2,
+    "ctrl_bias": 0.05,
+    "ctrl_noise": 0.05
+   },
+   "wind_sigma_kts": 10.0,
+   "severity": 4
+  },
+  "train2x_both": {
+   "agent_1": {
+    "sensor_eps": 0.2,
+    "sensor_beta": 0.2,
+    "delay": 4,
+    "ctrl_bias": 0.1,
+    "ctrl_noise": 0.1
+   },
+   "agent_2": {
+    "sensor_eps": 0.2,
+    "sensor_beta": 0.2,
+    "delay": 4,
+    "ctrl_bias": 0.1,
+    "ctrl_noise": 0.1
+   },
+   "wind_sigma_kts": 20.0,
+   "severity": 6
+  }
+ }
+}

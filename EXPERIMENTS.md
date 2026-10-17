@@ -1894,6 +1894,181 @@ Timeouts are the dominant sensor-noise failure and Stage 5 did not fix them: sen
 
 **Next:** (a) evaluate the 20-45M checkpoints (5M steps) with the same sweep to pick the checkpoint; (b) fix the entropy collapse as its own experiment; (c) `g_limit_penalty` (-0.5/step flat, weight 1.0) is too weak, needs a design change (needs approval); (d) sensor-noise timeouts (ATA noise vs the 15 deg WEZ gate) are the open problem.
 
+
+### Exp 14.1: Exp 14 + `ent_coef=0.003` + wind sigma 10 kts (`20261010_163844`)
+
+**Hypothesis:** Exp 14's `train/std` fell 0.43@10M -> 0.136@100M (`clip_fraction` 0.162) and the Stage 5 checkpoints got worse after ~30M; a larger entropy bonus (the gradient on `log_std` is a constant `ent_coef` per action dim) should keep the policy plastic and remove the post-30M decline. Linear extrapolation from `ent_coef` 0 -> 0.001 (std 0.105 -> 0.148 @90M) predicted std ~0.29 @90M for 0.003.
+
+**Changes vs Exp 14:** `ent_coef 0.001 -> 0.003`; wind `sigma_w 8 -> 10 kts` per component (wind has no effect on any model, so it does not confound). Everything else identical. The run was stopped at 58.2M, resumed from the 55M checkpoint with `cont_train` (twice) and ended at 110.07M (437 deduplicated iterations; 55-58M holds points from two trajectories).
+
+**Training curves (10M-window means, tensorboard, pool-relative):**
+
+| | Exp 14 @100M | **14.1 @100M** | 14.1 @110M |
+|---|---|---|---|
+| `train/std` | 0.136 | **0.207** (predicted ~0.29) | 0.200 |
+| `train/entropy_loss` crosses 0 at | 38M | **~65M** | |
+| `train/clip_fraction` | 0.162 | 0.127 | 0.129 |
+| `train/approx_kl` | 0.0134 | 0.0110 | 0.0120 |
+| `winrate/overall` | 0.433 | 0.543 | 0.508 |
+| defeat / truncation | 0.211 / 0.278 | 0.174 / 0.215 | 0.173 / 0.212 |
+| own crash | 0.035 | 0.030 | **0.059** |
+| `rewards/g_limit_penalty` | -31.3 | -23.9 | -29.6 |
+| `rewards/offensive_reward` | 72 | 133 | 124 |
+| `winrate/opp_legacy_clean` (fixed clean-trained opponents) | 0.746 | 0.674 | **0.579** |
+| scripted dummy win, clean / noisy | 0.860 / 0.763 | 0.846 / 0.736 | 0.850 / 0.718 |
+
+The `ent_coef` effect shrinks per step (log-std gain +0.34 for 0 -> 0.001, then +0.21 per 0.001 for 0.001 -> 0.003). The last ~10M show a regression (crash 3.0% -> 5.9%, `low_altitude_penalty` -16 -> -25, legacy-clean win 0.67 -> 0.58). The higher pool-relative winrate vs Exp 14 is NOT a like-for-like gain (different pool).
+
+**Absolute check** (fixed opponents R55, N110 = 12.3.4@55M/110M and bots aggressive/jinking; noise on the target; 10 conditions: clean, sensor 0.1/0.2, delay 2/3, control, wind 8, turb 4, all-at-train-max, all-at-stress; 128 eps/cell, SE ~4.4; the 10-condition mean has SE ~2):
+
+| | N100 (12.3.4@100M) | T30 | T55 | T100 |
+|---|---|---|---|---|
+| mean win % | 47.6 | **52.2** | 49.3 | 47.4 |
+| mean own crash % | 8.7 | 4.8 | 3.2 | 5.2 |
+| mean defeat % | 15.9 | 13.2 | 14.4 | 13.1 |
+| mean G>9 steps % | 1.1 | 3.3 | 1.9 | 1.7 |
+| clean win % | 60.2 | 68.8 | 61.7 | 60.9 |
+| vs RL opponents, clean win % | 26.6 | 45.3 | 40.6 | 31.2 |
+
+**Verdict:** `ent_coef=0.003` slows the collapse (std 0.207 vs 0.136, entropy zero at 65M vs 38M) but does **not** remove the "peak at ~30M, then decline" pattern (T30 52.2 > T55 49.3 > T100 47.4; T55 was already worse at std 0.28), so entropy collapse is not the main cause. The 100-110M segment is a further regression; use T30, not the final checkpoint.
+
+### Exp 14.2: noise ramp 30M -> 50M (`20261011_113500`)
+
+**Hypothesis:** both runs peak exactly at the ramp end (30M), where three things coincide: the ramp end, the start of the "mature" pool group (`ramp_steps` is also the pool-group boundary), and the std collapse. Stretching the ramp to 50M moves the first two but not the third: if the best checkpoint moves to ~50M the peak tracks the curriculum/pool schedule; if it stays at ~30M it is optimiser-driven (next: lr decay).
+
+**Changes vs 14.1:** `ramp_steps 30M -> 50M`; severity stages 12.5/25/37.5/50M (were 7.5/15/22.5/30M), delay stages 16.67M/33.33M (were 10M/20M). Same `ent_coef=0.003`, wind 10 kts, pool. Configured for 100M steps, stopped at **65.8M** (checkpoints every 5M up to 64,999,168). ~2,470 fps.
+
+**Training curves** (5M-window means, pool-relative; ramp fraction 0.44 @25M, 0.64 @35M, 0.94 @50M, 1.0 from 55M):
+
+| | 14.2 @25M | 14.2 @35M | 14.2 @50M | 14.2 @65M | 14.1 @65M | Exp 14 @65M |
+|---|---|---|---|---|---|---|
+| `winrate/overall` | **0.709** | 0.682 | 0.656 | 0.655 | 0.576 | 0.492 |
+| defeat | 0.091 | 0.106 | 0.124 | 0.106 | 0.185 | 0.212 |
+| truncation | 0.153 | 0.162 | 0.172 | 0.184 | 0.207 | 0.261 |
+| own crash | 0.012 | 0.013 | 0.009 | 0.010 | 0.009 | 0.011 |
+| `train/std` | 0.341 | 0.309 | 0.276 | 0.250 | 0.245 | 0.182 |
+| `train/clip_fraction` | 0.075 | 0.083 | 0.094 | 0.103 | 0.109 | 0.130 |
+| `rewards/g_limit_penalty` | -11.1 | -18.8 | -18.4 | **-39.1** | -16.7 | -29.3 |
+| `rewards/offensive_reward` | 147 | 146 | 143 | 152 | 141 | 72 |
+| vs legacy: clean / learner-noisy / both-noisy | .729/.661/.662 | .723/.632/.666 | .753/.629/.639 | .753/.629/.641 | .703/.572/.571 | .676/.584/.615 |
+| dummy win, clean / noisy | .924/.954 | .895/.870 | .923/.855 | .920/.875 | .850/.803 | .895/.804 |
+| `ic_defensive` / `ic_offensive` win | .535/.901 | .530/.860 | .485/.850 | .478/.788 | .442/.807 | .398/.712 |
+
+After the ramp ended there is no collapse of the Exp 14 kind (winrate 0.656 -> 0.655), but the offensive/defensive scenario winrates drift down (offensive 0.91 -> 0.79, defensive 0.60@10M -> 0.48) and `g_limit_penalty` keeps growing (-14 @45M -> -39 @65M, the worst of the three runs).
+
+**Noise-level calibration sweep** (N100 vs S30 = Exp 14@30M; 128 eps/cell; wind sigma in kts per component): wind 16 / 32 / 48 kts: N100 win 64.1 / 70.3 / 61.7 (clean 66.4), no effect at any level (a uniform wind only shifts ATA/AA by the crab angle). Turbulence sev 5 / 6: N100 own crash 5.5 -> 10.2 / 11.7%, G>9 steps 0.3 -> 1.0 / 2.2%, S30 crash 3.1 / 3.1% (sev 4 had no effect, so the effect starts at sev 5). Control 0.1: N100 win 48.4 (-18), S30 51.6; control 0.2: crash 41.4 vs 21.1%. Sensor 0.15: 34.4 vs 33.6 (the N100 curve is linear: -15 / -32 / -43 pts at eps 0.1 / 0.15 / 0.2). Delay 4: N100 defeat 31.2 vs S30 21.1 (clean 10.2). So the training max for control (0.05) is below the knee (0.1), sensor exposure is thin at the top (mean eps 0.04, eps >= 0.08 in ~16% of episodes), and the turbulence max 4 sits just below the point where it starts to matter.
+
+### Exp 14 / 14.1 / 14.2 vs the Stage 4 best, 6 scripted bots (checkpoint comparison)
+
+**Setup:** 7 checkpoints vs all 6 scripted bots (straight, weaving, defensive, aggressive, jinking, break_extend) x 4 ICs x 10 eps = 240 eps per (checkpoint, condition): SE ~2-3 pts pooled, ~6 per scenario (n=60), ~7 per bot (n=40). Noise on the target only, deterministic. N100 = 12.3.4@100M (Stage 4 best); S30/S100 = Exp 14 @30/100M; T30/T100 = Exp 14.1 @30/100M; U50/U65 = Exp 14.2 @50/65M. 8,400 episodes in 1431 s.
+
+**Win % (pooled):**
+
+| Condition | N100 | S30 | S100 | T30 | T100 | **U50** | U65 |
+|---|---|---|---|---|---|---|---|
+| clean | 89.6 | 89.2 | 89.2 | 92.1 | 82.5 | **93.8** | 93.3 |
+| sensor eps/beta 0.1 | 65.4 | 72.5 | 65.4 | 77.9 | 62.9 | **79.2** | 75.4 |
+| sensor 0.2 | 43.3 | 47.9 | 43.8 | 51.2 | 34.2 | **52.5** | 50.4 |
+| all at train max (sensor 0.1, delay 2, ctrl 0.05, wind 8, sev 4) | 54.2 | 60.0 | 57.9 | 66.7 | 53.8 | **75.4** | 68.8 |
+| extreme (sensor 0.2, delay 3, ctrl 0.1, wind 16, sev 6) | 16.2 | **28.8** | 25.4 | 27.9 | 25.4 | 25.0 | 27.5 |
+| **mean of 5** | 53.7 | 59.7 | 56.3 | 63.2 | **51.8** | **65.2** | 63.1 |
+
+**Timeout % and own crash % (crash incl. collision):**
+
+| Condition | N100 | S30 | S100 | T30 | T100 | U50 | U65 |
+|---|---|---|---|---|---|---|---|
+| clean timeout | 9.6 | 9.6 | 8.8 | 6.7 | 16.2 | 5.4 | 3.8 |
+| sensor 0.2 timeout | 50.0 | 46.2 | 47.1 | 43.8 | 62.5 | 37.1 | 38.8 |
+| train-max timeout | 45.4 | 34.6 | 37.5 | 29.6 | 41.7 | 21.7 | 28.3 |
+| extreme timeout | 68.8 | 54.6 | 55.4 | 58.8 | 58.3 | 58.3 | 56.2 |
+| sensor 0.2 crash | 5.4 | 5.4 | 8.3 | 5.0 | 3.3 | 9.2 | 10.4 |
+| train-max crash | 0.0 | 5.4 | 4.6 | 3.8 | 4.6 | 2.1 | 2.9 |
+| extreme crash | 15.0 | 16.7 | 19.2 | 13.3 | 16.2 | 16.7 | 14.6 |
+
+**Mean steps to win (15 Hz) / G>9 steps %:** clean 922 / 0.45 (N100), 888 / 0.42 (U50), 893 / 0.50 (U65); train-max 1167 / 0.88 (N100) vs 1012 / 1.37 (U50); extreme 1370 / 2.74 (N100) vs 1112 / 4.08 (U50), 1272 / 4.16 (U65).
+
+**Win % by scenario (n=60/cell):**
+
+| | N100 | S30 | T30 | T100 | U50 | U65 |
+|---|---|---|---|---|---|---|
+| offensive, clean / train-max | 95.0 / 65.0 | 95.0 / 78.3 | 96.7 / 81.7 | 91.7 / 65.0 | 96.7 / **88.3** | 100.0 / 80.0 |
+| random, clean / train-max | 93.3 / 53.3 | 83.3 / 48.3 | 90.0 / 53.3 | 83.3 / 46.7 | 98.3 / **75.0** | 96.7 / 66.7 |
+| neutral, sensor 0.1 / extreme | 61.7 / 20.0 | 65.0 / **40.0** | 73.3 / 31.7 | 61.7 / 31.7 | 76.7 / 28.3 | 83.3 / 30.0 |
+| defensive, clean / sensor 0.2 | 83.3 / 40.0 | 88.3 / 38.3 | 88.3 / 38.3 | **70.0 / 25.0** | 91.7 / 46.7 | 91.7 / 46.7 |
+
+**By bot (n=40/cell):** `break_extend` is the hardest: clean 75.0 / 77.5 / 70.0 / 67.5 / 75.0 / 80.0 (N100 / S30 / T30 / T100 / U50 / U65) vs 82-100% on the other five bots; under sensor 0.2 it is 17.5-50% and under the extreme condition 7.5-22.5% (no Stage 5 gain on it). Other bots, clean: 90-100% for every checkpoint except T100 (82.5-90.0).
+
+**Verdict:**
+- **U50 is the best Stage 5 candidate**: +11.5 pts over N100 on the 5-condition mean (93.8 clean, +14 at sensor 0.1, +9 at 0.2, +21 at train-max) and the fewest timeouts (5.4% clean, 21.7% train-max); U65 63.1 shows no decay 15M later. Differences among U50 / U65 / T30 (<= 2 pts) are within noise.
+- The longer ramp helps: on the sensor and combined conditions 14.2 beats Exp 14 and 14.1 by 3-9 pts, and on the 10-condition RL+bot mix its mean is U30 55.2, U50 57.0, U65 54.6 (no decay by 3-5 pts as in 14 / 14.1). "The peak tracks the ramp end" is supported but not proven (run stopped at 65.8M, later checkpoints untested).
+- **T100 is worse than Stage 4** (51.8 vs 53.7; clean 82.5): do not use 14.1's final checkpoint.
+- Costs: own crash under sensor 0.2 is higher for U50 / U65 (9.2 / 10.4%) than N100 (5.4%); G>9 steps rise with noise (U50 1.0-1.4% at the sensor levels vs N100 0.5-0.8%; ~4% under the extreme condition); training `g_limit_penalty` reaches -39 at 65M.
+- Unsolved everywhere: timeouts under sensor noise (37-50% at 0.2), the extreme condition (all 7 checkpoints 16-29% win, 55-69% timeout, 13-19% crash), defensive starts, `break_extend`.
+
+
+### Exp 14.3: noise ramp 30M -> 75M, 125M steps (`20261013_235619`)
+
+**Hypothesis:** Exp 14.2 (ramp 50M) beat 14 / 14.1 (ramp 30M) and its peak moved from ~30M to ~25-50M. If the peak tracks the curriculum, a 75M ramp should move the best checkpoint to ~50-75M and give an equal or higher plateau than 14.2; if 14.2 was already at the optimum (or the gain came from the extra exposure, not the length), 14.3 will be no better and the late-run decline (std collapse) will come later but with the same size.
+
+**Changes vs 14.2:** `ramp_steps 50M -> 75M`; severity stages 18.75 / 37.5 / 56.25 / 75M, delay stages 25M / 50M; `total_timesteps 125M` (14.2 was stopped at 65.8M and continued to ~115M). Same `ent_coef=0.003`, wind 10 kts, `reset_log_std 0.5`, pool. 25 checkpoints (every 5M) to 125,042,688 steps.
+
+**Training curves** (10M-window means, pool-relative; ramp fraction 0.33 @30M, 0.60 @50M, 0.86 @70M, 1.0 from 90M; 14.2 in brackets):
+
+| | @30M | @50M | @70M | @90M | @110M | @120M |
+|---|---|---|---|---|---|---|
+| `winrate/overall` | 0.657 (.704) | 0.636 (.664) | 0.583 (.654) | 0.513 (.624) | 0.496 (.579) | 0.487 (.589) |
+| defeat | 0.099 (.092) | 0.118 (.116) | 0.152 (.108) | 0.171 (.106) | 0.173 (.128) | 0.167 (.135) |
+| truncation | 0.173 (.153) | 0.182 (.176) | 0.201 (.186) | 0.245 (.231) | 0.262 (.259) | 0.278 (.244) |
+| own crash | 0.018 (.014) | 0.012 (.009) | 0.021 (.010) | 0.032 (.002) | 0.031 (.002) | 0.035 (.002) |
+| `train/std` | 0.347 (.332) | 0.294 (.281) | 0.267 (.246) | 0.244 (.223) | 0.230 (.208) | 0.222 (.203) |
+| `train/entropy_loss` | -1.04 (-.92) | -0.50 (-.38) | -0.16 (+.07) | +0.16 (+.41) | +0.38 (+.68) | +0.51 (+.78) |
+| `rewards/g_limit_penalty` | -21.8 (-13.5) | -26.3 (-16.4) | -30.7 (-36.1) | -29.5 (-30.6) | -31.3 (-29.9) | -28.7 (-28.3) |
+| vs legacy clean | .697 (.702) | .718 (.749) | .710 (.735) | .704 (.741) | .627 (.750) | .677 (.688) |
+| vs legacy both-noisy | .654 (.671) | .636 (.632) | .592 (.638) | .528 (.680) | .529 (.638) | .535 (.650) |
+| noisy dummy win | .911 (.909) | .903 (.874) | .855 (.832) | .840 (.885) | .776 (.799) | .760 (.790) |
+
+**Verdict:** the longer ramp does **not** help. 14.3 peaks at ~30M (0.657, when the noise is only ~1/3 of its maximum) and declines monotonically to 0.487, 5-10 pts below 14.2 from 70M on; own crash rises to 3.1-3.5% (14.2: 0.2%), the both-noisy legacy rate falls 0.65 -> 0.53 while the clean-vs-legacy rate holds ~0.70. Entropy crosses zero at ~85M (14.2: ~65M), so the std collapse comes later, but the decline starts long before it. "The peak tracks the ramp end" is therefore **refuted**: 14.1 (ramp 30M), 14.2 (50M) and 14.3 (75M) all peak at 25-50M regardless of the ramp length. Single seed per setting; fixed-opponent numbers in the next entry.
+
+### Exp 14 / 14.1 / 14.2 / 14.3 final noisy evaluation (`eval_advanced_noisy.py`, spec `eval_specs/stage5_eval.json`)
+
+**Hypothesis:** (1) Noise-trained checkpoints beat the clean-trained Stage 4 best (N100 = 12.3.4@100M) under training-level noise, with a paired win-rate difference >= +10 pts vs the scripted bots and > 0 vs the RL pool. (2) The gain does not cost clean performance. (3) Under 2x training noise no checkpoint holds up (the training max is the knee). (4) The 50M ramp (14.2) is the best of the three ramps; if 14.3 (75M) is not better, a longer ramp is not the lever.
+
+**Setup:** 12 targets (N50, N100; R30@30/@100 = Exp 14.1; R50@50/70/90/110 = Exp 14.2; R75@50/75/100/125 = Exp 14.3) x (6 bots + 8 pool opponents), scenarios random / neutral / offensive / defensive, 10 eps per cell (bots: n=240 per target/condition; pool: n=320). 2,400 cells = 24,000 episodes. Pool: 5 clean-trained (e1234_30, e1234_85, e1233_45, e122_90, e1232_90) and 3 noise-trained (Exp 14@30M, @100M, Exp 14.1@50M). Paired (common random numbers): per (opponent, IC, episode) the IC, wind, turbulence seeds and biases are identical across targets and conditions. Conditions: **clean**; **train** (target only: sensor eps/beta 0.1, delay 2, ctrl 0.05/0.05, wind 10 kts, turbulence sev 4); **train_both** (same for both aircraft, pool only); **train2x** (0.2/0.2, delay 4, ctrl 0.1/0.1, wind 20, sev 6); **train2x_both**. Bots: clean / train / train2x on the target only; pool: clean / train / train_both / train2x_both. Config `exp12.3.5_stage4_ent_coef`, seed base 20261016. Report `eval_results/stage5_robustness/report_final.md`, data `results_final.jsonl`.
+
+**Vs 6 scripted bots, win % (n=240, 95% CI half-width ~5-6 pts):**
+
+| | N50 | N100 | R30@30 | R30@100 | R50@50 | R50@70 | R50@90 | R50@110 | R75@50 | R75@75 | R75@100 | R75@125 |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| clean | 85.4 | 87.5 | 91.2 | 80.8 | **92.9** | 89.6 | 92.5 | 92.1 | 92.5 | 92.5 | **94.6** | 89.2 |
+| train | 55.0 | 56.7 | 67.1 | 52.5 | **72.5** | 71.7 | **72.5** | 68.3 | 70.4 | 67.9 | 69.2 | |
+| train2x | 18.8 | 11.7 | 21.2 | 15.8 | **27.1** | 20.8 | **27.5** | 23.8 | 22.9 | 16.2 | | |
+
+Paired difference vs N100 (bots): train +11.7..+15.8 for R50 (R30@30 +10.4, R75 +5.8..+13.8); train2x +9.2..+15.8 for R50@50/90. Timeout at train: N100 40.8%, R50@50 26.2%, R50@90 25.0%. Own crash at train <= 5% for every target; at train2x 8-20% (N100 13.8, R50@90 8.3, R50@50 19.6). G>9 steps % (clean / train): N100 0.26 / 0.91, R50@50 0.46 / 1.34, R75@50 0.66 / 2.42.
+
+**Vs the 8-opponent RL pool, win % / own crash % (n=320, CI +-5-6 pts; the paired differences are tighter):**
+
+| | N50 | N100 | R30@30 | R30@100 | **R50@50** | R50@90 | R50@110 | R75@50 | R75@100 |
+|---|---|---|---|---|---|---|---|---|---|
+| clean win | 30.0 | 44.1 | 40.3 | 46.2 | **52.5** | 43.8 | 46.9 | 50.6 | 46.9 |
+| clean own crash | 20.9 | 14.4 | 7.5 | 5.3 | 4.1 | 3.1 | **2.2** | 5.3 | 4.4 |
+| train win | 18.4 | 21.2 | 24.1 | 26.6 | **28.8** | 27.8 | 27.8 | 27.8 | 28.8 |
+| train_both win | 26.6 | 31.2 | 32.5 | 34.1 | **40.9** | 37.8 | 34.7 | 33.4 | 32.2 |
+| train2x_both win | 14.1 | 11.2 | 14.7 | 16.2 | 17.5 | 19.4 | **20.0** | 11.9 | 12.5 |
+| train2x_both own crash | 35.6 | 41.9 | 30.3 | 37.5 | 25.0 | 13.4 | **11.9** | 30.9 | 35.3 |
+| G>9 steps %, clean / train | 1.4 / 1.9 | 1.7 / 2.9 | 6.7 / 8.1 | 2.8 / 5.5 | 5.4 / 8.7 | 7.6 / 11.5 | 6.2 / 9.9 | 7.9 / 10.2 | 5.0 / 6.9 |
+
+Paired difference vs N100 (pool, win pts): clean R50@50 +8.4 [1.9, 15.0], R75@50/75 +6.6; train R50@90/110 +6.6, R75@50 +6.6, R75@100 +7.5; train_both R50@50 +9.7, R50@70 +8.8; train2x_both R50@110 +8.8, R50@90 +8.1, R50@50/70 +6.2, R30@100 +5.0.
+
+**Outcome mix vs the pool (all targets pooled):** clean: win 45.2, defeat 21.4, own ground crash 3.2, mid-air collision 4.0, opponent crash 14.3%. train2x_both: win 15.2, defeat 10.6, own ground crash 26.9, opponent crash **39.6%** (the noisy opponent crashes more often than our aircraft, so a win there is largely "last one flying").
+
+**Verdict:**
+- **(1) holds**, strongest vs bots: +10..+16 pts at training noise (R50 72.5 vs N100 56.7). Vs the RL pool the gain is +6..+10 pts in every noisy condition (single-cell CIs overlap, the paired differences have the same sign in all four conditions).
+- **(2) holds**: clean bot win 92-95% for R50 / R75 (N100 87.5); clean pool win 52.5 vs 44.1 for R50@50. The main gain is **safety**: clean own crash vs the pool 14.4% (N100) / 20.9% (N50) -> 2.2-5.3% for R50 / R75; heavy both-noisy own crash 11.9-13.4% (R50@90 / @110) vs 31-42% for N100, N50, R30 and R75.
+- **(3) holds**: under 2x training noise every checkpoint wins <= 27.5% vs bots and <= 20% vs the pool; bot timeouts 53-75%, crashes 8-20%.
+- **(4) holds**: R50 is the best and most robust family. **R75 is not better** (bots train 67.9-70.4 vs 68-72.5; pool train2x_both own crash 31-36% vs 12-25%), consistent with the Exp 14.3 training curve. R30@30 is close to R50 only at clean / bot conditions; R30@100 is worse than N100 vs bots (80.8 vs 87.5 clean).
+- **Best checkpoints:** R50@50 for win rate (best on bots clean / train and on pool clean / train / train_both), R50@90-110 for crash safety in the heavy both-noisy condition. The "peak at 25-50M" pattern holds for all ramps.
+- **Costs / unsolved:** G>9 steps rise 3-6x vs N100 (pool: R50@90 7.6% clean / 11.5% train vs N100 1.7% / 2.9%); timeouts under sensor noise (25-30% of bot episodes at training noise); `break_extend`; 2x noise fails for all. The soft g-limit penalty is the candidate fix (not implemented, design approval pending). One seed per training setting, so R50-vs-R75 differences below ~5 pts are within noise.
+
 ### Exp 15 (v2 scratch chain): Stage 1.1-1.4 retrained from scratch on the 294-dim observation (`tasks/dogfight_sf_scratch`)
 
 **Status:** run 2026-10-11 on UHEM `cpu2dq` (chain Stage 1.1 -> 1.2 -> 1.4, jobs 536915 / 536918 / 536919, SF synchronous, 64 workers; Stage 1.3 skipped). Configs `tasks/dogfight_sf_scratch/configs/stage1_{1_straight,2_mixed,4_stage4}.yaml` as they were at launch (Stage 1.2 threshold 98%, Stage 1.4 `ent_coef` 0.001; both changed afterwards for Exp 17), runner `slurm_stage.sh`. Results below. Run dirs `~/fighter-rl-v2/tasks/dogfight_sf_scratch/train_dir/stage1_*` (kept on the cluster); evaluation reports in `tasks/dogfight_sf_scratch/eval_results/`.

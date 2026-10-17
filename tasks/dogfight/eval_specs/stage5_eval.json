@@ -1,0 +1,129 @@
+{
+ "config": "exp12.3.5_stage4_ent_coef",
+ "episodes": 10,
+ "seed_base": 20261016,
+ "scenarios": [
+  "random",
+  "neutral",
+  "offensive",
+  "defensive"
+ ],
+ "targets": {
+  "N50": "C:\\Users\\Mehmet Ali\\Desktop\\bitirme\\fighter-rl\\tasks\\dogfight\\models_checkpoints\\20260930_010732\\ppo_dogfight_49999360_steps.zip",
+  "N100": "C:\\Users\\Mehmet Ali\\Desktop\\bitirme\\fighter-rl\\tasks\\dogfight\\models_checkpoints\\20260930_010732\\ppo_dogfight_99998720_steps.zip",
+  "R30@30": "C:\\Users\\Mehmet Ali\\Desktop\\bitirme\\fighter-rl\\tasks\\dogfight\\models_checkpoints\\20261010_163844\\ppo_dogfight_29999616_steps.zip",
+  "R30@100": "C:\\Users\\Mehmet Ali\\Desktop\\bitirme\\fighter-rl\\tasks\\dogfight\\models_checkpoints\\20261010_163844\\ppo_dogfight_99998720_steps.zip",
+  "R50@50": "C:\\Users\\Mehmet Ali\\Desktop\\bitirme\\fighter-rl\\tasks\\dogfight\\models_checkpoints\\20261011_113500\\ppo_dogfight_49999360_steps.zip",
+  "R50@70": "C:\\Users\\Mehmet Ali\\Desktop\\bitirme\\fighter-rl\\tasks\\dogfight\\models_checkpoints\\20261011_113500\\ppo_dogfight_69999104_steps.zip",
+  "R50@90": "C:\\Users\\Mehmet Ali\\Desktop\\bitirme\\fighter-rl\\tasks\\dogfight\\models_checkpoints\\20261011_113500\\ppo_dogfight_89998848_steps.zip",
+  "R50@110": "C:\\Users\\Mehmet Ali\\Desktop\\bitirme\\fighter-rl\\tasks\\dogfight\\models_checkpoints\\20261011_113500\\ppo_dogfight_109998592_steps.zip",
+  "R75@50": "C:\\Users\\Mehmet Ali\\Desktop\\bitirme\\fighter-rl\\tasks\\dogfight\\models_checkpoints\\20261013_235619\\ppo_dogfight_49999360_steps.zip",
+  "R75@75": "C:\\Users\\Mehmet Ali\\Desktop\\bitirme\\fighter-rl\\tasks\\dogfight\\models_checkpoints\\20261013_235619\\ppo_dogfight_74999040_steps.zip",
+  "R75@100": "C:\\Users\\Mehmet Ali\\Desktop\\bitirme\\fighter-rl\\tasks\\dogfight\\models_checkpoints\\20261013_235619\\ppo_dogfight_99998720_steps.zip",
+  "R75@125": "C:\\Users\\Mehmet Ali\\Desktop\\bitirme\\fighter-rl\\tasks\\dogfight\\models_checkpoints\\20261013_235619\\ppo_dogfight_124998400_steps.zip"
+ },
+ "opponents": {
+  "bot_straight": "bot:straight",
+  "bot_weaving": "bot:weaving",
+  "bot_defensive": "bot:defensive",
+  "bot_aggressive": "bot:aggressive",
+  "bot_jinking": "bot:jinking",
+  "bot_break_extend": "bot:break_extend",
+  "e1234_30": "C:\\Users\\Mehmet Ali\\Desktop\\bitirme\\fighter-rl\\tasks\\dogfight\\models_checkpoints\\20260930_010732\\ppo_dogfight_29999616_steps.zip",
+  "e1234_85": "C:\\Users\\Mehmet Ali\\Desktop\\bitirme\\fighter-rl\\tasks\\dogfight\\models_checkpoints\\20260930_010732\\ppo_dogfight_84998912_steps.zip",
+  "e1233_45": "C:\\Users\\Mehmet Ali\\Desktop\\bitirme\\fighter-rl\\tasks\\dogfight\\models_checkpoints\\20260921_140802\\ppo_dogfight_44999424_steps.zip",
+  "e122_90": "C:\\Users\\Mehmet Ali\\Desktop\\bitirme\\fighter-rl\\tasks\\dogfight\\models_checkpoints\\20260918_040439\\ppo_dogfight_89998848_steps.zip",
+  "e1232_90": "C:\\Users\\Mehmet Ali\\Desktop\\bitirme\\fighter-rl\\tasks\\dogfight\\models_checkpoints\\20260920_085039\\ppo_dogfight_89998848_steps.zip",
+  "n14@30": "C:\\Users\\Mehmet Ali\\Desktop\\bitirme\\fighter-rl\\tasks\\dogfight\\models_checkpoints\\20261009_232229\\ppo_dogfight_29999616_steps.zip",
+  "n14@100": "C:\\Users\\Mehmet Ali\\Desktop\\bitirme\\fighter-rl\\tasks\\dogfight\\models_checkpoints\\20261009_232229\\ppo_dogfight_99998720_steps.zip",
+  "n141@50": "C:\\Users\\Mehmet Ali\\Desktop\\bitirme\\fighter-rl\\tasks\\dogfight\\models_checkpoints\\20261010_163844\\ppo_dogfight_49999360_steps.zip"
+ },
+ "conditions": {
+  "clean": null,
+  "train": {
+   "agent_1": {
+    "sensor_eps": 0.1,
+    "sensor_beta": 0.1,
+    "delay": 2,
+    "ctrl_bias": 0.05,
+    "ctrl_noise": 0.05
+   },
+   "wind_sigma_kts": 10.0,
+   "severity": 4
+  },
+  "train_both": {
+   "agent_1": {
+    "sensor_eps": 0.1,
+    "sensor_beta": 0.1,
+    "delay": 2,
+    "ctrl_bias": 0.05,
+    "ctrl_noise": 0.05
+   },
+   "agent_2": {
+    "sensor_eps": 0.1,
+    "sensor_beta": 0.1,
+    "delay": 2,
+    "ctrl_bias": 0.05,
+    "ctrl_noise": 0.05
+   },
+   "wind_sigma_kts": 10.0,
+   "severity": 4
+  },
+  "train2x": {
+   "agent_1": {
+    "sensor_eps": 0.2,
+    "sensor_beta": 0.2,
+    "delay": 4,
+    "ctrl_bias": 0.1,
+    "ctrl_noise": 0.1
+   },
+   "wind_sigma_kts": 20.0,
+   "severity": 6
+  },
+  "train2x_both": {
+   "agent_1": {
+    "sensor_eps": 0.2,
+    "sensor_beta": 0.2,
+    "delay": 4,
+    "ctrl_bias": 0.1,
+    "ctrl_noise": 0.1
+   },
+   "agent_2": {
+    "sensor_eps": 0.2,
+    "sensor_beta": 0.2,
+    "delay": 4,
+    "ctrl_bias": 0.1,
+    "ctrl_noise": 0.1
+   },
+   "wind_sigma_kts": 20.0,
+   "severity": 6
+  }
+ },
+ "bot_conditions": [
+  "clean",
+  "train",
+  "train2x"
+ ],
+ "pool_conditions": [
+  "clean",
+  "train",
+  "train_both",
+  "train2x_both"
+ ],
+ "subgroups": {
+  "pool: clean-trained, same lineage as the N targets (e1234_30, e1234_85)": [
+   "e1234_30",
+   "e1234_85"
+  ],
+  "pool: clean-trained, other lineages (12.3.3, 12.2, 12.3.2)": [
+   "e1233_45",
+   "e122_90",
+   "e1232_90"
+  ],
+  "pool: noise-trained (Exp 14 @30/@100M, Exp 14.1 @50M)": [
+   "n14@30",
+   "n14@100",
+   "n141@50"
+  ]
+ }
+}

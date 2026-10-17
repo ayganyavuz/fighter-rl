@@ -1,0 +1,56 @@
+{
+ "config": "exp12.3.5_stage4_ent_coef",
+ "episodes": 2,
+ "seed_base": 777,
+ "scenarios": [
+  "random",
+  "neutral",
+  "offensive",
+  "defensive"
+ ],
+ "conditions": {
+  "clean": null
+ },
+ "targets": {
+  "s3_100": "C:\\Users\\Mehmet Ali\\Desktop\\bitirme\\fighter-rl\\tasks\\dogfight\\models_checkpoints\\stage3_selfplay\\ppo_dogfight_99998720_steps.zip",
+  "e1110_90": "C:\\Users\\Mehmet Ali\\Desktop\\bitirme\\fighter-rl\\tasks\\dogfight\\models_checkpoints\\20260912_151838\\ppo_dogfight_89998848_steps.zip",
+  "e1111_75": "C:\\Users\\Mehmet Ali\\Desktop\\bitirme\\fighter-rl\\tasks\\dogfight\\models_checkpoints\\20260914_003101\\ppo_dogfight_74999040_steps.zip",
+  "e120_75": "C:\\Users\\Mehmet Ali\\Desktop\\bitirme\\fighter-rl\\tasks\\dogfight\\models_checkpoints\\20260916_204943\\ppo_dogfight_74999040_steps.zip",
+  "e120_60": "C:\\Users\\Mehmet Ali\\Desktop\\bitirme\\fighter-rl\\tasks\\dogfight\\models_checkpoints\\20260916_204943\\ppo_dogfight_59999232_steps.zip",
+  "e122_60": "C:\\Users\\Mehmet Ali\\Desktop\\bitirme\\fighter-rl\\tasks\\dogfight\\models_checkpoints\\20260918_040439\\ppo_dogfight_59999232_steps.zip",
+  "e122_75": "C:\\Users\\Mehmet Ali\\Desktop\\bitirme\\fighter-rl\\tasks\\dogfight\\models_checkpoints\\20260918_040439\\ppo_dogfight_74999040_steps.zip",
+  "e122_90": "C:\\Users\\Mehmet Ali\\Desktop\\bitirme\\fighter-rl\\tasks\\dogfight\\models_checkpoints\\20260918_040439\\ppo_dogfight_89998848_steps.zip",
+  "e1232_60": "C:\\Users\\Mehmet Ali\\Desktop\\bitirme\\fighter-rl\\tasks\\dogfight\\models_checkpoints\\20260920_085039\\ppo_dogfight_59999232_steps.zip",
+  "e1232_90": "C:\\Users\\Mehmet Ali\\Desktop\\bitirme\\fighter-rl\\tasks\\dogfight\\models_checkpoints\\20260920_085039\\ppo_dogfight_89998848_steps.zip",
+  "e1233_45": "C:\\Users\\Mehmet Ali\\Desktop\\bitirme\\fighter-rl\\tasks\\dogfight\\models_checkpoints\\20260921_140802\\ppo_dogfight_44999424_steps.zip",
+  "e1233_60": "C:\\Users\\Mehmet Ali\\Desktop\\bitirme\\fighter-rl\\tasks\\dogfight\\models_checkpoints\\20260921_140802\\ppo_dogfight_59999232_steps.zip",
+  "e1233_75": "C:\\Users\\Mehmet Ali\\Desktop\\bitirme\\fighter-rl\\tasks\\dogfight\\models_checkpoints\\20260921_140802\\ppo_dogfight_74999040_steps.zip",
+  "iso_30": "C:\\Users\\Mehmet Ali\\Desktop\\bitirme\\fighter-rl\\tasks\\dogfight\\models_checkpoints\\20260928_153339\\ppo_dogfight_29999616_steps.zip",
+  "iso_40": "C:\\Users\\Mehmet Ali\\Desktop\\bitirme\\fighter-rl\\tasks\\dogfight\\models_checkpoints\\20260928_153339\\ppo_dogfight_39999488_steps.zip",
+  "e1234_30": "C:\\Users\\Mehmet Ali\\Desktop\\bitirme\\fighter-rl\\tasks\\dogfight\\models_checkpoints\\20260930_010732\\ppo_dogfight_29999616_steps.zip",
+  "e1234_60": "C:\\Users\\Mehmet Ali\\Desktop\\bitirme\\fighter-rl\\tasks\\dogfight\\models_checkpoints\\20260930_010732\\ppo_dogfight_59999232_steps.zip",
+  "e1234_70": "C:\\Users\\Mehmet Ali\\Desktop\\bitirme\\fighter-rl\\tasks\\dogfight\\models_checkpoints\\20260930_010732\\ppo_dogfight_69999104_steps.zip",
+  "e1234_85": "C:\\Users\\Mehmet Ali\\Desktop\\bitirme\\fighter-rl\\tasks\\dogfight\\models_checkpoints\\20260930_010732\\ppo_dogfight_84998912_steps.zip"
+ },
+ "opponents": {
+  "s3_100": "C:\\Users\\Mehmet Ali\\Desktop\\bitirme\\fighter-rl\\tasks\\dogfight\\models_checkpoints\\stage3_selfplay\\ppo_dogfight_99998720_steps.zip",
+  "e1110_90": "C:\\Users\\Mehmet Ali\\Desktop\\bitirme\\fighter-rl\\tasks\\dogfight\\models_checkpoints\\20260912_151838\\ppo_dogfight_89998848_steps.zip",
+  "e1111_75": "C:\\Users\\Mehmet Ali\\Desktop\\bitirme\\fighter-rl\\tasks\\dogfight\\models_checkpoints\\20260914_003101\\ppo_dogfight_74999040_steps.zip",
+  "e120_75": "C:\\Users\\Mehmet Ali\\Desktop\\bitirme\\fighter-rl\\tasks\\dogfight\\models_checkpoints\\20260916_204943\\ppo_dogfight_74999040_steps.zip",
+  "e120_60": "C:\\Users\\Mehmet Ali\\Desktop\\bitirme\\fighter-rl\\tasks\\dogfight\\models_checkpoints\\20260916_204943\\ppo_dogfight_59999232_steps.zip",
+  "e122_60": "C:\\Users\\Mehmet Ali\\Desktop\\bitirme\\fighter-rl\\tasks\\dogfight\\models_checkpoints\\20260918_040439\\ppo_dogfight_59999232_steps.zip",
+  "e122_75": "C:\\Users\\Mehmet Ali\\Desktop\\bitirme\\fighter-rl\\tasks\\dogfight\\models_checkpoints\\20260918_040439\\ppo_dogfight_74999040_steps.zip",
+  "e122_90": "C:\\Users\\Mehmet Ali\\Desktop\\bitirme\\fighter-rl\\tasks\\dogfight\\models_checkpoints\\20260918_040439\\ppo_dogfight_89998848_steps.zip",
+  "e1232_60": "C:\\Users\\Mehmet Ali\\Desktop\\bitirme\\fighter-rl\\tasks\\dogfight\\models_checkpoints\\20260920_085039\\ppo_dogfight_59999232_steps.zip",
+  "e1232_90": "C:\\Users\\Mehmet Ali\\Desktop\\bitirme\\fighter-rl\\tasks\\dogfight\\models_checkpoints\\20260920_085039\\ppo_dogfight_89998848_steps.zip",
+  "e1233_45": "C:\\Users\\Mehmet Ali\\Desktop\\bitirme\\fighter-rl\\tasks\\dogfight\\models_checkpoints\\20260921_140802\\ppo_dogfight_44999424_steps.zip",
+  "e1233_60": "C:\\Users\\Mehmet Ali\\Desktop\\bitirme\\fighter-rl\\tasks\\dogfight\\models_checkpoints\\20260921_140802\\ppo_dogfight_59999232_steps.zip",
+  "e1233_75": "C:\\Users\\Mehmet Ali\\Desktop\\bitirme\\fighter-rl\\tasks\\dogfight\\models_checkpoints\\20260921_140802\\ppo_dogfight_74999040_steps.zip",
+  "iso_30": "C:\\Users\\Mehmet Ali\\Desktop\\bitirme\\fighter-rl\\tasks\\dogfight\\models_checkpoints\\20260928_153339\\ppo_dogfight_29999616_steps.zip",
+  "iso_40": "C:\\Users\\Mehmet Ali\\Desktop\\bitirme\\fighter-rl\\tasks\\dogfight\\models_checkpoints\\20260928_153339\\ppo_dogfight_39999488_steps.zip",
+  "e1234_30": "C:\\Users\\Mehmet Ali\\Desktop\\bitirme\\fighter-rl\\tasks\\dogfight\\models_checkpoints\\20260930_010732\\ppo_dogfight_29999616_steps.zip",
+  "e1234_60": "C:\\Users\\Mehmet Ali\\Desktop\\bitirme\\fighter-rl\\tasks\\dogfight\\models_checkpoints\\20260930_010732\\ppo_dogfight_59999232_steps.zip",
+  "e1234_70": "C:\\Users\\Mehmet Ali\\Desktop\\bitirme\\fighter-rl\\tasks\\dogfight\\models_checkpoints\\20260930_010732\\ppo_dogfight_69999104_steps.zip",
+  "e1234_85": "C:\\Users\\Mehmet Ali\\Desktop\\bitirme\\fighter-rl\\tasks\\dogfight\\models_checkpoints\\20260930_010732\\ppo_dogfight_84998912_steps.zip"
+ }
+}

@@ -4,6 +4,7 @@ import numpy as np
 from gymnasium import spaces
 from lib.base_env import BaseEnv
 from tasks.dogfight.disturbances import configure_fdm_disturbances
+from tasks.dogfight.han_bot import HanBot, is_han, parse_behavior, read_state, sample_han_ics
 from tasks.dogfight.noise_config import (
     NoiseConfig,
     opponent_group,
@@ -268,7 +269,11 @@ class SelfPlayDogfightEnv(BaseEnv):
         # One of SCRIPTED_BEHAVIORS, or "mixed" to sample uniformly from all of
         # them at each episode reset (Exp 8+ training regime) -- see
         # _drive_scripted_opponent for what each behavior does.
-        if opponent_behavior != "mixed" and opponent_behavior not in self.SCRIPTED_BEHAVIORS:
+        # "han_<SP><ES><YY>" (han_bot.py, bits 0/1) are eval-only: they are not in
+        # SCRIPTED_BEHAVIORS, so "mixed" training and every earlier run never sees them.
+        if is_han(opponent_behavior):
+            parse_behavior(opponent_behavior)
+        elif opponent_behavior != "mixed" and opponent_behavior not in self.SCRIPTED_BEHAVIORS:
             raise ValueError(
                 f"opponent_behavior must be 'mixed' or one of {self.SCRIPTED_BEHAVIORS}, "
                 f"got '{opponent_behavior}'"
@@ -410,6 +415,10 @@ class SelfPlayDogfightEnv(BaseEnv):
         # Resolved per-episode mode (concrete, never "mixed") -- consumed by
         # _get_info for DogfightMetricsCallback's per-scenario win-rate logging.
         self._active_ic_mode = ic_mode
+        if ic_mode == "han":
+            # Eval-only: initial conditions after Han et al. (han_bot.sample_han_ics: the paper's generator on
+            # the Mach / altitude range shared with our training), drawn from the global np.random stream.
+            return sample_han_ics(np.random)
         pitch_noise = np.random.uniform(-0.05, 0.05)
         roll_noise = np.random.uniform(-0.05, 0.05)
         if ic_mode == "random":
@@ -516,6 +525,10 @@ class SelfPlayDogfightEnv(BaseEnv):
             self._jink_next_t = 0.0
             self._be_mode = "cruise"
             self._be_break_until = 0.0
+            self._han_bot = None
+            if is_han(self._active_opponent_behavior):
+                self._han_bot = HanBot(*parse_behavior(self._active_opponent_behavior))
+                self._opp_tracking_time = 0
 
         # League: pick this episode's frozen opponent from the pool and reset its
         # observation stack to zeros (matching SuperSuit frame_stack_v1's zero
@@ -705,6 +718,14 @@ class SelfPlayDogfightEnv(BaseEnv):
         # then extend -- turn to put agent_1 on the tail and run at full throttle
         # until separation exceeds 15000 ft, then back to cruise.
         f2 = self.fdms["agent_2"]
+        if getattr(self, "_han_bot", None) is not None:
+            cmd = self._han_bot.step(read_state(f2), read_state(self.fdms["agent_1"]))
+            f2["fcs/aileron-cmd-norm"] = cmd["aileron"]
+            f2["fcs/elevator-cmd-norm"] = cmd["elevator"]
+            f2["fcs/rudder-cmd-norm"] = cmd["rudder"]
+            f2["fcs/throttle-cmd-norm[0]"] = cmd["throttle"]
+            self._han_last = cmd
+            return
         roll = f2["attitude/phi-rad"]
         p = f2["velocities/p-rad_sec"]
         r = f2["velocities/r-rad_sec"]
@@ -1487,7 +1508,10 @@ class SelfPlayDogfightEnv(BaseEnv):
         # resolves as the learner's victory (offense wins ties: agent_1's
         # terminations["agent_1"] is already set), and before the opponent-crash
         # cleanup so a real defeat takes precedence over a neutral opp crash.
-        if self.symmetric_wez and self.league and "agent_1" in self.agents:
+        # The Han bot (eval-only) is a scripted opponent that can score a kill too: same rule as a league
+        # opponent when symmetric_wez is on (the other scripted bots never had one).
+        if (self.symmetric_wez and (self.league or getattr(self, "_han_bot", None) is not None)
+                and "agent_1" in self.agents):
             if not terminations["agent_1"] and not truncations["agent_1"]:
                 self._fill_opponent_geometry()
                 opp_ata = self._step_cache["agent_2"]["ata_rad"]
@@ -1495,7 +1519,11 @@ class SelfPlayDogfightEnv(BaseEnv):
                     current_dist < self.WEZ_RANGE_FT
                     and opp_ata < (self.WEZ_HALF_ANGLE_DEG * np.pi / 180.0)
                 )
-                if opp_in_wez:
+                # Face-shot rule (as for the learner's own counter above: no credit while the other also has us
+                # in its WEZ). Applied to the Han bot so a mutual lock stalls both counters; league opponents keep
+                # the older one-sided counter (training behaviour unchanged).
+                blocked = getattr(self, "_han_bot", None) is not None and in_wez
+                if opp_in_wez and not blocked:
                     self._opp_tracking_time += 1
                 else:
                     self._opp_tracking_time = max(0, self._opp_tracking_time - 1)

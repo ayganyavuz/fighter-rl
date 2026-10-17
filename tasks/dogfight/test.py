@@ -6,6 +6,7 @@ from stable_baselines3 import PPO
 import numpy as np
 import rerun as rr
 from tasks.dogfight.dogfight import SelfPlayDogfightEnv
+from tasks.dogfight.han_bot import HAN_VARIANTS, is_han
 from tasks.dogfight.noise_config import noise_presets
 from tasks.run_metadata import read_run_metadata
 from scipy.spatial.transform import Rotation as R
@@ -96,7 +97,7 @@ def _agent_format(checkpoint_path):
 def test_dogfight(
     dummy=True, opponent="straight", checkpoint_a=None, checkpoint_b=None,
     noise="clean", noise_both=False,
-    show_wez=False, show_hp=False, stochastic=False,
+    show_wez=False, show_hp=False, stochastic=False, ic=None,
 ):
     print("Egitilmis Dogfight modeli test ediliyor...")
     # Deterministic by default, matching eval_advanced/eval_winrate; sampling adds
@@ -172,9 +173,13 @@ def test_dogfight(
         # Dummy modunda tek RL ajani var; temporal-stack checkpoint'i ise ortam
         # gozlemi kendisi compose ediyor (egitimdeki gibi frame_stack=1).
         dummy_temporal = dummy and use_temporal_a
+        # han_<SP><ES><YY> (han_bot.py): eval-only decision-tree opponent. It scores kills like a league
+        # opponent (symmetric_wez) and, unless --ic is given, starts from the paper's initial conditions.
+        han_opp = dummy and is_han(opponent)
         base_env = SelfPlayDogfightEnv(
             render_mode="debug", dummy_opponent=dummy, opponent_behavior=opponent,
             noise_override=noise_override,
+            ic_mode=ic or ("han" if han_opp else "random"), symmetric_wez=han_opp,
             **(
                 dict(stack_size=1, use_temporal_stack=True, temporal_stack_lags=tuple(lags_a))
                 if dummy_temporal else {}
@@ -215,6 +220,7 @@ def test_dogfight(
     else:
         obs = env.reset()
 
+    ep_start, r_prev = 0, 0.0
     trajectories = {"agent_0": [], "agent_1": []}
     origin_lat = None
     origin_lon = None
@@ -256,6 +262,33 @@ def test_dogfight(
             action = np.array([env.action_space.sample() for _ in range(env.num_envs)])
             obs, rewards, dones, infos = env.step(action)
 
+        # Episode outcome for the console (and the HP bar in dummy mode). The terminal step's info is
+        # overwritten by SuperSuit's reset info, so it is read from the terminal reward (+-100 outcomes with the
+        # default weights) and the last logged positions: reward >= +50 our kill; <= -50 ground / collision / the
+        # opponent's kill (in dummy mode the scripted opponent's kill otherwise never shows up anywhere).
+        end_outcome = None
+        r_now = float(np.asarray(rewards).reshape(-1)[0])
+        if any(dones):
+            # black_death reports done one step after the outcome reward: take the larger of the last two.
+            r_end = r_now if abs(r_now) >= abs(r_prev) else r_prev
+            p_blue, p_red = last_pos.get("agent_0"), last_pos.get("agent_1")
+            ep_len = step - ep_start
+            if r_end >= 50.0:
+                end_outcome = "victory (bizim kill)"
+            elif r_end <= -50.0:
+                if p_blue is not None and p_blue[2] < 400.0:
+                    end_outcome = "crash (biz yere carptik)"
+                elif p_blue is not None and p_red is not None and np.linalg.norm(np.array(p_blue) - np.array(p_red)) < 100.0:
+                    end_outcome = "collision (carpisma)"
+                else:
+                    end_outcome = "defeat (rakip vurdu)"
+            elif ep_len >= 2690:
+                end_outcome = "timeout (180 sn)"
+            else:
+                end_outcome = "rakip yere carpti / diger"
+            ep_start = step + 1
+        r_prev = 0.0 if any(dones) else r_now
+
         if show_hp:
             blue_info = infos[0] if len(infos) > 0 else {}
             red_info = infos[1] if (not dummy and len(infos) > 1) else {}
@@ -270,6 +303,8 @@ def test_dogfight(
                     blue_counter = HP_MAX
                 elif red_info.get("reward_components", {}).get("victory_reward", 0.0) > 0:
                     red_counter = HP_MAX
+                elif dummy and end_outcome and end_outcome.startswith("defeat"):
+                    red_counter = HP_MAX  # dummy mode has no red info: the scripted opponent's kill = our defeat
             kill = "Mavi" if blue_counter >= HP_MAX else ("Kirmizi" if red_counter >= HP_MAX else None)
             blue_hp, red_hp = max(0, HP_MAX - red_counter), max(0, HP_MAX - blue_counter)
             if kill:
@@ -284,7 +319,7 @@ def test_dogfight(
                 blue_counter, red_counter = 0, 0
 
         if any(dones):
-            print(f"bitti! Adim: {step} | Ortam sifirlaniyor...")
+            print(f"bitti! Adim: {step} | Sonuc: {end_outcome} | Ortam sifirlaniyor...")
             trajectories["agent_0"].clear()
             trajectories["agent_1"].clear()
             if temporal_mode:
@@ -419,11 +454,17 @@ if __name__ == "__main__":
     )
     parser.add_argument(
         "--opponent",
-        choices=list(SelfPlayDogfightEnv.SCRIPTED_BEHAVIORS) + ["mixed"],
+        choices=list(SelfPlayDogfightEnv.SCRIPTED_BEHAVIORS) + ["mixed"] + list(HAN_VARIANTS),
         default="straight",
         help="Scripted opponent behavior in --dummy mode: one of "
         f"{', '.join(SelfPlayDogfightEnv.SCRIPTED_BEHAVIORS)}, or 'mixed' "
         "(uniform sample per episode) -- see SelfPlayDogfightEnv._drive_scripted_opponent.",
+    )
+    parser.add_argument(
+        "--ic",
+        choices=["random", "neutral", "offensive", "defensive", "mixed", "han"],
+        default=None,
+        help="Initial conditions in --dummy mode (default: random, or the paper's 'han' set for a han_* opponent).",
     )
     parser.add_argument(
         "--checkpoint-a",
@@ -477,4 +518,5 @@ if __name__ == "__main__":
         show_wez=args.wez,
         show_hp=args.hp,
         stochastic=args.stochastic,
+        ic=args.ic,
     )

@@ -1,6 +1,6 @@
 # Self-Play Reinforcement Learning for Superhuman Air Combat Policies
 
-Reinforcement learning project for training F-16 agents to perform air-to-air dogfighting, 1v1 and in teams, using [JSBSim](https://github.com/JSBSim-Team/jsbsim) for flight dynamics and PPO for training, via [Sample Factory](https://github.com/alex-petrenko/sample-factory) (APPO, the current trainer) or [Stable-Baselines3](https://github.com/DLR-RM/stable-baselines3) (the original one).
+Reinforcement learning project for training F-16 agents to perform air-to-air dogfighting, 1v1 and in teams, using [JSBSim](https://github.com/JSBSim-Team/jsbsim) for flight dynamics and PPO for training, via [Sample Factory](https://github.com/alex-petrenko/sample-factory) (the current trainer) or [Stable-Baselines3](https://github.com/DLR-RM/stable-baselines3) (the original one).
 
 ![A 2v1 team fight in the Rerun viewer](docs/images/team_dogfight_rerun.png)
 

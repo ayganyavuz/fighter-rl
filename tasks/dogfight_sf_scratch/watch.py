@@ -18,6 +18,8 @@ from pathlib import Path
 import numpy as np
 from scipy.spatial.transform import Rotation as R
 
+from tasks.dogfight.han_bot import is_han
+from tasks.dogfight_sf_scratch.aml_bot import bot_mode_name, is_aml
 from tasks.dogfight_sf_scratch.dogfight import SelfPlayDogfightEnv
 from tasks.dogfight_sf_scratch.eval_matchups import classify
 from tasks.dogfight_sf_scratch.experiment_config import load_experiment_config
@@ -93,9 +95,11 @@ def act_str(a):
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--blue", required=True, help="agent_1's policy: a v2 .pt or an old pre-v2 checkpoint")
-    ap.add_argument("--red", required=True, help="agent_2's policy: a v2 .pt or an old pre-v2 checkpoint")
+    ap.add_argument("--red", required=True, help="agent_2's policy: a v2 .pt or an old pre-v2 checkpoint, or a Han et al. "
+                    "decision-tree bot han_<SP><ES><YY> (e.g. han_111, see HAN_BASELINE.md), or aml_b (AML_BASELINE.md); bots kill "
+                    "with our rule")
     ap.add_argument("--config", default="stage1_4_stage4", help="config for the env settings (reward weights, obs, rudder)")
-    ap.add_argument("--ic", default="mixed", choices=["random", "neutral", "offensive", "defensive", "mixed"])
+    ap.add_argument("--ic", default="mixed", choices=["random", "neutral", "offensive", "defensive", "mixed", "han"])
     ap.add_argument("--episodes", type=int, default=5)
     ap.add_argument("--speed", type=float, default=2.0,
                     help="playback speed; the default 2.0 is test.py's pacing (sleep 4/120 per step), "
@@ -106,10 +110,14 @@ def main():
     args = ap.parse_args()
 
     cfg = load_experiment_config(args.config, eval_only=True)
-    policies = {"agent_1": load_policy(args.blue), "agent_2": load_policy(args.red)}
+    han = is_han(args.red) or is_aml(args.red)  # a rule-based bot the env flies (dummy opponent), as in eval_han.py
+    policies = {"agent_1": load_policy(args.blue)}
+    if not han:
+        policies["agent_2"] = load_policy(args.red)
     legacy = {a: p.arch["obs_dim"] for a, p in policies.items() if p.arch["obs_dim"] in LEGACY_DIMS}
     env = SelfPlayDogfightEnv(
         render_mode="none", reward_weights=cfg.reward_weights,
+        dummy_opponent=han, opponent_behavior=args.red if han else "straight", symmetric_wez=han,
         offensive_gate_outer_ft=cfg.offensive_gate_outer_ft, offensive_gate_span_ft=cfg.offensive_gate_span_ft,
         ic_mode=args.ic, temporal_stack_lags=cfg.temporal_stack_lags, obs_version=cfg.obs_version,
         use_rudder=cfg.use_rudder, tracking_steps_to_win=cfg.tracking_steps_to_win, engagement_rules=cfg.engagement_rules, opp_lock_deg=cfg.opp_lock_deg, proximity_all_aspects=cfg.proximity_all_aspects, collision_risk=cfg.collision_risk, legacy_obs=legacy or None,
@@ -144,7 +152,9 @@ def main():
         kill = {"agent_1": 0, "agent_2": 0}
         ret = {"agent_1": 0.0, "agent_2": 0.0}  # episode return of the env's reward (the config's weights)
         while step < MAX_STEPS:
-            actions = {"agent_1": act("agent_1", obs["agent_1"]), "agent_2": act("agent_2", obs["agent_2"])}
+            actions = {"agent_1": act("agent_1", obs["agent_1"])}
+            if not han:
+                actions["agent_2"] = act("agent_2", obs["agent_2"])
             obs, rewards, terms, truncs, infos = env.step(actions)
             step += 1
             clock += 1
@@ -155,6 +165,10 @@ def main():
             rew = {a: float(rewards.get(a, 0.0)) for a in ("agent_1", "agent_2")}
             for a in ret:
                 ret[a] += rew[a]
+            if han:  # the bot's surface commands as its action, and its current maneuver in the label
+                f2 = env.fdms["agent_2"]
+                actions["agent_2"] = [f2["fcs/aileron-cmd-norm"], f2["fcs/elevator-cmd-norm"], f2["fcs/throttle-cmd-norm[0]"]]
+                names["agent_2"] = f"{args.red} ({bot_mode_name(env)})"
             st = {a: read_state(env.fdms[a]) for a in ("agent_1", "agent_2")}
             lock_on = {}
             kill["agent_1"], lock_on["agent_1"] = update_kill(kill["agent_1"], env, st["agent_1"], st["agent_2"], rule)
@@ -216,7 +230,7 @@ def main():
                     rr.log("telemetri/dogfight/kill_A1", rr.Scalars(float(kill["agent_2"])))
             if args.speed > 0:
                 time.sleep(1.0 / 15.0 / args.speed)  # speed 2.0 (default) = test.py's sleep(4/120)
-            if any(terms.values()) or any(truncs.values()) or "agent_1" not in obs or "agent_2" not in obs:
+            if any(terms.values()) or any(truncs.values()) or "agent_1" not in obs or (not han and "agent_2" not in obs):
                 break
         rc_b = last_b.get("reward_components") if last_b else None
         outcome = classify(last_a["reward_components"], rc_b) if last_a else "truncation"

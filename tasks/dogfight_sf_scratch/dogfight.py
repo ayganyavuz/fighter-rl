@@ -2,6 +2,9 @@ from collections import deque
 
 import numpy as np
 from gymnasium import spaces
+from tasks.dogfight.han_bot import HanBot, is_han, parse_behavior, sample_han_ics
+from tasks.dogfight.han_bot import read_state as han_state
+from tasks.dogfight_sf_scratch.aml_bot import AMLB, is_aml
 from tasks.dogfight_sf_scratch.base_env import BaseEnv
 from tasks.dogfight_sf_scratch.disturbances import configure_fdm_disturbances
 from tasks.dogfight_sf_scratch.noise_config import (
@@ -250,6 +253,7 @@ class SelfPlayDogfightEnv(BaseEnv):
     # Every scripted-opponent behavior _drive_scripted_opponent implements.
     # "mixed" (accepted by __init__/configs) is not itself a behavior: it samples
     # uniformly from this tuple at each episode reset.
+    AML_BEHAVIORS = ("aml_b", "aml_b_bfm")  # aml_bot.AML_BEHAVIORS
     SCRIPTED_BEHAVIORS = (
         "straight",
         "weaving",
@@ -278,6 +282,15 @@ class SelfPlayDogfightEnv(BaseEnv):
         opp_lock_deg=None,
         proximity_all_aspects=False,
         collision_risk="ttc",
+        collision_radius_ft=None,
+        han_rules=False,
+        episode_time_s=180.0,
+        crash_alt_ft=1000.0,
+        han_bot_h_protect_m=None,
+        han_strict=False,
+        han_ata_deg=1.0,
+        han_bot_decision_steps=None,
+        han_bot_close_attitude=False,
         legacy_obs=None,
         info_mode="full",
         scripted_prob=0.05,
@@ -340,6 +353,26 @@ class SelfPlayDogfightEnv(BaseEnv):
         if collision_risk not in ("ttc", "cpa"):
             raise ValueError(f"collision_risk must be 'ttc' or 'cpa', got '{collision_risk}'")
         self.collision_risk = collision_risk
+        # None: the training rule, a collision when the step-end distance is < 200 ft. A number: the radius,
+        # tested on the closest approach during the step (positions interpolated linearly between the two
+        # step ends), so a small radius is not skipped at high closure (~107 ft per step at 1600 ft/s).
+        self.collision_radius_ft = None if collision_radius_ft is None else float(collision_radius_ft)
+        # Eval-only kill rule of Han et al. (arXiv 2407.01571, Eq. 7): 100-1000 m and ATA <= 1 deg, no face-shot rule.
+        # ATA from the nose (the gun line): the paper's point-mass model has no attitude, so its "heading" (velocity
+        # direction) is where the aircraft points; in 6-DOF that is the nose, up to 20 deg from the velocity in a turn; damage accumulates (blood = 1 s of fire), so the kill
+        # comes after HAN_BLOOD_S in the zone in total, not in a row. Both sides shoot (with symmetric_wez); a kill
+        # of both in the same step is a tie. Replaces the v1 / v2 kill counters; the shaping rewards stay as they are.
+        self.han_rules = bool(han_rules)
+        self._time_limit_s = float(episode_time_s)  # not episode_time_s: TeamDogfightEnv has its own
+        self.crash_alt_ft = float(crash_alt_ft)
+        self.han_bot_h_protect_m = han_bot_h_protect_m  # None: han_bot's default (1500 m), the paper uses 1000 m
+        # han_strict (with han_rules): the rest of the authors' env.py as well -- a stall (alpha > 45 deg) is a crash for
+        # either side, a collision outranks a crash in the same step, no out-of-bounds end, both sides down in the
+        # same step is a tie. han_ata_deg: the kill cone (paper text 1 deg, authors' code 2 deg).
+        self.han_strict = bool(han_strict)
+        self.han_ata_deg = float(han_ata_deg)
+        self.han_bot_decision_steps = han_bot_decision_steps
+        self.han_bot_close_attitude = bool(han_bot_close_attitude)
         # "random" | "neutral" | "offensive" | "defensive" | "mixed" (Exp 11.9):
         # samples one of the four per episode reset, see _get_initial_conditions.
         # External callers (eval_advanced.py, rollout debug scripts) also set
@@ -365,7 +398,14 @@ class SelfPlayDogfightEnv(BaseEnv):
         # One of SCRIPTED_BEHAVIORS, or "mixed" to sample uniformly from all of
         # them at each episode reset (Exp 8+ training regime) -- see
         # _drive_scripted_opponent for what each behavior does.
-        if opponent_behavior != "mixed" and opponent_behavior not in self.SCRIPTED_BEHAVIORS:
+        # "han_<SP><ES><YY>" (tasks/dogfight/han_bot.py, HAN_BASELINE.md) are eval-only: they are not in
+        # SCRIPTED_BEHAVIORS, so "mixed" training never sees them.
+        # "aml_b" (aml_bot.py, AML_BASELINE.md): the IF => THEN Adaptive Maneuvering Logic, eval-only as well.
+        if is_han(opponent_behavior):
+            parse_behavior(opponent_behavior)
+        elif opponent_behavior in self.AML_BEHAVIORS:
+            pass
+        elif opponent_behavior != "mixed" and opponent_behavior not in self.SCRIPTED_BEHAVIORS:
             raise ValueError(
                 f"opponent_behavior must be 'mixed' or one of {self.SCRIPTED_BEHAVIORS}, "
                 f"got '{opponent_behavior}'"
@@ -511,6 +551,12 @@ class SelfPlayDogfightEnv(BaseEnv):
         # Resolved per-episode mode (concrete, never "mixed") -- consumed by
         # _get_info for DogfightMetricsCallback's per-scenario win-rate logging.
         self._active_ic_mode = ic_mode
+        if ic_mode == "han":
+            # Eval-only: Han et al.'s start generator on the range shared with our training (han_bot.sample_han_ics)
+            return sample_han_ics(np.random)
+        if ic_mode == "han_full":
+            # Eval-only: the paper's full range (3-8 km, Mach 0.3-0.9); 500 m minimum separation as the authors' code
+            return sample_han_ics(np.random, min_sep_m=500.0, mach_range=(0.3, 0.9), alt_range_m=(3000.0, 8000.0))
         pitch_noise = np.random.uniform(-0.05, 0.05)
         roll_noise = np.random.uniform(-0.05, 0.05)
         if ic_mode == "random":
@@ -569,6 +615,7 @@ class SelfPlayDogfightEnv(BaseEnv):
 
     def _task_reset(self):
         self.prev_dist = 0
+        self._han_dealt = self._han_taken = 0
         self.tracking_time = {agent: 0 for agent in self.possible_agents}
 
         for agent in self.sim_agents:
@@ -601,6 +648,8 @@ class SelfPlayDogfightEnv(BaseEnv):
         elif self.league and np.random.random() < self.scripted_prob:
             self._is_mixed_league_scripted = True
 
+        self._han_bot = None
+        self._aml_bot = None
         # Capture the scripted opponent's starting altitude as its hold target; the
         # autopilot in _drive_scripted_opponent keeps it level there each step.
         if self.dummy_opponent or self._is_mixed_league_scripted:
@@ -614,6 +663,15 @@ class SelfPlayDogfightEnv(BaseEnv):
             # = 0 forces a sample on the first driven step). break_extend: 3-mode
             # state machine (cruise -> break -> extend), see _drive_scripted_opponent.
             self._scripted_state = self.new_scripted_state(self._dummy_alt_target)
+            if is_han(self._active_opponent_behavior):
+                self._han_bot = HanBot(*parse_behavior(self._active_opponent_behavior),
+                                       h_protect_m=self.han_bot_h_protect_m,
+                                       decision_steps=self.han_bot_decision_steps,
+                                       close_attitude_only=self.han_bot_close_attitude)
+                self._opp_tracking_time = 0
+            elif self._active_opponent_behavior in self.AML_BEHAVIORS:
+                self._aml_bot = AMLB(floor_ft=self.crash_alt_ft, bfm=self._active_opponent_behavior == "aml_b_bfm")
+                self._opp_tracking_time = 0
 
         # League: pick this episode's frozen opponent from the pool.
         # _dummy_alt_target is unused here (the opponent flies itself).
@@ -797,6 +855,22 @@ class SelfPlayDogfightEnv(BaseEnv):
         # this, in super().step()), so this reads last step's distance -- a
         # 1-step-stale but adequate threat signal. Falls back to "far" (0.0 is
         # falsy) right after reset, before the cache has a real value.
+        if self._han_bot is not None:
+            f2 = self.fdms["agent_2"]
+            cmd = self._han_bot.step(han_state(f2), han_state(self.fdms["agent_1"]))
+            f2["fcs/aileron-cmd-norm"] = cmd["aileron"]
+            f2["fcs/elevator-cmd-norm"] = cmd["elevator"]
+            f2["fcs/rudder-cmd-norm"] = cmd["rudder"]
+            f2["fcs/throttle-cmd-norm[0]"] = cmd["throttle"]
+            return
+        if self._aml_bot is not None:
+            f2 = self.fdms["agent_2"]
+            cmd = self._aml_bot.step(f2, self.fdms["agent_1"])
+            f2["fcs/aileron-cmd-norm"] = cmd["aileron"]
+            f2["fcs/elevator-cmd-norm"] = cmd["elevator"]
+            f2["fcs/rudder-cmd-norm"] = cmd["rudder"]
+            f2["fcs/throttle-cmd-norm[0]"] = cmd["throttle"]
+            return
         dist = self._step_cache.get("agent_1", {}).get("dist_ft", 0.0) or 1e9
         self.scripted_controls(self.fdms["agent_2"], self.fdms["agent_1"], self._active_opponent_behavior,
                                self._scripted_state, dist)
@@ -1434,6 +1508,52 @@ class SelfPlayDogfightEnv(BaseEnv):
         )
         return prox_p
 
+    HAN_RANGE_FT = (100.0 / 0.3048, 1000.0 / 0.3048)
+    HAN_BLOOD_S = 1.0
+    HAN_STALL_ALPHA_DEG = 45.0
+
+    def _han_kill_check(self, current_dist, terminations, rewards):
+        """han_rules: accumulate damage on both sides (steps in the zone, never decays) and end on a kill."""
+        if self.han_strict and self._opponent_down():
+            return  # authors' order: crash / stall before shooting
+        self._fill_opponent_geometry()
+        in_rng = self.HAN_RANGE_FT[0] < current_dist < self.HAN_RANGE_FT[1]
+        lim = np.radians(self.han_ata_deg)
+        self._han_dealt += int(in_rng and self._step_cache["agent_1"]["ata_n_rad"] < lim)
+        self._han_taken += int(in_rng and self.symmetric_wez and self._step_cache["agent_2"]["ata_n_rad"] < lim)
+        need = int(round(self.HAN_BLOOD_S * self.sim_rate_hz / self.substeps))
+        we, they = self._han_dealt >= need, self._han_taken >= need
+        if we and they:  # both shot down in the same step: a tie, as both fail
+            terminations["agent_1"] = True
+            self.reward_components["agent_1"]["mutual_kill"] = 1.0
+        elif we:
+            vic = 100.0 * self.reward_weights["victory_reward"]
+            rewards["agent_1"] += vic
+            self.reward_components["agent_1"]["victory_reward"] = vic
+            terminations["agent_1"] = True
+        elif they:
+            defeat = -100.0 * self.reward_weights["defeat_penalty"]
+            rewards["agent_1"] += defeat
+            self.reward_components["agent_1"]["defeat_penalty"] = defeat
+            terminations["agent_1"] = True
+
+    def _opponent_down(self):
+        f2 = self.fdms["agent_2"]
+        return f2["position/h-sl-ft"] < self.crash_alt_ft or (
+            self.han_strict and f2["aero/alpha-deg"] > self.HAN_STALL_ALPHA_DEG)
+
+    def _collision_check(self, rel, dist):
+        """Collision this step (see collision_radius_ft); keeps the relative position for the next step."""
+        prev = getattr(self, "_prev_rel_ft", None) if self.prev_dist > 0 else None
+        self._prev_rel_ft = rel
+        if self.collision_radius_ft is None:
+            return dist < 200.0
+        if prev is None:
+            return dist < self.collision_radius_ft
+        step = rel - prev
+        t = np.clip(-np.dot(prev, step) / max(np.dot(step, step), 1e-9), 0.0, 1.0)
+        return float(np.linalg.norm(prev + step * t)) < self.collision_radius_ft
+
     def _calculate_rewards_and_dones(self, actions):
         rewards = {agent: 0.0 for agent in self.possible_agents}
         terminations = {agent: False for agent in self.possible_agents}
@@ -1461,6 +1581,7 @@ class SelfPlayDogfightEnv(BaseEnv):
             ]
         )
         current_dist = np.linalg.norm(p1 - p2)
+        self._collided = self._collision_check(p1 - p2, current_dist)
 
         # Yaklaşma ödülü (Pozitif ise yaklaşıyorlar)
         distance_delta = self.prev_dist - current_dist if self.prev_dist > 0 else 0.0
@@ -1510,22 +1631,23 @@ class SelfPlayDogfightEnv(BaseEnv):
                 step_reward += low_alt_p
             self.reward_components[agent_id]["low_altitude_penalty"] = low_alt_p
 
-            if current_alt < 1000.0:
+            stalled = self.han_strict and fdm["aero/alpha-deg"] > self.HAN_STALL_ALPHA_DEG
+            if (current_alt < self.crash_alt_ft or stalled) and not (self.han_strict and self._collided):
                 crash_p = -100.0 * self.reward_weights["crash_penalty"]
                 step_reward += crash_p
                 terminations[agent_id] = True
 
-            elif current_dist < 200.0:
+            elif self._collided:
                 col_p = -100.0 * self.reward_weights.get("collision_penalty", 0.0)
                 step_reward += col_p
                 terminations[agent_id] = True
 
-            elif current_dist > 150000.0:
+            elif current_dist > 150000.0 and not self.han_strict:
                 out_of_bounds_p = -50.0 * self.reward_weights["out_of_bounds_penalty"]
                 step_reward += out_of_bounds_p
                 terminations[agent_id] = True
 
-            elif self.tracking_time[agent_id] >= self.tracking_steps_to_win:
+            elif not self.han_rules and self.tracking_time[agent_id] >= self.tracking_steps_to_win:
                 vic_reward = 100.0 * self.reward_weights["victory_reward"]
                 step_reward += vic_reward
                 terminations[agent_id] = True
@@ -1549,7 +1671,7 @@ class SelfPlayDogfightEnv(BaseEnv):
             self.reward_components[agent_id]["collision_penalty"] = col_p
             self.reward_components[agent_id]["proximity_penalty"] = prox_p
 
-            if fdm.get_sim_time() > 180.0:
+            if fdm.get_sim_time() > self._time_limit_s:
                 truncations[agent_id] = True
 
             rewards[agent_id] += step_reward
@@ -1562,7 +1684,11 @@ class SelfPlayDogfightEnv(BaseEnv):
         # resolves as the learner's victory (offense wins ties: agent_1's
         # terminations["agent_1"] is already set), and before the opponent-crash
         # cleanup so a real defeat takes precedence over a neutral opp crash.
-        if self.symmetric_wez and self.league and "agent_1" in self.agents:
+        # The Han and AML bots (eval-only) score kills by the same rule; the other scripted bots never do.
+        han = getattr(self, "_han_bot", None) is not None or getattr(self, "_aml_bot", None) is not None
+        if self.han_rules and "agent_1" in self.agents and not terminations["agent_1"]:
+            self._han_kill_check(current_dist, terminations, rewards)
+        elif self.symmetric_wez and (self.league or han) and "agent_1" in self.agents:
             if not terminations["agent_1"] and not truncations["agent_1"]:
                 self._fill_opponent_geometry()
                 if self.engagement_rules == "v2":
@@ -1576,6 +1702,11 @@ class SelfPlayDogfightEnv(BaseEnv):
                 else:
                     opp_ata = self._step_cache["agent_2"]["ata_rad"]
                     opp_in_wez = current_dist < 3000.0 and opp_ata < (15.0 * np.pi / 180.0)
+                    # v1 face-shot rule for the Han bot as for our own counter (no credit while we hold it in
+                    # our WEZ too); league opponents keep the one-sided counter (training unchanged). v2's
+                    # opp_lock_deg condition above is already symmetric.
+                    if han and current_dist < 3000.0 and self._step_cache["agent_1"]["ata_rad"] < np.radians(15.0):
+                        opp_in_wez = False
                 if opp_in_wez:
                     self._opp_tracking_time += 1
                 else:
@@ -1592,8 +1723,14 @@ class SelfPlayDogfightEnv(BaseEnv):
         # flagged via reward_components so the metrics callback classifies it as
         # opponent_crash rather than a plain 180 s truncation.
         if (self.league or self.dummy_opponent) and "agent_1" in self.agents:
-            if self.fdms["agent_2"]["position/h-sl-ft"] < 1000.0:
-                if not terminations["agent_1"] and not truncations["agent_1"]:
+            if self._opponent_down():
+                # han_strict: also when we went down in the same step (crash + opponent crash = mutual_crash, a tie);
+                # not after a collision (that is already both down)
+                if self.han_strict and terminations["agent_1"] and not self._collided and \
+                        self.reward_components["agent_1"].get("crash_penalty", 0.0) < 0:
+                    self.reward_components["agent_1"]["opponent_crash"] = 1.0
+                    self._opponent_crashed = True
+                elif not terminations["agent_1"] and not truncations["agent_1"]:
                     terminations["agent_1"] = True
                     self.reward_components["agent_1"]["opponent_crash"] = 1.0
                     self._opponent_crashed = True

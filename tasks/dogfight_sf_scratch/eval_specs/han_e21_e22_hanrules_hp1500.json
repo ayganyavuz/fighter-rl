@@ -1,0 +1,25 @@
+{
+ "config": "exp21_stage1_4_stage4",
+ "engagement_rules": "han",
+ "ic_episodes": {
+  "han_full": 100
+ },
+ "seed_base": 20261017,
+ "targets": {
+  "E21": "tasks/dogfight_sf_scratch/eval_pool/targets/e21_s14.pt",
+  "E22@100": "tasks/dogfight_sf_scratch/eval_pool/targets/e22_100M.pt",
+  "E22@200": "tasks/dogfight_sf_scratch/eval_pool/targets/e22_200M.pt"
+ },
+ "variants": [
+  "han_111",
+  "han_110",
+  "han_101",
+  "han_100",
+  "han_011",
+  "han_010",
+  "han_001",
+  "han_000"
+ ],
+ "collision_radius_ft": 32.81,
+ "bot_h_protect_m": 1500.0
+}

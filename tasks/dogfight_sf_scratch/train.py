@@ -35,7 +35,8 @@ from tasks.dogfight_sf_scratch.team_dogfight import team_start_policy
 from tasks.dogfight_sf_scratch.team_env_wrapper import MAX_BLUE, TeamDogfightSFEnv
 from sample_factory.algo.learning.learner import Learner
 from tasks.dogfight_sf_scratch.bot_eval import BotEvalObserver, EarlyExitObserver, run_final_eval
-from tasks.dogfight_sf_scratch.league import LeagueSnapshotObserver, export_latest_checkpoint
+from tasks.dogfight_sf_scratch.league import LeagueSnapshotObserver, NoiseProgressObserver, export_latest_checkpoint
+from tasks.dogfight_sf_scratch.noise_wiring import progress_path, seed_legacy_opponents, write_progress
 from tasks.dogfight_sf_scratch.model import register_dogfight_model
 from tasks.run_metadata import write_run_metadata
 
@@ -64,6 +65,9 @@ def env_kwargs_from_config(cfg, pool_dir):
         opp_lock_deg=cfg.opp_lock_deg,
         proximity_all_aspects=cfg.proximity_all_aspects,
         collision_risk=cfg.collision_risk,
+        # Stage 5: noise plan per episode from the ramp position (None = no noise, identical to before)
+        noise_cfg=cfg.noise,
+        noise_progress_path=progress_path(pool_dir) if cfg.noise is not None else "",
     )
 
 
@@ -217,6 +221,10 @@ def main():
         if cfg.team is not None:  # the learner's own start: team inputs zeroed (model.py)
             seed = team_start_policy(seed, cfg.temporal_stack_lags or DEFAULT_LAGS)
         seed.save_pt(os.path.join(pool_dir, "snap_000000000000.pt"))
+        if cfg.league_extra_seeds:  # clean-trained "legacy" opponents (Stage 5 pool, STAGE5_DESIGN.md section 7)
+            seed_legacy_opponents(pool_dir, cfg.league_extra_seeds, _activation_name(cfg))
+        if cfg.noise is not None:
+            write_progress(progress_path(pool_dir), 0)
 
     sf_argv = build_sf_argv(cfg, args, experiment, args.train_dir, pool_dir)
     # Not run_dir/config.json: Sample Factory owns that file (its own cfg, which
@@ -247,6 +255,8 @@ def main():
     runner.register_observer(
         LeagueSnapshotObserver(snapshot_dir, cfg.league_snapshot_freq, _activation_name(cfg))
     )
+    if cfg.noise is not None:
+        runner.register_observer(NoiseProgressObserver(progress_path(pool_dir)))
     eval_dir = os.path.join(run_dir, "bot_eval")
     early_exit = None
     if cfg.early_exit is not None:

@@ -17,6 +17,7 @@ from sample_factory.algo.learning.learner import Learner
 from sample_factory.algo.runners.runner import AlgoObserver, Runner
 from sample_factory.utils.utils import log
 
+from tasks.dogfight_sf_scratch.noise_wiring import write_progress
 from tasks.dogfight_sf_scratch.policy_net import DogfightPolicyNet
 
 MODEL_PREFIX = "net."  # DogfightActorCritic keeps the DogfightPolicyNet as .net
@@ -85,3 +86,20 @@ class LeagueSnapshotObserver(AlgoObserver):
             log.info(f"[league] snapshotted learner @ {env_steps} env steps into pool -> {out}")
             self.pending = None
             return
+
+
+class NoiseProgressObserver(AlgoObserver):
+    """Stage 5: publish the learner's env-step count for the noise ramp (the env workers read the file at each
+    reset). Written at most every `every` steps."""
+
+    def __init__(self, path, every=100_000, policy_id=0):
+        self.path = path
+        self.every = every
+        self.policy_id = policy_id
+        self.last = None
+
+    def on_training_step(self, runner: Runner, training_iteration_since_resume: int) -> None:
+        steps = runner.env_steps.get(self.policy_id, 0)
+        if self.last is None or steps - self.last >= self.every:
+            write_progress(self.path, steps)
+            self.last = steps

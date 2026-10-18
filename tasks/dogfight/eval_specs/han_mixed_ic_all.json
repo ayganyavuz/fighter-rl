@@ -50,7 +50,13 @@
   "E12.3.5@30": "C:\\Users\\Mehmet Ali\\Desktop\\bitirme\\fighter-rl\\tasks\\dogfight\\models_checkpoints\\20260930_180100\\ppo_dogfight_29999616_steps.zip",
   "E12.3.5@85": "C:\\Users\\Mehmet Ali\\Desktop\\bitirme\\fighter-rl\\tasks\\dogfight\\models_checkpoints\\20260930_180100\\ppo_dogfight_84998912_steps.zip",
   "E14@30": "C:\\Users\\Mehmet Ali\\Desktop\\bitirme\\fighter-rl\\tasks\\dogfight\\models_checkpoints\\20261009_232229\\ppo_dogfight_29999616_steps.zip",
-  "E14@100": "C:\\Users\\Mehmet Ali\\Desktop\\bitirme\\fighter-rl\\tasks\\dogfight\\models_checkpoints\\20261009_232229\\ppo_dogfight_99998720_steps.zip"
+  "E14@100": "C:\\Users\\Mehmet Ali\\Desktop\\bitirme\\fighter-rl\\tasks\\dogfight\\models_checkpoints\\20261009_232229\\ppo_dogfight_99998720_steps.zip",
+  "E12.1@50": "C:\\Users\\Mehmet Ali\\Desktop\\bitirme\\fighter-rl\\tasks\\dogfight\\models_checkpoints\\20260916_204943\\ppo_dogfight_49999360_steps.zip",
+  "E12.2@50": "C:\\Users\\Mehmet Ali\\Desktop\\bitirme\\fighter-rl\\tasks\\dogfight\\models_checkpoints\\20260918_040439\\ppo_dogfight_49999360_steps.zip",
+  "E12.3.2@50": "C:\\Users\\Mehmet Ali\\Desktop\\bitirme\\fighter-rl\\tasks\\dogfight\\models_checkpoints\\20260920_085039\\ppo_dogfight_49999360_steps.zip",
+  "E12.3.5@50": "C:\\Users\\Mehmet Ali\\Desktop\\bitirme\\fighter-rl\\tasks\\dogfight\\models_checkpoints\\20260930_180100\\ppo_dogfight_49999360_steps.zip",
+  "E14@50": "C:\\Users\\Mehmet Ali\\Desktop\\bitirme\\fighter-rl\\tasks\\dogfight\\models_checkpoints\\20261009_232229\\ppo_dogfight_49999360_steps.zip",
+  "R30@50": "C:\\Users\\Mehmet Ali\\Desktop\\bitirme\\fighter-rl\\tasks\\dogfight\\models_checkpoints\\20261010_163844\\ppo_dogfight_49999360_steps.zip"
  },
  "variants": [
   "han_111",

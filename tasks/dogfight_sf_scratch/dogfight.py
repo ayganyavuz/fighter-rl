@@ -23,7 +23,7 @@ from tasks.dogfight_sf_scratch.observation import (
     obs_dim_v1,
     read_state,
 )
-from tasks.dogfight_sf_scratch.sensors import ControlNoiseModel, SensorModel
+from tasks.dogfight_sf_scratch.sensors import ControlNoiseModel, StateSensorModel
 
 # League self-play opponent policies are cached at module (process) scope, not per
 # env instance: concat_vec_envs runs many env instances inside each worker process,
@@ -505,7 +505,7 @@ class SelfPlayDogfightEnv(BaseEnv):
         self.scripted_prob = (
             self._noise_cfg.scripted_prob if self._noise_cfg is not None else scripted_prob
         )
-        self._sensor_models = {agent: SensorModel() for agent in self.sim_agents}
+        self._sensor_models = {agent: StateSensorModel() for agent in self.sim_agents}
         self._ctrl_models = {agent: ControlNoiseModel(self.action_dim) for agent in self.sim_agents}
         self._noise_plan = None
         # True when _pre_reset already drew this episode's league opponent decision
@@ -977,17 +977,21 @@ class SelfPlayDogfightEnv(BaseEnv):
         # 1v1: the single enemy is the designated target; the extra enemy / friend
         # slots stay empty (zeros + validity flag 0). See observation.py.
         builder = self._obs_builders[agent_id]
+        # Stage 5 sensor noise / delay: on the states, before the features and the lag history are built
+        # (sensors.StateSensorModel). Pre-v2 (legacy) builders read the step cache instead of the states: an
+        # opponent with such a builder flies noise-free, the learner never has one.
+        sensor = self._sensor_models.get(agent_id)
+        if sensor is not None and sensor.active:
+            if not getattr(builder, "legacy", False):
+                own, target = sensor.apply(own, target)
+            elif agent_id == "agent_1":
+                raise NotImplementedError("sensor noise needs a v2 / v3 observation builder")
         if getattr(builder, "legacy", False):
             cache = self._step_cache[agent_id]  # ata / aa / dist from the reward pass, as originally
             obs = builder.build(own, target, cache["ata_rad"], cache["aa_rad"], cache["dist_ft"])
         else:
             obs = builder.build(own, target)
 
-        sensor = self._sensor_models.get(agent_id)
-        if sensor is not None and sensor.active:
-            raise NotImplementedError(
-                "sensor noise is not ported to the v2 observation layout yet (Stage 3)"
-            )
         return obs
 
     def _noise_summary(self, agent_id):

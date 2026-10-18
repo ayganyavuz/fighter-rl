@@ -207,3 +207,49 @@ python -m tasks.dogfight.eval_matchups --config exp12.3.5_stage4_ent_coef --targ
 - Alt/enerji kanalları için çarpma oranı ramp sırasında izlenecek; belirgin yükselirse sınır gözden geçirilir.
 - `std_i` değerleri 12.3.4@100M davranışına göre ölçüldü; Stage 5 modeli farklı bir irtifa/hız dağılımına kayarsa tablo yeniden ölçülebilir.
 - Tüm sayılar (ε 0.1, kontrol 0.05, σ_w 10 kts, ağırlıklar) literatür kaynağı olmadan seçildi, ramp checkpoint eğrisi ve sweep ile gerekirse ayarlanır. Yapısal referanslar: Dulac-Arnold ve ark. (action gürültüsü/gecikmesi), Isaac Lab gürültü modeli (bias + gürültü), saha İHA çalışması (rüzgâr, gecikme, domain randomization), MIL-F-8785C (türbülans).
+
+
+## 11. v2 hattı (E21 / E22, 308 girdi) için sensör gürültüsü
+
+Yukarıdaki tasarım 28 kanallı eski gözlem içindi. `tasks/dogfight_sf_scratch` hattının v2/v3 gözlemi (308 girdi) türetilmiş özelliklerden oluşuyor (LOS, ATA, AA, `closure_rate`, `ata_rate`, lag geçmişi), bu yüzden gürültü gözlem vektörüne değil **uçak durumlarına** uygulanıyor (`sensors.StateSensorModel`).
+
+**Yöntem**
+- Kendi uçağımız: irtifa, tutum (roll/pitch/yaw), p/q/r, tırmanma hızı, alpha, beta, Nz, qbar, thrust için toplamsal gürültü; vc, vt, mach ve hız vektörü için ortak bir çarpımsal hız hatası. Komut yankıları (elev, ail, rud, thr) gürültüsüz ve güncel.
+- Rakip: radar gibi, **kendi gövde eksenimizde** ölçülüyor: LOS yönüne açısal hata, menzile göreli hata, sonra kendi (gürültülü) tutumumuzla yere çevriliyor. ATA bu yüzden sadece LOS hatasından etkilenir; kendi tutum gürültümüz göreli irtifaya ve rakibin burnuna sızar. Ayrıca rakibin roll/pitch/yaw ve hız hatası.
+- Gecikme: sensörler `d` adım önceki gerçek durumu raporlar (d, eski tasarımdaki gibi {0,1,2}, ağırlıklar %40/35/25).
+- `σ_i = ε · STATE_STD[i]` (adım başına), bias `σ = β · STATE_STD[i]` (episode başına). ε = β = **0.1** (tavan), ramp 0 → tavan, her episode `U(0,1)` ölçek, eskisi gibi.
+- Gürültü zamanda **ρ = 0.98** ile ilişkili (AR(1), durağan σ aynı). Beyaz gürültüde ardışık kare farklarından hesaplanan `closure_rate` / `ata_rate` sinyalden küçük kalıyordu (SNR0 0.5–0.7).
+
+**Tablonun belirlenmesi:** 65k adımlık gerçek E22@100 dövüş verisinde (Han botlarına karşı), her gözlem kanalı için `SNR100 = std(x_t - x_{t-100}) / (√2 · σ_gürültü) >= 4` olacak şekilde. Önce otomatik kalibrasyon, sonra her durum tek tek gevşetildi. Sonuç: tüm kanallar **SNR100 ≥ 4.09** (ε=0.1), ATA hatası 0.49° rms.
+
+| Durum | Eski tasarım (kanal σ, ε=0.1) | **Yeni (durum σ, ε=0.1)** | `STATE_STD` (ε=1) |
+|---|---|---|---|
+| İrtifa | 245 ft | **140 ft** | 1400 |
+| Hava hızı | ~%1.7 (6.8 kts) | **%0.50** | 0.05 |
+| Kendi roll | 6.1° | **1.47°** | 14.69 |
+| Kendi pitch | 2.7° | **0.40°** | 3.974 |
+| Kendi yaw | yoktu | **0.40°** | 3.974 |
+| p | 4.1 °/s | 4.1 °/s | 41 |
+| q | 0.53 °/s | 0.53 °/s | 5.3 |
+| r | 0.20 °/s | 0.20 °/s | 2.0 |
+| Tırmanma hızı | 26 fps | 26 fps | 260 |
+| Alpha | 0.53° | **0.40°** | 4.033 |
+| Beta | 0.24° | 0.24° | 2.4 |
+| Nz | 0.19 g | 0.19 g | 1.9 |
+| qbar | 13.5 psf | 13.5 psf | 135 |
+| Thrust | 1.1k lbf | **1.0k lbf** | 10010 |
+| Rakibe yön (LOS), eksen başına | ATA 4.3° / AA 4.5° | **0.49°** | 4.9 |
+| Menzil | 237 ft | **%1.0** | 0.1015 |
+| Rakip roll | 6.3° | **6.3°** | 63 |
+| Rakip pitch | 2.8° | **0.56°** | 5.6 |
+| Rakip yaw | yoktu | **0.56°** | 5.6 |
+| Rakip hızı | 8.2 kts | **%0.50** | 0.05 |
+| Korelasyon ρ | beyaz | **0.98** | `SENSOR_RHO` |
+
+Eski tablo 15° konisi için kalibreliydi (ATA gürültüsü konisinin %29'u). Yeni görevde 3° koni var, ε=0.1'de ATA gürültüsü konisinin %16'sı. SNR kuralı bunu zorluyor; daha fazla ATA gürültüsü `closure_rate`, `ata_rate`, `fine_opp_ata` ve enerji kanallarını 4'ün altına çeker.
+
+**Temiz E22@100'ün bu tabloyla davranışı** (Han botları, v2 + 50 ft, 280 bölüm): temiz kazanma %63.6; ε=0.1 %69.6; ε=0.1 + gecikme 2 %64.6; ε=0.1 + gecikme 2 + kontrol 0.05 + rüzgâr 10 kts + türbülans 4 %74.3 (botlar türbülansta daha çok çakılıyor, bizim kill oranımız değişmiyor). Yani bu seviye temiz modeli bozmuyor; eğitimin etkisini ölçmek için değerlendirmeye stres seviyeleri (ε 0.2/0.4, gecikme 3) konmalı.
+
+**Kod:** `sensors.StateSensorModel` (durum seviyesinde, `NotImplementedError` kalktı), testler `test_state_sensors.py` (9 test). Rakibin sensör gürültüsü v2/v3 gözlemli rakiplerde açık; pre-v2 (legacy) gözlemli rakipler gürültüsüz uçar, bu yüzden bu hattın havuzuna yalnızca v2/v3 checkpoint'ler konmalı.
+
+**Eğitim bağlantısı (Exp 23, `exp23_stage5_e22.yaml` ve `exp23_stage5_e21.yaml`):** Sample Factory eğitici bu özellikleri daha önce bağlamıyordu; eklendi: config'teki `noise` env'e iletiliyor, öğrenici ramp ilerlemesini `<run_dir>/noise_progress.txt`'e yazıyor (her env reset'te okunur, SB3'teki callback gibi), `league_extra_seeds` havuza `snap_legacy_<ad>.pt` olarak kopyalanıyor (`noise_wiring.py`, `league.NoiseProgressObserver`, testler `test_noise_wiring.py`). Reçete Exp 14.2'ninki: ramp 50M, aynı aşamalar, rüzgâr 10 kts, `ent_coef` 0.003, 100M adım, `reset_log_std` yok. Havuz iki kolda aynı 4 temiz rakip: `e22_100M`, `e21_s14`, `e22_150M`, `e19_s14` (başlangıç checkpoint'i + 3 ek).

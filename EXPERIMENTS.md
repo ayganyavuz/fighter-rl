@@ -2493,3 +2493,88 @@ Disproved if:
 - (d) the wasted simulation of masked slots, ~1.6x more CPU per real sample than the counted steps suggest.
 
 **Evaluation plan:** `eval_team.py` (to be written during the run): the blue policy deterministic, 50-100 episodes per scenario against (a) the Exp 21 final in teams, (b) the old pool, (c) the scripted bots in teams. Baseline: the Exp 21 final itself as blue in the same matchups.
+
+**Results (2026-10-16 / 18).** The run finished: 200.2M valid samples in 6 h 23 min (job 539039). The training-curve numbers below come from the TensorBoard summaries read on UHEM on 2026-10-16 (not re-read since; the run directory is only on the cluster); the cross-evaluation was recomputed from the local `eval_results/e22_cross_50M_20261016.json`.
+
+*Training curves (pool-relative, stochastic):*
+- team win vs the anchors flat at ~0.88 from start to end; vs the scripted bots 0.91 -> 0.93;
+- per scenario: 2v3 0.35 -> 0.42, 2v2 0.62 -> 0.69, 3v3 flat at ~0.70;
+- friendly collisions 0.056 -> 0.046 per episode;
+- `log_std` stayed at its warm-start value (-0.81).
+
+*1v1 regression monitor (six scripted bots, every 50M):* 50M 97.1%, 100M 98.8%, 150M 97.5%, final (200M) 95.8% with 4.2% collisions.
+
+*Use of the team inputs* (permutation importance on the 95M snapshot): the policy uses the second enemy and the first friend slot only modestly (~0.22 action std when shuffled, vs ~1.2-2.6 for the target's features); the value head relies on them more.
+
+*Cross-evaluation of the 50M-interval snapshots* (each pair 100 team episodes, scenario mix and starts as in training, both sides swapped; score = win 1, draw 0.5, from each checkpoint's side):
+
+| | vs 0M | vs 50M | vs 100M | vs 150M | vs 200M | mean | friendly coll. / ep (as blue) | crashes / ep (as blue) |
+|---|---|---|---|---|---|---|---|---|
+| 0M (= Exp 21 final, team inputs zeroed) | - | 0.54 | 0.47 | 0.45 | 0.47 | 0.481 | 0.055 | 0.07 |
+| 50M | 0.46 | - | 0.43 | 0.50 | 0.42 | 0.451 | 0.055 | 0.12 |
+| **100M** | 0.53 | 0.57 | - | 0.53 | 0.51 | **0.535** | **0.025** | **0.04** |
+| 150M | 0.55 | 0.50 | 0.47 | - | 0.54 | 0.516 | 0.035 | 0.055 |
+| 200M | 0.53 | 0.58 | 0.49 | 0.46 | - | 0.516 | 0.085 | 0.085 |
+
+No steady progression after 100M: 100M has the best mean score and the fewest friendly collisions and crashes, 200M the most. In every later 1v1 evaluation (Eval X1: Han tree, AMLB, both protocols) 100M is clearly ahead of 200M, which times out more (more passive).
+
+*Against the hypothesis:*
+- (a) team win vs the anchors did not rise (flat ~0.88), and the deterministic `eval_team.py` baseline was never written: **not shown**;
+- (b) friendly collisions ~0.05 per episode in training (0.025-0.085 per blue team in the cross-eval), above the 2% target: **not met**, though they never dominate the losses;
+- (c) the 1v1 bot win rate stayed at 95.8-98.8%: **holds** (no forgetting);
+- (d) draws stayed low (0.5-3% in the cross-eval): **holds**.
+
+**Verdict:** partial. Team training kept the 1v1 skill and produced a better 1v1 policy at 100M (E22@100 is our strongest model in every 1v1 evaluation since, see Eval X1), but the team-play gains are small and flat after ~100M. Likely bottlenecks: the target assignment sits outside the policy (it cannot pick or keep its own target), and the team reward does not credit each aircraft's own contribution. Side effect seen in Eval X1: E22@100 presses head-on merges harder than E21 (more 200 ft collisions against a non-yielding opponent). Missing: `eval_team.py` (deterministic team evaluation with the Exp 21 final as baseline).
+
+### Eval X1 (external benchmarks): Han et al.'s decision tree and NASA's AMLB against E21 / E22@100 / E22@200 (2026-10-18)
+
+**Status:** evaluation only, no training. Local runs on 2026-10-18 (`tasks/dogfight_sf_scratch/eval_han.py`, results and markdown reports under `tasks/dogfight_sf_scratch/eval_results/{han,aml}/`, specs under `tasks/dogfight_sf_scratch/eval_specs/`). Targets: E21 = `eval_pool/targets/e21_s14.pt` (Exp 21 final), E22@100 / E22@200 = the Exp 22 snapshots at 100M / 200M. All episodes deterministic and paired (the seed depends only on the episode index, so every target meets the same starts).
+
+**Opponents (both eval-only, never seen in training):**
+- **Han et al. decision tree** (arXiv 2407.01571; `tasks/dogfight/han_bot.py` by a teammate, `HAN_BASELINE.md`): 8 variants `han_<SP><ES><YY>` (self-protection / escape / yo-yo switches), ported into the scratch env (`opponent_behavior="han_*"`).
+- **AMLB**, the IF => THEN Adaptive Maneuvering Logic (NASA CR-4160, 1988; `aml_bot.py`, `AML_BASELINE.md`): REACTB's lead / lag / pointing / tail-chase-evasion logic, dive recovery from the report's `RECAGB` table, JSBSim-measured F-16 load-factor tables (`aml_tables.py`); `aml_b_bfm` adds SELCTB's basic fighter maneuvers (climb, diving overshoot, vertical overshoot).
+
+**Hypothesis** (not written down before the runs, recorded here afterwards; it is the expectation the runs were set up to test): E22@100, our strongest 1v1 policy in every internal evaluation, beats a published rule-based opponent it has never seen and stays at or above the published learned agent's numbers (Han's DDQN, Table I mean win 66.4%) under that paper's own protocol; the ordering E22@100 > E21 > E22@200 of the Exp 22 cross-evaluation holds. Disproved if E22@100 falls below 66.4% under the authors' protocol or a classic bot kills it regularly.
+
+**Protocols:**
+
+| Name | Kill rule | Collision / ground | Time | Starts | Notes |
+|---|---|---|---|---|---|
+| v2 (200 ft) | our training rule: 500-3000 ft, nose ATA < 3 deg, 5 steps in a row (decaying), no kill while the other's nose is within 45 deg | 200 ft at the step end / 1000 ft | 180 s | `han` (paper generator clipped to 10-20k ft, M 0.5-0.9, > 2220 m apart) x40 + our random x30 / neutral / offensive / defensive x10 | the teammate's bot settings (15 Hz decisions, 1500 m protection) |
+| v1 | old rule: < 3000 ft, velocity ATA < 15 deg, 16 steps, face-shot rule | 200 ft / 1000 ft | 180 s | as above | comparable with the teammate's old-model numbers |
+| v2 + 50 ft | v2 | **50 ft on the closest approach within the step** (`collision_radius_ft`) / 1000 ft | 180 s | as above | |
+| Han rules, 1 deg | paper text: 100-1000 m, **nose** ATA <= 1 deg, 1 s of damage in total | 33 ft / 33 ft | 300 s | `han_full` (paper: 3-8 km, M 0.3-0.9) x100 | bot protection 1000 m; superseded by han_code |
+| **han_code (1:1)** | **the authors' code** (github.com/Han-Adam/Dogfight, `train/Env`): ATA < 2 deg from the nose (`heading` = body x axis), 100 < d < 1000 m, 1 s cumulative, both sides shoot, no face-shot rule | 10 m (tie) / 10 m, stall alpha > 45 deg = crash, no out-of-bounds | 300 s | `han_full` x400 | bot decides once per second, attitude tracking inside 3 km (`train/Env/strategy.py`), 1000 m protection, binary throttle; **their bookkeeping** (`train/transform.py`): at the time limit the side with less damage taken wins |
+
+Only deliberate difference in han_code: the aircraft (JSBSim F-16 with its FBW instead of the authors' Stevens & Lewis model, the bot's PID gains retuned to it by the teammate).
+
+**Results, Han decision tree** (win %, all 8 variants pooled unless noted; Table I = Han's DDQN against the same 8 variants, mean 66.4 / loss 21.6 / tie 12.0):
+
+| Protocol | E21 | E22@100 | E22@200 | Notes |
+|---|---|---|---|---|
+| v2 (200 ft) | 61.8 (L 1.8) | 61.4 (L 0.0) | 33.8 (L 5.5) | E22@100 collides in 22.8% (ties); `han` starts only: 55.0 / 57.2 / 37.5 |
+| v1 | 62.2 (L 14.2) | 62.9 (L 12.0) | 35.6 (L 25.5) | `han` starts: 54.4 / 63.4 / 35.3; the bot kills under the 15 deg rule |
+| v2 + 50 ft | 64.0 (L 2.0) | **74.6** (L 1.5) | 37.5 (L 5.5) | collisions 22.8 -> 1.0% (E22@100); `han` starts: 57.5 / **74.7** / 42.5, per variant (111..000) E22@100 85 85 82 82 70 68 62 62 |
+| Han rules, 1 deg | 57.5 (kill 29.4, bot crash 28.1) | 83.8 (kill 51.2, bot crash 32.5) | 53.6 | timeouts 34.6 / 12.1 / 44.1 (1 deg held for 1 s is hard); a first run with a velocity-based ATA (wrong, see below) was stopped |
+| **han_code (1:1)** | Han W **91.6** / L 5.9 / T 2.5 (strict 87.2: kill 70.3, bot crash 17.0) | Han W **92.8** / L 5.0 / T 2.2 (strict 92.2: kill 78.3, bot crash 13.9) | - | per variant 89-94% for both, vs Table I 53-86%; the bot's kills (4.0-4.2%) come from the same 16-17 starts in all 8 variants, mostly within 12-24 s |
+
+**Results, AMLB** (win %):
+
+| Protocol | E21 | E22@100 | E22@200 |
+|---|---|---|---|
+| v2 + 50 ft, 400 episodes | 86.8 (L 1.0, timeout 12.2) | **96.2** (L 0.0, timeout 3.5) | 86.0 (L 3.2) |
+| han_code, 400 episodes | Han W 97.2 (strict 93.8; bot crash / stall 12.2) | Han W **98.8** (strict 97.8) | Han W 97.8 |
+| `aml_b_bfm`, v2 + 50 ft, 100-episode pilot | 95 | 100 | - |
+
+**Analyses:**
+- *Collisions under v2 (200 ft):* all 182 collisions of E22@100 were head-on merges at the first close pass, from only 26 distinct starts (20 of them in all 8 variants): 1 s before impact both noses within ~4-8 deg, closure ~1600 ft/s, our nose inside the 3 deg cone in 94 of them (no kill possible: the bot's nose is within 45 deg), the CPA / proximity warning only ~2.3 s before impact, throttle cut late. E21 turned 82 of these episodes into kills (26 collisions); E22@100's team training made it more willing to press head-on merges. With a realistic 50 ft radius (the F-16 is 49 ft long, 31 ft span) they become close passes and mostly kills; the 200 ft radius (4 lengths) inflates collisions.
+- *ATA definition:* the authors' `heading` is `rotation_body2earth[:, 0]`, the nose (their model is 6-DOF), so the nose-based ATA is right; a velocity-based ATA (first Han-rules run, stopped after 7 cells, kept as `..._velocityATA_partial_...`) halved our kills because the nose and the velocity differ by the angle of attack in a turn.
+- *Paper vs code:* the paper says ATA <= 1 deg, the code uses < 2 deg; the code's evaluation (`train/`) never selects position tracking inside 3 km (commented out); the paper's Table I uses 400 episodes, `transform.py` loops over 100.
+- *Bot crashes (Han tree):* triggered by the escape maneuver (split-S when we sit on its tail and it is lower), at full throttle (M 0.9-1.16); the height protection fires at -50..-89 deg pitch, 700-1270 ft/s sink, 3-5 s before impact, too late for the JSBSim F-16, which also has to roll upright first (the paper's point-mass model rolls instantly). Partly the tree's real weakness (Han's own agent found "Dive and Chase"), partly the 6-DOF port.
+- *Why the scores jump between protocols (E22@100 vs the tree: 74.6% under v2 + 50 ft, 92.2% under han_code):* the 45 deg lock (the tree keeps its nose on us and blocks our kill: under v2 the timeouts had our WEZ time ~0 and the bot's ~38 steps), 300 s instead of 180 s, cumulative damage; the 2 deg cone (vs 3) works the other way. Timeouts fell from 21.6% to 3.2%.
+- *Why AMLB is weaker than the tree:* its tail-chase evasion (rho - 90 deg, re-decided every second) is a predictable climbing spiral that turns its nose away from the attacker (our kill is not blocked); its pointing algorithm (the only shot) gets ~1% of the time. The execution layer was checked (roll error closes in 0.3-0.7 s after each decision, commanded g achieved). The BFMs do not help (tail-chase evasion 19-33% -> 43%), consistent with CR-4160, which added them to reduce predictability and tested the diving overshoot only against a straight-flying target.
+- *Why both classic bots lose so clearly:* our policy flies the stick at 15 Hz up to ~9 g, the Han agent and tree pick maneuvers under a 5 g / alpha 20 deg guidance limit; the kill rules reward the fine nose aim our policies were trained for (v2 WEZ reward peaks at 0 deg).
+
+**Verdict:** hypothesis holds. Under the authors' own protocol E22@100 wins 92.8% (their bookkeeping) against the decision tree, above Table I's DDQN (66.4% mean, 53-86% per variant), and 98.8% against AMLB; the classic bots kill it in at most ~5% of the episodes. Order E22@100 > E21 > E22@200 everywhere (E22@200 is the most passive: most timeouts). Not a like-for-like algorithm comparison: different agent classes (continuous 15 Hz control and the full g envelope vs 8 macro-maneuvers under 5 g), different aircraft model, the tree's 6-DOF crashes. Next external benchmarks: Han's DDQN itself (`test/Record9/445_Q_Net.pth`, 13 -> 512 -> 256 -> 8, its maneuvers flown by `HanBot`), a LAG (liuqh16/LAG) 1v1 NoWeapon agent trained with its published config, a g-limited ablation of our policy.
+
+**Human play** (`play.py`, mouse aim, real-time, against E22@100): from head-on starts 1 win in 36 episodes (30 losses, mostly by kill, 5 draws); the replays show the policy holding its nose on the human through the merge and killing when the human breaks away (human ATA 50-126 deg, the policy's 1-3 deg at 1.6-2.9k ft): it plays the 45 deg lock. From offensive starts with the lock off, 2 human wins in 5 finished episodes.

@@ -27,7 +27,7 @@ from tasks.dogfight_sf_scratch.experiment_config import load_experiment_config
 from tasks.dogfight_sf_scratch.observation import (LEGACY_DIMS, ObservationBuilder, geometry, make_legacy_builder, nose_ned,
                                                     read_state, relative_ned)
 from tasks.dogfight_sf_scratch.policy_net import load_policy
-from tasks.dogfight_sf_scratch.watch import LAT_TO_M, aircraft_quat, cone_strips, read_pose
+from tasks.dogfight_sf_scratch.watch import GLB_TO_M, LAT_TO_M, aircraft_quat, cone_strips, read_pose
 
 jsbsim.FGJSBBase().debug_lvl = 0
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -127,6 +127,8 @@ def main():
     ap.add_argument("--sep-ft", type=float, default=14600.0, help="neutral start: distance between the two teams (ft)")
     ap.add_argument("--max-steps", type=int, default=MAX_STEPS,
                     help="episode cap in steps (15 per s; default 2700 = 180 s); 0 = no cap, the episode ends only when a team is gone")
+    ap.add_argument("--model-scale", type=float, default=1.0,
+                    help="F-16 model size in the scene, x true size (default 1 = real 15 m; e.g. 5 to see it from far)")
     ap.add_argument("--speed", type=float, default=2.0, help="2.0 = test.py pacing, 1.0 = real time, 0 = as fast as possible")
     ap.add_argument("--seed", type=int, default=0)
     ap.add_argument("--deterministic", action="store_true")
@@ -245,7 +247,7 @@ def main():
                     lon_to_m = LAT_TO_M * np.cos(np.radians(origin[0]))
                     xyz = [(p["lon"] - origin[1]) * lon_to_m, (p["lat"] - origin[0]) * LAT_TO_M, p["alt_m"]]
                     rr.log(f"radar/{n}/model", rr.Transform3D(translation=xyz, rotation=rr.Quaternion(
-                        xyzw=aircraft_quat(p["roll"], p["pitch"], p["yaw"])), scale=1.0))
+                        xyzw=aircraft_quat(p["roll"], p["pitch"], p["yaw"])), scale=GLB_TO_M * args.model_scale))
                     a["trail"].append(xyz)
                     if len(a["trail"]) > 2:
                         rr.log(f"radar/{n}/rota", rr.LineStrips3D([a["trail"]], colors=[COLORS[n]]))

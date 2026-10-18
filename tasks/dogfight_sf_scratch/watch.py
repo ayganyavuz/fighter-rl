@@ -30,6 +30,7 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 BLUE, RED = [100, 150, 255], [255, 50, 50]
 MAX_STEPS = 3000
 LAT_TO_M = 111320.0
+GLB_TO_M = 0.1  # static/f16.glb is in units of 0.1 m (151 units = the F-16's 15.1 m); the scene is in metres
 OUTCOME_TEXT = {
     "victory": "BLUE kazandi (WEZ)", "defeat": "RED kazandi (WEZ)", "crash": "BLUE yere carpti",
     "opp_crash": "RED yere carpti", "mutual_crash": "ikisi de carpti", "collision": "carpisma",
@@ -101,6 +102,8 @@ def main():
     ap.add_argument("--config", default="stage1_4_stage4", help="config for the env settings (reward weights, obs, rudder)")
     ap.add_argument("--ic", default="mixed", choices=["random", "neutral", "offensive", "defensive", "mixed", "han"])
     ap.add_argument("--episodes", type=int, default=5)
+    ap.add_argument("--model-scale", type=float, default=1.0,
+                    help="F-16 model size in the scene, x true size (default 1 = real 15 m; e.g. 5 to see it from far)")
     ap.add_argument("--speed", type=float, default=2.0,
                     help="playback speed; the default 2.0 is test.py's pacing (sleep 4/120 per step), "
                     "1.0 = real time (15 steps/s), 0 = as fast as possible")
@@ -187,7 +190,7 @@ def main():
                         rr.Transform3D(
                             translation=xyz[name],
                             rotation=rr.Quaternion(xyzw=aircraft_quat(p_["roll"], p_["pitch"], p_["yaw"])),
-                            scale=1.0,
+                            scale=GLB_TO_M * args.model_scale,
                         ),
                     )
                     trails[name].append(xyz[name])

@@ -26,7 +26,7 @@ from tasks.dogfight_sf_scratch.policy_net import load_policy
 from tasks.dogfight_sf_scratch.observation import DEFAULT_LAGS
 from tasks.dogfight_sf_scratch.team_dogfight import TeamDogfightEnv, team_start_policy
 from tasks.dogfight_sf_scratch.team_env_wrapper import parse_scenarios, team_outcome
-from tasks.dogfight_sf_scratch.watch import LAT_TO_M, aircraft_quat, cone_strips, read_pose
+from tasks.dogfight_sf_scratch.watch import GLB_TO_M, LAT_TO_M, aircraft_quat, cone_strips, read_pose
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 BLUE, RED = [100, 150, 255], [255, 50, 50]
@@ -59,6 +59,8 @@ def main():
     ap.add_argument("--scenario", default=None, help="force a scenario, e.g. 3v2 (default: the config's mix)")
     ap.add_argument("--red-kind", default=None, choices=TeamDogfightEnv.RED_KINDS, help="force the red team kind")
     ap.add_argument("--episodes", type=int, default=5)
+    ap.add_argument("--model-scale", type=float, default=1.0,
+                    help="F-16 model size in the scene, x true size (default 1 = real 15 m; e.g. 5 to see it from far)")
     ap.add_argument("--speed", type=float, default=2.0, help="2.0 = test.py pacing, 1.0 = real time, 0 = as fast as possible")
     ap.add_argument("--seed", type=int, default=0)
     ap.add_argument("--deterministic", action="store_true")
@@ -139,7 +141,7 @@ def main():
                     xyz = [(p["lon"] - origin[1]) * lon_to_m, (p["lat"] - origin[0]) * LAT_TO_M, p["alt_m"]]
                     color = BLUE if env.team[n] == "blue" else RED
                     rr.log(f"radar/{n}/model", rr.Transform3D(translation=xyz, rotation=rr.Quaternion(
-                        xyzw=aircraft_quat(p["roll"], p["pitch"], p["yaw"])), scale=1.0))
+                        xyzw=aircraft_quat(p["roll"], p["pitch"], p["yaw"])), scale=GLB_TO_M * args.model_scale))
                     trails.setdefault(n, []).append(xyz)
                     if len(trails[n]) > 2:
                         rr.log(f"radar/{n}/rota", rr.LineStrips3D([trails[n]], colors=[color]))

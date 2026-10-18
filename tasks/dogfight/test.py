@@ -25,6 +25,7 @@ torch.load = _patched_torch_load
 REPO_ROOT = Path(__file__).resolve().parents[2]
 
 FT_TO_M = 0.3048
+GLB_TO_M = 0.1  # static/f16.glb is in units of 0.1 m (151 units = the F-16's 15.1 m); the scene is in metres
 BLUE = [100, 150, 255]
 RED = [255, 50, 50]
 # Health = the env's own leaky WEZ hold counter, counted down: a victory fires
@@ -357,7 +358,7 @@ def test_dogfight(
                 rr.Transform3D(
                     translation=[x_0, y_0, z_0],
                     rotation=rr.Quaternion(xyzw=rot_0),
-                    scale=1.0,
+                    scale=GLB_TO_M,
                 ),
             )
             trajectories["agent_0"].append([x_0, y_0, z_0])
@@ -382,7 +383,7 @@ def test_dogfight(
                 rr.Transform3D(
                     translation=[x_1, y_1, z_1],
                     rotation=rr.Quaternion(xyzw=rot_1),
-                    scale=1.0,
+                    scale=GLB_TO_M,
                 ),
             )
             trajectories["agent_1"].append([x_1, y_1, z_1])

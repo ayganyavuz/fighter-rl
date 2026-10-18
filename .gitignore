@@ -14,3 +14,4 @@ static/*
 tasks/debug_runs/
 tasks/dogfight_sf_scratch/train_dir/
 **/noise_progress.txt
+tasks/dogfight_sf_scratch/play_records/

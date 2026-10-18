@@ -118,13 +118,17 @@ def los_vector_m(me, tgt):
 class Strategy:
     """Decision tree of the paper / authors' `Strategy.process` (modes 1..8), height protection at 1500 m."""
 
-    def __init__(self, sp=True, es=True, yy=True):
+    def __init__(self, sp=True, es=True, yy=True, h_protect_m=None, close_attitude_only=False):
         self.height_protection = self.velocity_protection = bool(sp)
+        # authors' train/Env/strategy.py (the evaluation code): inside d_close it always returns attitude tracking
+        # (the paper's "position tracking if ATA > 30" branch is commented out there)
+        self.close_attitude_only = bool(close_attitude_only)
+        self.h_protect_m = H_PROTECT_M if h_protect_m is None else float(h_protect_m)  # paper: 1000 m
         self.escape = bool(es)
         self.use_yoyo = bool(yy)
 
     def process(self, me, tgt):
-        if self.height_protection and me["height_m"] < H_PROTECT_M:
+        if self.height_protection and me["height_m"] < self.h_protect_m:
             return CLIMB
         if self.velocity_protection and me["mach"] < MACH_PROTECT:
             return STRAIGHT
@@ -140,21 +144,26 @@ class Strategy:
             return POSITION
         if self.escape and ata > ESCAPE_DEG and aa > ESCAPE_DEG:
             return LOPPING if me["height_m"] > tgt["height_m"] else SPLIT_S
-        return POSITION if ata > ATA_AIM_DEG else ATTITUDE
+        return POSITION if ata > ATA_AIM_DEG and not self.close_attitude_only else ATTITUDE
 
 
 class HanBot:
     """Eight-BFM decision-tree opponent. `step(me, tgt)` -> dict of normalised FBW commands."""
 
-    def __init__(self, sp=True, es=True, yy=True, hold_steps=15, dt=1.0 / 15.0):
-        self.strategy = Strategy(sp, es, yy)
+    def __init__(self, sp=True, es=True, yy=True, hold_steps=15, dt=1.0 / 15.0, h_protect_m=None,
+                 decision_steps=None, close_attitude_only=False):
+        self.strategy = Strategy(sp, es, yy, h_protect_m, close_attitude_only)
         self.hold_steps = int(hold_steps)
+        # None: re-select every step (committed maneuvers held hold_steps). N: the authors' code, one decision per
+        # N steps (their 1 s decision period), the mode held in between whatever it is
+        self.decision_steps = None if decision_steps is None else int(decision_steps)
         self.dt = dt
         self.reset()
 
     def reset(self):
         self.mode = POSITION
         self._hold = 0
+        self._since = 0
         self.alpha_last = None
         self.alpha_integral = 0.0
         self.beta_last = None
@@ -163,6 +172,11 @@ class HanBot:
 
     # ------------------------------------------------------------------ selection
     def select(self, me, tgt):
+        if self.decision_steps is not None:
+            if self._since % self.decision_steps == 0:
+                self._held = self.strategy.process(me, tgt)
+            self._since += 1
+            return self._held
         if self._hold > 0 and self.mode in COMMITTED:
             self._hold -= 1
             return self.mode

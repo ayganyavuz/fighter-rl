@@ -11,7 +11,7 @@
 #   j2=$(sbatch --parsable -J stage1_2_mixed -t 03:30:00 --dependency=afterok:$j1 --export=ALL,STAGE=stage1_2_mixed slurm_stage.sh)
 #   sbatch -J stage1_4_stage4 -t 06:00:00 --dependency=afterok:$j2 --export=ALL,STAGE=stage1_4_stage4 slurm_stage.sh
 # wandb runs offline (no login on the cluster): `wandb sync <run_dir>/wandb/offline-run-*` later.
-source $HOME/miniforge3/etc/profile.d/conda.sh
+source "${CONDA_ROOT:-$HOME/miniforge3}/etc/profile.d/conda.sh"
 conda activate fighter-rl-sf
 cd "${REPO:-$HOME/fighter-rl-v2}"
 export WANDB_MODE=offline

@@ -16,12 +16,14 @@ Noise presets are not ported (sensor noise is not implemented in the v2 env).
 """
 
 import argparse
+import copy
 import glob
 import json
 import multiprocessing as mp
 import os
 import re
 import time
+import zlib
 from collections import Counter
 
 import numpy as np
@@ -30,6 +32,7 @@ import torch
 from tasks.dogfight_sf_scratch.dogfight import SelfPlayDogfightEnv
 from tasks.dogfight_sf_scratch.eval_report import METRIC_FIELDS, write_reports
 from tasks.dogfight_sf_scratch.experiment_config import load_experiment_config
+from tasks.dogfight_sf_scratch.noise_config import noise_presets
 from tasks.dogfight_sf_scratch.observation import DEFAULT_LAGS, LEGACY_DIMS, obs_dim, obs_dim_v1
 from tasks.dogfight_sf_scratch.policy_net import load_policy
 
@@ -48,7 +51,10 @@ def _policy(path):
 
 def classify(rc_a, rc_b=None):
     """Same rules as eval_advanced.classify (kept dependency-free: that module
-    imports SB3 and patches torch.load at import time)."""
+    imports SB3 and patches torch.load at import time), plus the tie of a same-step mutual hold
+    (env `mutual_kill`: han_rules, or the v2 rules with the opponent lock off)."""
+    if rc_a.get("mutual_kill", 0.0) > 0:
+        return "mutual_kill"
     if rc_a.get("victory_reward", 0.0) > 0:
         return "victory"
     if rc_a.get("defeat_penalty", 0.0) < 0:
@@ -69,12 +75,24 @@ def classify(rc_a, rc_b=None):
 
 
 def play_cell(task):
-    """One (target, opponent, ic) cell: n episodes -> outcome counts."""
-    config_name, target, opponent, ic, n, seed = task
+    """One (target, opponent, ic) cell: n episodes -> outcome counts.
+
+    task = (config, target, opponent, ic, n, seed[, opts]); opts (all optional): `noise` (a noise_config.noise_presets()
+    name, on the target only; wind and turbulence on both), `paired` (seed every episode from (opts["seed"], ic, episode):
+    the starts are the same for every target, opponent and noise level), `opp_lock_deg` (0 = lock off, a same-step mutual
+    hold is a tie "mutual_kill"), `collision_radius_ft`, `episode_time_s` (default 180), `snapshot_s` (also count the
+    outcome a snapshot_s-long episode would have had, in `counts_at_snapshot`)."""
+    config_name, target, opponent, ic, n, seed = task[:6]
+    opts = task[6] if len(task) > 6 else {}
     # One process per core: single-sample forwards gain nothing from intra-op
     # threads, and torch's default (one per core) across all procs oversubscribes.
     torch.set_num_threads(1)
     np.random.seed(seed)
+    noise = opts.get("noise")
+    override = None if noise in (None, "clean") else copy.deepcopy(noise_presets()[noise])
+    snapshot_s = opts.get("snapshot_s")
+    episode_time_s = opts.get("episode_time_s")
+    max_steps = MAX_STEPS if episode_time_s is None else int(float(episode_time_s) * 15) + 200  # 15 steps per second
     cfg = load_experiment_config(config_name, eval_only=True)
     net_a = _policy(target)
     is_bot = opponent.startswith("bot:")
@@ -101,21 +119,29 @@ def play_cell(task):
         use_rudder=cfg.use_rudder,
         tracking_steps_to_win=cfg.tracking_steps_to_win,
         engagement_rules=cfg.engagement_rules,
-        opp_lock_deg=cfg.opp_lock_deg,
+        opp_lock_deg=cfg.opp_lock_deg if opts.get("opp_lock_deg") is None else float(opts["opp_lock_deg"]),
         proximity_all_aspects=cfg.proximity_all_aspects,
         collision_risk=cfg.collision_risk,
+        collision_radius_ft=opts.get("collision_radius_ft"),
+        episode_time_s=180.0 if episode_time_s is None else float(episode_time_s),
+        noise_override=override,
         legacy_obs={"agent_2": legacy_b} if legacy_b else None,
     )
     env.ic_mode = ic
 
-    counts, rows = Counter(), []
-    for _ in range(n):
+    counts, counts_snap, rows = Counter(), Counter(), []
+    for ep in range(n):
+        if opts.get("paired"):
+            ep_seed = zlib.crc32(f"{opts['seed']}|{ic}|{ep}".encode()) & 0x7FFFFFFF
+            np.random.seed(ep_seed)
+            if override is not None:
+                override["seed"] = ep_seed  # the wind from its own generator: the starts stay those of the clean run
         obs, _ = env.reset()
         in_a = obs["agent_1"]
         in_b = None if is_bot else obs["agent_2"]
         last_a = last_b = None
-        steps, done = 0, False
-        while not done and steps < MAX_STEPS:
+        steps, done, snap = 0, False, None
+        while not done and steps < max_steps:
             actions = {"agent_1": net_a.predict(in_a, deterministic=True)[0]}
             if not is_bot:
                 act_b = np.asarray(net_b.predict(in_b, deterministic=True)[0])
@@ -133,8 +159,14 @@ def play_cell(task):
             if not is_bot and "agent_2" in obs:
                 in_b = obs["agent_2"]
             done = any(terms.values()) or any(truncs.values())
+            if snapshot_s and snap is None and env.fdms["agent_1"].get_sim_time() > snapshot_s:
+                # the step where a snapshot_s episode truncates (the env's own test): its outcome
+                snap = classify(last_a["reward_components"], last_b.get("reward_components") if last_b else None) if done \
+                    else "truncation"
         rc_b = last_b.get("reward_components") if last_b else None
         counts[classify(last_a["reward_components"], rc_b)] += 1
+        if snapshot_s:
+            counts_snap[snap if snap is not None else classify(last_a["reward_components"], rc_b)] += 1
         # eval_advanced's per-episode extras: final specific energy (us / opponent), dominance and
         # WEZ time, Fine (<3 deg) / VeryFine (<1 deg) aim time of both sides
         em = last_a["eval_metrics"]
@@ -145,8 +177,13 @@ def play_cell(task):
                      a["very_fine_aim_time"], o["very_fine_aim_time"]))
     env.close()
     metrics = dict(zip(METRIC_FIELDS, (float(x) for x in np.mean(rows, axis=0))))
-    return {"target": target, "opponent": opponent, "ic": ic, "counts": dict(counts),
+    cell = {"target": target, "opponent": opponent, "ic": ic, "counts": dict(counts),
             "mean_len": metrics["adim"], "metrics": metrics}
+    if noise is not None:
+        cell["noise"] = noise
+    if snapshot_s:
+        cell["counts_at_snapshot"] = dict(counts_snap)
+    return cell
 
 
 def _parse_specs(specs):
@@ -190,6 +227,15 @@ def main():
                     "checkpoints are fine). Reported as 'Rakip Havuzu: NAME'")
     ap.add_argument("--report-dir", help="also write one eval_advanced-style text report per target here")
     ap.add_argument("--out", required=True)
+    # Exp 23 protocol (all optional; without them the match rules are the training ones, as before)
+    ap.add_argument("--noise-levels", nargs="+", metavar="PRESET", help="noise_config.noise_presets() names, e.g. clean "
+                    "eval_half eval_train eval_x2: every cell is played once per level, as target label 'NAME~level'")
+    ap.add_argument("--paired", action="store_true", help="seed every episode from (--seed, start set, episode): the same "
+                    "starts for every target, opponent and noise level")
+    ap.add_argument("--opp-lock-deg", type=float, default=None, help="0 = the 45 deg opponent lock off (default: the config's)")
+    ap.add_argument("--collision-radius-ft", type=float, default=None, help="default: the training rule")
+    ap.add_argument("--episode-time-s", type=float, default=None, help="default 180")
+    ap.add_argument("--snapshot-s", type=float, default=None, help="also count the outcome at this time (180)")
     args = ap.parse_args()
     cfg = load_experiment_config(args.config, eval_only=True)
     v2_dim = obs_dim_v1() if cfg.obs_version == "v1" else obs_dim(cfg.temporal_stack_lags or DEFAULT_LAGS, cfg.obs_version)
@@ -201,12 +247,20 @@ def main():
     bot_labels = [f"bot_{b}" for b in bots]
     opponents.update({f"bot_{b}": f"bot:{b}" for b in bots})
     tasks = []
-    for t_label, t_path in targets.items():
-        for o_label, o_path in opponents.items():
-            if args.no_self and o_path == t_path:
-                continue
-            for ic in IC_MODES:
-                tasks.append((args.config, t_path, o_path, ic, args.episodes, args.seed + len(tasks)))
+    base_opts = {k: v for k, v in (("opp_lock_deg", args.opp_lock_deg), ("collision_radius_ft", args.collision_radius_ft),
+                                   ("episode_time_s", args.episode_time_s), ("snapshot_s", args.snapshot_s)) if v is not None}
+    if args.paired:
+        base_opts.update(paired=True, seed=args.seed)
+    levels = args.noise_levels or [None]
+    for level in levels:
+        opts = dict(base_opts, **({"noise": level} if level is not None else {}))
+        for t_label, t_path in targets.items():
+            for o_label, o_path in opponents.items():
+                if args.no_self and o_path == t_path:
+                    continue
+                for ic in IC_MODES:
+                    task = (args.config, t_path, o_path, ic, args.episodes, args.seed + len(tasks))
+                    tasks.append(task + (opts,) if opts else task)
     print(f"{len(tasks)} cells x {args.episodes} episodes on {args.procs} procs")
 
     t0 = time.time()
@@ -215,10 +269,13 @@ def main():
     labels = {**{v: k for k, v in opponents.items()}, **{v: k for k, v in targets.items()}}
     for cell in cells:
         cell["target_label"], cell["opponent_label"] = labels[cell["target"]], labels[cell["opponent"]]
+        if "noise" in cell:  # one target label per noise level, so summarize / the reports keep them apart
+            cell["target_label"] += f"~{cell['noise']}"
     os.makedirs(os.path.dirname(os.path.abspath(args.out)), exist_ok=True)
     with open(args.out, "w") as f:
         json.dump({"config": args.config, "episodes": args.episodes, "targets": targets,
-                   "opponents": opponents, "cells": cells}, f, indent=1)
+                   "opponents": opponents, "protocol": base_opts, "noise_levels": args.noise_levels, "cells": cells},
+                  f, indent=1)
     print(f"done in {time.time() - t0:.0f}s -> {args.out}")
     if args.report_dir:
         for path in write_reports(args.report_dir, cells, list(targets), bot_labels, rl_labels):

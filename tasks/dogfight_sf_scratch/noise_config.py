@@ -186,6 +186,9 @@ def plan_from_override(override):
       "wind_sigma_kts": sigma of each horizontal wind component (components drawn
           per episode), or "wind_ned_fps": explicit (north, east)
       "severity": MIL-spec turbulence severity index
+      "seed": optional; the wind is then drawn from its own generator. This plan is drawn before the start
+          conditions (BaseEnv.reset), so drawing the wind from the global RNG would shift every start of a
+          seeded evaluation; with a seed the starts are the same in every noise condition (paired).
     The bias terms are still drawn per episode from the given sigmas."""
     agents = {}
     for a in ("agent_1", "agent_2"):
@@ -195,7 +198,8 @@ def plan_from_override(override):
         wind = tuple(float(x) for x in override["wind_ned_fps"])
     else:
         sigma_fps = float(override.get("wind_sigma_kts", 0.0)) * KTS_TO_FPS
-        wind = tuple(float(x) for x in np.random.normal(0.0, sigma_fps, 2)) if sigma_fps > 0 else (0.0, 0.0)
+        normal = np.random.default_rng(override["seed"]).normal if "seed" in override else np.random.normal
+        wind = tuple(float(x) for x in normal(0.0, sigma_fps, 2)) if sigma_fps > 0 else (0.0, 0.0)
     severity = int(override.get("severity", 0))
     noisy_any = any(n.noisy for n in agents.values()) or any(wind) or severity > 0
     return EpisodePlan("override" if noisy_any else "clean", "none", agents, wind, severity, 0)
@@ -226,6 +230,23 @@ def noise_presets():
     presets["all_stress"] = {
         "agent_1": {"sensor_eps": 0.2, "sensor_beta": 0.2, "delay": 3, "ctrl_bias": 0.1, "ctrl_noise": 0.1},
         "wind_sigma_kts": 16.0, "severity": 6,
+    }
+    # Exp 23 evaluation grid (every channel together): half of the training maxima, the maxima, twice the
+    # maxima. Wind sigma 10 kts and severity 4 are the exp23 config's; delay 4 steps = 0.27 s; severity 6 is the top of
+    # the supported scale (twice 4 would be 8), whose measured sigma (~13.6 ft/s at "2x") lies between 5 and 6 (those two
+    # are extrapolated, see W20_FPS). Sensor / control / delay noise on the evaluated policy only, wind and turbulence
+    # for both aircraft (the scripted opponent has no sensors, as in training).
+    presets["eval_half"] = {
+        "agent_1": {"sensor_eps": 0.05, "sensor_beta": 0.05, "delay": 1, "ctrl_bias": 0.025, "ctrl_noise": 0.025},
+        "wind_sigma_kts": 5.0, "severity": 2,
+    }
+    presets["eval_train"] = {
+        "agent_1": {"sensor_eps": 0.1, "sensor_beta": 0.1, "delay": 2, "ctrl_bias": 0.05, "ctrl_noise": 0.05},
+        "wind_sigma_kts": 10.0, "severity": 4,
+    }
+    presets["eval_x2"] = {
+        "agent_1": {"sensor_eps": 0.2, "sensor_beta": 0.2, "delay": 4, "ctrl_bias": 0.1, "ctrl_noise": 0.1},
+        "wind_sigma_kts": 20.0, "severity": 6,
     }
     return presets
 

@@ -1,0 +1,24 @@
+{
+ "config": "exp21_stage1_4_stage4",
+ "engagement_rules": "v2",
+ "collision_radius_ft": 50.0,
+ "opp_lock_deg": 0.0,
+ "episode_time_s": 300.0,
+ "snapshot_s": 180.0,
+ "noise_levels": [
+  "clean",
+  "eval_x2"
+ ],
+ "ic_episodes": {
+  "random": 2
+ },
+ "seed_base": 20261017,
+ "targets": {
+  "E21": "tasks/dogfight_sf_scratch/eval_pool/targets/e21_s14.pt",
+  "E22-N@100": "tasks/dogfight_sf_scratch/train_dir/exp23_stage5_e22/final_policy.pt"
+ },
+ "variants": [
+  "han_111",
+  "han_000"
+ ]
+}

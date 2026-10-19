@@ -1693,7 +1693,13 @@ class SelfPlayDogfightEnv(BaseEnv):
         if self.han_rules and "agent_1" in self.agents and not terminations["agent_1"]:
             self._han_kill_check(current_dist, terminations, rewards)
         elif self.symmetric_wez and (self.league or han) and "agent_1" in self.agents:
-            if not terminations["agent_1"] and not truncations["agent_1"]:
+            # Evaluation with the opponent lock off (opp_lock_deg <= the kill cone): both sides can complete their hold
+            # in the same step (head-on, noses on each other), which the lock makes impossible (our cone needs the
+            # opponent's nose more than the lock away, its cone needs ours). That step is a tie, as in han_rules, not
+            # our victory. With the training lock (45 deg) `mutual_possible` is False and nothing here changes.
+            mutual_possible = self.engagement_rules == "v2" and self.opp_lock_deg <= self.KILL_CONE_DEG
+            won_now = mutual_possible and self.reward_components["agent_1"].get("victory_reward", 0.0) > 0
+            if (not terminations["agent_1"] and not truncations["agent_1"]) or won_now:
                 self._fill_opponent_geometry()
                 if self.engagement_rules == "v2":
                     # the opponent's kill cone, unless we hold it inside OPP_LOCK_DEG
@@ -1716,10 +1722,15 @@ class SelfPlayDogfightEnv(BaseEnv):
                 else:
                     self._opp_tracking_time = max(0, self._opp_tracking_time - 1)
                 if self._opp_tracking_time >= self.tracking_steps_to_win:
-                    defeat_p = -100.0 * self.reward_weights["defeat_penalty"]
-                    rewards["agent_1"] += defeat_p
-                    self.reward_components["agent_1"]["defeat_penalty"] = defeat_p
-                    terminations["agent_1"] = True
+                    if won_now:  # both completed the hold in this step: take our victory back, mark the tie
+                        rewards["agent_1"] -= self.reward_components["agent_1"]["victory_reward"]
+                        self.reward_components["agent_1"]["victory_reward"] = 0.0
+                        self.reward_components["agent_1"]["mutual_kill"] = 1.0
+                    else:
+                        defeat_p = -100.0 * self.reward_weights["defeat_penalty"]
+                        rewards["agent_1"] += defeat_p
+                        self.reward_components["agent_1"]["defeat_penalty"] = defeat_p
+                        terminations["agent_1"] = True
 
         # League: end the episode if the frozen opponent flew into the ground.
         # Neutral for the learner (no victory/defeat reward -- rewarding the

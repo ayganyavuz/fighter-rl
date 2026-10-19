@@ -13,6 +13,12 @@ nose cone, `opp_lock_deg`, `tracking_steps_to_win` of the config) or "v1" (the o
 tasks/dogfight results use: 0-3000 ft, 15 deg velocity ATA, face-shot rule, 16 steps). The bot scores
 a kill with the same rule as we do (symmetric_wez). Optional `collision_radius_ft` (default: the training
 rule, < 200 ft at the step end; a number: that radius on the closest approach within each step).
+Optional `opp_lock_deg` (0 = the 45 deg lock off: a hold counts whatever the other's nose does, for the bot too; a same-step
+mutual hold is a tie, outcome "mutual_kill"), `episode_time_s` (default 180), `snapshot_s` (also record the outcome a
+snapshot_s-long episode would have had, fields 10-12 of a record; `report --view snapshot` reads those) and `noise_levels`
+(noise_config.noise_presets() names; "clean" = no noise): every cell runs once per level under the target label
+"<target>~<level>", with the same seeds, so the starts are paired across levels. Noise acts on the evaluated policy
+(sensors, controls, delay); wind and turbulence on both aircraft.
 "han_code" = 1:1 with the authors' evaluation code (github.com/Han-Adam/Dogfight, train/Env + train/transform.py):
 ATA < 2 deg from the nose (their `heading` is the body x axis), 100 < d < 1000 m, 1 s of damage in total, a stall
 (alpha > 45 deg) or < 10 m is a crash, collision < 10 m (both down, a tie), no out-of-bounds, 300 s, the bot deciding
@@ -24,8 +30,10 @@ is `bot_h_protect_m` (the paper's 1000 m; default han_bot's 1500 m). Use it with
 """
 
 import argparse
+import copy
 import json
 import os
+import tempfile
 
 import numpy as np
 
@@ -42,7 +50,11 @@ _base_build_cells = han_eval.build_cells
 HAN_CODE_DECISION_STEPS = 15  # the authors' 1 s decision period at our 15 Hz step
 
 
-def make_env(cfg, variant, rules, collision_radius_ft=None, bot_h_protect_m=None):
+def make_env(cfg, variant, rules, collision_radius_ft=None, bot_h_protect_m=None, noise_override=None,
+             opp_lock_deg=None, episode_time_s=None):
+    """noise_override: a noise_config.noise_presets() entry (a fresh dict per env: run_cell sets its "seed" per
+    episode). opp_lock_deg: None = the config's (45 deg), 0 = lock off, every hold counts (both sides; a same-step
+    mutual hold is a tie). episode_time_s: None = 180 s (300 s under the han rules)."""
     han = rules in ("han", "han_code")
     code = rules == "han_code"  # 1:1 with the authors' evaluation code (train/Env), see the module docstring
     from tasks.dogfight_sf_scratch.dogfight import SelfPlayDogfightEnv
@@ -60,14 +72,16 @@ def make_env(cfg, variant, rules, collision_radius_ft=None, bot_h_protect_m=None
         use_rudder=cfg.use_rudder,
         tracking_steps_to_win=V1_STEPS_TO_WIN if rules == "v1" else cfg.tracking_steps_to_win,
         engagement_rules="v2" if han else rules,
-        han_rules=han, episode_time_s=300.0 if han else 180.0, crash_alt_ft=10.0 / 0.3048 if han else 1000.0,
+        han_rules=han, episode_time_s=300.0 if han else (180.0 if episode_time_s is None else float(episode_time_s)),
+        crash_alt_ft=10.0 / 0.3048 if han else 1000.0,
         han_bot_h_protect_m=1000.0 if code else bot_h_protect_m,
         han_strict=code, han_ata_deg=2.0 if code else 1.0,
         han_bot_decision_steps=HAN_CODE_DECISION_STEPS if code else None, han_bot_close_attitude=code,
-        opp_lock_deg=cfg.opp_lock_deg,
+        opp_lock_deg=cfg.opp_lock_deg if opp_lock_deg is None else float(opp_lock_deg),
         proximity_all_aspects=cfg.proximity_all_aspects,
         collision_risk=cfg.collision_risk,
         collision_radius_ft=10.0 / 0.3048 if code else collision_radius_ft,
+        noise_override=noise_override,
     )
 
 
@@ -77,16 +91,25 @@ def run_cell(task):
     from tasks.dogfight_sf_scratch.experiment_config import load_experiment_config
     from tasks.dogfight_sf_scratch.policy_net import load_policy
 
+    from tasks.dogfight_sf_scratch.noise_config import noise_presets
+
     torch.set_num_threads(1)
     cfg = load_experiment_config(task["config"], eval_only=True)
     net_a = load_policy(task["target_path"])
-    env = make_env(cfg, task["variant"], task["rules"], task.get("collision_radius_ft"), task.get("bot_h_protect_m"))
+    noise = task.get("noise")  # a noise_presets() name; None / "clean": the plain env, no noise code runs
+    override = None if noise in (None, "clean") else copy.deepcopy(noise_presets()[noise])
+    snapshot_s = task.get("snapshot_s")  # also record the outcome a snapshot_s-long episode would have had
+    env = make_env(cfg, task["variant"], task["rules"], task.get("collision_radius_ft"), task.get("bot_h_protect_m"),
+                   noise_override=override, opp_lock_deg=task.get("opp_lock_deg"), episode_time_s=task.get("episode_time_s"))
     env.ic_mode = task.get("ic_mode", task["ic"])
     records = []
     for ep in range(task.get("ep_offset", 0), task.get("ep_offset", 0) + task["episodes"]):
-        np.random.seed(episode_seed(task["seed_base"], ep))
+        seed = episode_seed(task["seed_base"], ep)
+        np.random.seed(seed)
+        if override is not None:
+            override["seed"] = seed  # the wind comes from its own generator: same starts in every noise condition
         obs, _ = env.reset()
-        done, steps, g_steps, bot_g_steps, last_a = False, 0, 0, 0, None
+        done, steps, g_steps, bot_g_steps, last_a, snap = False, 0, 0, 0, None, None
         while not done and steps < MAX_STEPS:  # the env truncates first (180 s, or 300 s under han)
             action = net_a.predict(obs["agent_1"], deterministic=True)[0]
             obs, _, terms, truncs, infos = env.step({"agent_1": action})
@@ -100,26 +123,47 @@ def run_cell(task):
                 if ia["reward_components"].get("g_limit_penalty", 0.0) < 0:
                     g_steps += 1
             done = any(terms.values()) or any(truncs.values())
+            if snapshot_s and snap is None and env.fdms["agent_1"].get_sim_time() > snapshot_s:
+                # the step where a snapshot_s episode truncates (same test as the env's): what it would have recorded
+                e180 = (last_a or {}).get("eval_metrics", {})
+                snap = [classify(last_a["reward_components"], None) if done else "truncation",
+                        e180.get("agent_1", {}).get("total_wez_time", 0), e180.get("agent_2", {}).get("total_wez_time", 0)]
         em = last_a.get("eval_metrics", {})
         a, o = em.get("agent_1", {}), em.get("agent_2", {})
         bot = env._han_bot if env._han_bot is not None else env._aml_bot
         mc = bot.mode_counts
-        records.append([
-            classify(last_a["reward_components"], None), steps, g_steps,
+        outcome = classify(last_a["reward_components"], None)
+        record = [
+            outcome, steps, g_steps,
             a.get("total_wez_time", 0), o.get("total_wez_time", 0), round(float(a.get("min_dist", 0.0)), 0),
             [mc[m] for m in sorted(mc)], bot_g_steps,  # Han: MODE_NAMES order; AML: aml_bot.MODES order
             int(getattr(env, "_han_dealt", 0)), int(getattr(env, "_han_taken", 0)),  # han damage, steps in the zone
-        ])
+        ]
+        if snapshot_s:  # fields 10-12: outcome / our / the bot's WEZ time at snapshot_s (= the final ones if it ended before)
+            record += snap if snap is not None else [outcome, record[3], record[4]]
+        records.append(record)
     env.close()
     return {"target": task["target"], "variant": task["variant"], "ic": task["ic"], "rules": task["rules"],
             "eps": records}
 
 
 def build_cells(spec, only=None):
+    """Spec keys on top of tasks/dogfight's: `collision_radius_ft`, `opp_lock_deg` (0 = lock off), `episode_time_s`,
+    `snapshot_s` (also record the outcome at that time, fields 10-12), `noise_levels` (noise_presets() names, "clean"
+    = no noise): every (target, variant, start set) cell is then run once per level under the target label
+    "<target>~<level>" (the seeds do not depend on the level: paired). `only` names the spec's targets."""
     rules = spec.get("engagement_rules", "v2")
     radius = spec.get("collision_radius_ft")
-    cells = [dict(c, rules=rules, collision_radius_ft=radius, bot_h_protect_m=spec.get("bot_h_protect_m"))
-             for c in _base_build_cells(spec, only)]
+    levels = spec.get("noise_levels")
+    cells = []
+    for c in _base_build_cells(spec, only):
+        base = dict(c, rules=rules, collision_radius_ft=radius, bot_h_protect_m=spec.get("bot_h_protect_m"),
+                    opp_lock_deg=spec.get("opp_lock_deg"), episode_time_s=spec.get("episode_time_s"),
+                    snapshot_s=spec.get("snapshot_s"))
+        if not levels:
+            cells.append(base)
+        else:
+            cells += [dict(base, target=f"{c['target']}~{lv}", noise=lv) for lv in levels]
     chunks = int(spec.get("chunks", 1))
     if chunks <= 1:
         return cells
@@ -142,6 +186,39 @@ def cmd_run(args):
     if spec.get("engagement_rules", "v2") not in ("v1", "v2", "han", "han_code"):
         raise SystemExit(f"engagement_rules must be v1, v2, han or han_code, got {spec['engagement_rules']}")
     han_eval.cmd_run(args)
+
+
+def _noise_spec(spec):
+    """The spec as the report sees it: with `noise_levels`, one target label "<target>~<level>" per level."""
+    levels = spec.get("noise_levels")
+    if not levels:
+        return spec
+    return dict(spec, targets={f"{t}~{lv}": p for t, p in spec["targets"].items() for lv in levels})
+
+
+def _view_snapshot(r):
+    """A result row as the report reads it, with the snapshot-time (fields 10-12) outcome and WEZ times in the place of the
+    final ones. The step-based columns (steps, G > 9 share, bot maneuver mix) stay those of the full episode."""
+    eps = [[e[10], e[1], e[2], e[11], e[12], e[5], e[6], e[7], e[8], e[9]] if len(e) > 12 else e for e in r["eps"]]
+    return dict(r, eps=eps)
+
+
+def cmd_report(args):
+    """tasks/dogfight's report, for specs with `noise_levels` (target labels "<target>~<level>") and, with --view
+    snapshot, for the outcome at the spec's `snapshot_s` (180 s) instead of the end of the episode (300 s)."""
+    spec = json.load(open(args.spec, encoding="utf-8"))
+    with tempfile.TemporaryDirectory() as tmp:
+        spec_path = os.path.join(tmp, "spec.json")
+        with open(spec_path, "w", encoding="utf-8") as f:
+            json.dump(_noise_spec(spec), f)
+        results = args.results
+        if args.view == "snapshot":
+            results = os.path.join(tmp, f"{os.path.splitext(os.path.basename(args.results))[0]}_at_{spec.get('snapshot_s')}s.jsonl")
+            with open(args.results, encoding="utf-8") as fin, open(results, "w", encoding="utf-8") as fout:
+                for line in fin:
+                    if line.strip():
+                        fout.write(json.dumps(_view_snapshot(json.loads(line))) + "\n")
+        han_eval.cmd_report(argparse.Namespace(results=results, spec=spec_path, out=args.out))
 
 
 def han_wlt(e):
@@ -206,11 +283,13 @@ def main():
     p.add_argument("--results", required=True)
     p.add_argument("--spec", required=True)
     p.add_argument("--out", default="")
+    p.add_argument("--view", choices=("final", "snapshot"), default="final",
+                   help="snapshot: the outcome at the spec's snapshot_s (180 s) instead of the end of the episode")
     q = sub.add_parser("summary", help="authors' bookkeeping (timeouts decided on damage) next to the strict one")
     q.add_argument("--results", required=True)
     q.add_argument("--out", default="")
     args = ap.parse_args()
-    {"run": cmd_run, "report": han_eval.cmd_report, "summary": cmd_summary}[args.cmd](args)
+    {"run": cmd_run, "report": cmd_report, "summary": cmd_summary}[args.cmd](args)
 
 
 if __name__ == "__main__":

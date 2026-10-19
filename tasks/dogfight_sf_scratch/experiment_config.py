@@ -203,7 +203,9 @@ def load_experiment_config(name_or_path: str, eval_only: bool = False) -> Dogfig
 
     eval_only: the caller only needs the env settings (reward weights, gates, lags), not a
     runnable training config -- drop the warm-start / league fields so a stage config can be
-    used for evaluation before its predecessor stage has produced its final_policy.pt."""
+    used for evaluation before its predecessor stage has produced its final_policy.pt. The
+    noise block goes too: it needs league mode, and evaluation sets noise explicitly
+    (noise_override), never from the training ramp."""
     path = Path(name_or_path)
     if not path.exists():
         path = CONFIG_DIR / f"{name_or_path}.yaml"
@@ -213,7 +215,8 @@ def load_experiment_config(name_or_path: str, eval_only: bool = False) -> Dogfig
     raw = yaml.safe_load(path.read_text())
     raw["activation_fn"] = ACTIVATIONS[raw["activation_fn"]]
     if eval_only:
-        for key in ("init_from_checkpoint", "league", "symmetric_wez", "reset_log_std", "league_extra_seeds", "team"):
+        for key in ("init_from_checkpoint", "league", "symmetric_wez", "reset_log_std", "league_extra_seeds", "team",
+                    "noise"):
             raw.pop(key, None)
     return DogfightExperimentConfig(**raw)
 

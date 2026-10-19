@@ -41,6 +41,57 @@ def test_exp23_configs():
     assert pool(a) == pool(b) == {"e22_100M.pt", "e21_s14.pt", "e22_150M.pt", "e19_s14.pt"}  # the same four legacy opponents
 
 
+def test_eval_only_config_drops_noise():
+    """eval_matchups (the bot evaluation, also the end-of-run one) loads the stage config with eval_only=True and builds a
+    plain match env: the noise block must go with the league fields, or the config validation rejects it (Exp 23 crash)."""
+    for name in ("exp23_stage5_e22", "exp23_stage5_e21"):
+        cfg = load_experiment_config(name, eval_only=True)
+        assert cfg.noise is None and not cfg.league
+
+
+def _bot_eval():
+    """bot_eval imports Sample Factory at module level; the local .venv has none, so stub the two names it needs"""
+    import importlib
+    import logging
+    import sys
+    import types
+
+    try:
+        import sample_factory  # noqa: F401
+    except ImportError:
+        names = ("sample_factory", "sample_factory.algo", "sample_factory.algo.runners",
+                 "sample_factory.algo.runners.runner", "sample_factory.utils", "sample_factory.utils.utils")
+        mods = {n: types.ModuleType(n) for n in names}
+        mods["sample_factory.algo.runners.runner"].AlgoObserver = object
+        mods["sample_factory.algo.runners.runner"].Runner = object
+        mods["sample_factory.utils.utils"].log = logging.getLogger("bot_eval_test")
+        sys.modules.update(mods)
+    return importlib.import_module("tasks.dogfight_sf_scratch.bot_eval")
+
+
+def test_bot_eval_skips_legacy_pool_files():
+    """The pool holds snap_legacy_<name>.pt next to snap_<steps>.pt; the observer must only pick (and parse) the latter
+    (Exp 23: int('legacy_e22_150M') killed the runner loop at the first evaluation, 50M)."""
+    be = _bot_eval()
+    assert be._snapshot_steps("x/snap_legacy_e22_150M.pt") is None
+    assert be._snapshot_steps("x/snap_000050331648.pt") == 50_331_648
+    with tempfile.TemporaryDirectory() as tmp:
+        pool = _pool(tmp)  # snap_000000000000.pt + two legacy files
+        for n in (45_350_912, 50_331_648):
+            shutil.copy(f"{T}/e21_s14.pt", os.path.join(pool, f"snap_{n:012d}.pt"))
+        launched = []
+        obs = be.BotEvalObserver(pool, os.path.join(tmp, "out"), "exp23_stage5_e22", 50_000_000, 1, 1)
+        obs.queue = [50_000_000]
+        real_popen = be.subprocess.Popen
+        be.subprocess.Popen = lambda cmd, **kw: launched.append(cmd) or object()
+        try:
+            obs._launch()
+        finally:
+            be.subprocess.Popen = real_popen
+        assert obs.running is not None and len(launched) == 1
+        assert any("snap_000050331648.pt" in arg for arg in launched[0]), launched[0]  # the first snapshot at/past 50M
+
+
 def _env(cfg, pool):
     from tasks.dogfight_sf_scratch.dogfight import SelfPlayDogfightEnv
 

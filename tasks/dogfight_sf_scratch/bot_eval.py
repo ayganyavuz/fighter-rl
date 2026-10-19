@@ -13,6 +13,7 @@ the log and to <run_dir>/bot_eval/eval_<steps>.json.
 import glob
 import json
 import os
+import re
 import subprocess
 import sys
 from collections import Counter
@@ -106,8 +107,13 @@ def run_final_eval(config_name, policy_path, out_dir, env_steps, episodes, procs
     return metrics
 
 
+_SNAPSHOT_RE = re.compile(r"snap_(\d+)\.pt$")
+
+
 def _snapshot_steps(path):
-    return int(os.path.basename(path)[len("snap_"):-len(".pt")])
+    """env steps of a league snapshot snap_<steps>.pt; None for other pool files (snap_legacy_<name>.pt, Stage 5)"""
+    m = _SNAPSHOT_RE.match(os.path.basename(path))
+    return int(m.group(1)) if m else None
 
 
 class BotEvalObserver(AlgoObserver):
@@ -142,7 +148,8 @@ class BotEvalObserver(AlgoObserver):
     def _launch(self):
         boundary = self.queue[0]
         candidates = sorted(
-            (p for p in glob.glob(os.path.join(self.snapshot_dir, "snap_*.pt")) if _snapshot_steps(p) >= boundary),
+            (p for p in glob.glob(os.path.join(self.snapshot_dir, "snap_*.pt"))
+             if _snapshot_steps(p) is not None and _snapshot_steps(p) >= boundary),
             key=_snapshot_steps,
         )
         if not candidates:

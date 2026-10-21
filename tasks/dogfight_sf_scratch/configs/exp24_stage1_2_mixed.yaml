@@ -1,0 +1,67 @@
+name: exp24_stage1_2_mixed
+reward_weights:
+  survival_reward: 0.0
+  g_limit_penalty: 1.0
+  action_penalty: 1.0
+  offensive_reward: 1.0
+  delta_energy_reward: 0.1
+  distance_reward: 0.0  # Exp 17: no closing reward after Stage 1.1
+  wez_reward: 1.0
+  crash_penalty: 3.0  # Exp 19: x3 (+-300 / -300)
+  out_of_bounds_penalty: 1.0
+  victory_reward: 3.0  # Exp 19: x3 (+-300 / -300)
+  defeat_penalty: 3.0  # Exp 19: x3 (+-300 / -300)
+  danger_penalty: 1.0
+  collision_penalty: 3.0  # Exp 19: x3 (+-300 / -300)
+  proximity_penalty: 1.0
+  roll_penalty: 5.0  # Exp 17: raised from 1.0
+  low_altitude_penalty: 1.0
+  time_penalty: 1.0
+  energy_trend_penalty: 1.0
+  recovery_reward: 1.0
+offensive_gate_outer_ft: 30000.0
+offensive_gate_span_ft: 24000.0
+activation_fn: relu
+net_arch:
+  pi: [256, 128, 64]
+  vf: [256, 256, 128]
+lr: 0.0003
+n_steps: 1024
+n_epochs: 5
+batch_size: 16384
+gamma: 0.99
+num_vec_envs: 256
+clip_reward: 10.0
+temporal_stack_lags: [100, 50, 2, 1, 0]
+ent_coef: 0.0
+total_timesteps: 100000000
+dummy_opponent: true
+opponent_behavior: mixed
+init_from_checkpoint: tasks/dogfight_sf_scratch/train_dir/exp24_stage1_1_straight/final_policy.pt
+league_snapshot_freq: 5000000
+reset_log_std: 0.5  # Exp 19: one-shot std kick at the Stage 1.2 start (Exp 17's Stage 1.2 inherited std 0.21 from Stage 1.1's entropy collapse)
+early_exit: {bots: all, every_steps: 5000000, episodes: 10, consecutive: 3, min_win_rate: 0.96}
+action_bound_penalty: 0.1  # Exp 17: -0.1 * sum max(0,|raw|-1)^2 on aileron / elevator / rudder
+ic_mode: mixed  # Exp 19: random 55 / offensive 10 / neutral 15 / defensive 20 % (Exp 17 Stages 1.1-1.2: random only)
+engagement_rules: v2  # Exp 19: nose-based ATA, 500-3000 ft / 3 deg kill cone, graded WEZ reward and danger
+obs_version: v3  # Exp 19: nose-based ATA / AA + tanh(ATA / 8 deg) features
+tracking_steps_to_win: 5  # Exp 19: 5 consecutive kill-cone steps (Exp 17: 16)
+opp_lock_deg: 5  # Exp 24: head-on shots count again, only a kill inside 5 deg of the opponent's nose is blocked (ramp 5 -> 15; Exp 20-23: 45, Exp 19: 10). Above the 3 deg kill cone, so a mutual kill stays impossible
+proximity_all_aspects: true  # Exp 20: the 200-500 ft proximity penalty (0 -> -10 per step) also when we are behind the opponent
+collision_risk: cpa  # Exp 21: closest-point-of-approach warning (onset 5 s, 200 -> 800 ft) in any geometry, replaces the mutual head-on TTC term
+collision_radius_ft: 50  # Exp 24: collision below 50 ft at the closest approach within the step (Exp 23 and earlier: < 200 ft at the step end)
+proximity_inner_ft: 50  # Exp 24: proximity band 350 -> 50 ft (was 500 -> 200), shifted by -150 ft with the collision radius, width kept
+proximity_outer_ft: 350
+cpa_full_ft: 50  # Exp 24: CPA warning full at a 50 ft miss, 0 at 650 ft (was 200 / 800), shifted by -150 ft, width kept
+cpa_zero_ft: 650
+bot_wez: true  # Exp 24: every bot has the kill rule too (a bot hold of the 3 deg cone for 5 steps is our defeat); Exp 23 and earlier: bots never scored outside league mode
+scripted_behaviors: [straight, weaving, defensive, aggressive, jinking, break_extend, pure_pursuit, lead_pursuit]  # Exp 24: + the pure / lead pursuit attackers (pursuit_bot.py; lead pursuit beyond 10,000 ft, pure inside, tuned (pursuit_bot.TUNED))
+notes: >
+  Exp 24 = Exp 21 + opp_lock_deg 5 + collision_radius_ft 50 + proximity band and CPA warning shifted by -150 ft + bot_wez (bots can win) + the pure / lead pursuit bots in the bot mix (Stages 1.2 / 1.4); run chain exp24_stage1_1 -> 1_2 -> 1_4. Exp 21 = Exp 20 + collision_risk cpa; Exp 20 = Exp 19 + opp_lock_deg 45 + proximity_all_aspects; Exp 19 copy of the Exp 17 config of stage1_2_mixed (see EXPERIMENTS.md, Exp 17): same settings as the current stage1_2_mixed plus
+  action_bound_penalty 0.1 (raw-action overshoot penalty); Exp 21's chain was exp21_stage1_1 -> 1_2 -> 1_4.
+  Original notes follow.
+  Stage 1.2 (Exp 8 equivalent): the six scripted behaviors sampled per episode, warm-started
+  from Stage 1.1's final policy, same reward (the full Exp 12.3.4 set) and hyperparameters.
+  Early exit: every 5M steps the newest snapshot plays all six bots deterministically (240
+  episodes); 3 evaluations in a row at >= 96% pooled wins end the stage (it was 98% in Exp 15, where the
+  stage never got 3 in a row and ran to the 100M cap; 100% over 240 episodes is not reachable). total_timesteps 100M is the cap.

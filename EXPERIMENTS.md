@@ -2578,3 +2578,54 @@ Only deliberate difference in han_code: the aircraft (JSBSim F-16 with its FBW i
 **Verdict:** hypothesis holds. Under the authors' own protocol E22@100 wins 92.8% (their bookkeeping) against the decision tree, above Table I's DDQN (66.4% mean, 53-86% per variant), and 98.8% against AMLB; the classic bots kill it in at most ~5% of the episodes. Order E22@100 > E21 > E22@200 everywhere (E22@200 is the most passive: most timeouts). Not a like-for-like algorithm comparison: different agent classes (continuous 15 Hz control and the full g envelope vs 8 macro-maneuvers under 5 g), different aircraft model, the tree's 6-DOF crashes. Next external benchmarks: Han's DDQN itself (`test/Record9/445_Q_Net.pth`, 13 -> 512 -> 256 -> 8, its maneuvers flown by `HanBot`), a LAG (liuqh16/LAG) 1v1 NoWeapon agent trained with its published config, a g-limited ablation of our policy.
 
 **Human play** (`play.py`, mouse aim, real-time, against E22@100): from head-on starts 1 win in 36 episodes (30 losses, mostly by kill, 5 draws); the replays show the policy holding its nose on the human through the merge and killing when the human breaks away (human ATA 50-126 deg, the policy's 1-3 deg at 1.6-2.9k ft): it plays the 45 deg lock. From offensive starts with the lock off, 2 human wins in 5 finished episodes.
+
+### Exp 24: head-on shots back (5 deg lock), 50 ft collision, bots that shoot back (pure / lead pursuit), v2 chain from scratch
+
+**Status:** configured 2026-10-22, not launched. Configs `tasks/dogfight_sf_scratch/configs/exp24_stage1_{1_straight,2_mixed,4_stage4}.yaml` = the Exp 21 chain configs (Stage 1.1 -> 1.2 -> 1.4, Stage 1.3 skipped, warm starts through each stage's `final_policy.pt`) with the changes below. Designed with the user on 2026-10-21 / 22. Run like Exp 21 (`slurm_stage.sh` per stage, `afterok` chain).
+
+**Why (the data that led here):**
+- E22@100 exploits the 45 deg opponent lock (`opp_lock_deg` 45, Exp 20-23). A shot only counts while the opponent's nose is more than 45 deg off us, so the policy turns every merge into a nose-on-nose pass where neither side can be shot. Human play from head-on starts with the lock on: 1 win in 36. With the lock off: 5 of 12, most rounds decided by 6-10 s jousts at the first merge.
+- Against simple bots that can shoot (Eval X1 setup, the Exp 24 rules below), E22@100 loses often. Bot wins out of 200 paired episodes: 20% for `pure_pursuit` with AMLB's load law, 37.5% for the tuned `lead_pursuit` (E21: 23%, E22@200: 43%). Under its own training rules the same bots almost never kill it (1%), and the aggressive one forces 37% timeouts and 19% collisions.
+- 200 ft at the step end is a large collision radius for an F-16 (32.7 ft wingspan, 49 ft length): 22.8% of E22@100's episodes against the Han tree ended in a collision under it, 74.6% wins with 50 ft vs 61.4% with 200 ft (Eval X1).
+- Before Exp 24, no bot that can shoot us ever appeared in training: outside league mode `symmetric_wez` was off, so in Stages 1.1 / 1.2 the bots could only lose (crash, collision, timeout). In E21's evaluation against the six bots, 333 of 336 cells show 0 defeats.
+
+**Changes (all three stages unless noted):**
+1. **`opp_lock_deg: 5`** (was 45). A kill still does not count while the opponent's nose is within 5 deg of us, so the pure joust (both noses on each other) stays blocked; any other frontal shot counts. The WEZ reward ramp keeps its 10 deg width (5 -> 15). The lock is above the 3 deg kill cone, so a mutual kill is impossible (the same-step mutual-hold tie of `d740e74` only applies at lock <= 3 deg). The danger penalty (opponent ATA 30 -> 6 deg: 0 -> -4, below 6: down to -12) is unchanged; with 5 deg it now matches the real threat.
+2. **`collision_radius_ft: 50`**, tested on the closest approach within each step (relative position linearly interpolated between the step ends), since one step covers ~107 ft at a 1600 ft/s closure. Was: < 200 ft at the step end.
+3. **Proximity band and CPA warning shifted by -150 ft with the radius, widths kept:** band `proximity_inner_ft` / `proximity_outer_ft` 50 / 350 (was 200 / 500, -10 per step at the inner edge), CPA `cpa_full_ft` / `cpa_zero_ft` 50 / 650 (was 200 / 800), onset 5 s unchanged. A x1/4 scaling (band 50-125 ft) was rejected: thinner than one step's travel at the merge, so almost no warning before a collision. The band now ends below the 500 ft start of the kill range.
+4. **`bot_wez: true`:** every bot has our kill rule (5 steps in the 3 deg cone, 500-3000 ft, the 5 deg lock), so a bot can win; a bot kill is our defeat (-300). The six old bots hold altitude and rarely point their nose within 3 deg, the pursuit bots attack.
+5. **Two new bots** (`pursuit_bot.py`, `scripted_behaviors` in Stages 1.2 / 1.4; Stage 1.1 keeps only `straight`): AMLB's flight layer (maneuver-plane turn at the measured F-16 load limits, nose pointing for the shot, dive recovery, AMLB throttle) without its decision tree.
+   - `pure_pursuit`: aims at the opponent's current position (AMLB's airspeed-oriented load factor, intercept-circle cap, pointing within 30 deg).
+   - `lead_pursuit`: beyond 10,000 ft aims 1.5 s ahead of the opponent, inside it pure pursuit; max load factor, intercept-circle cap, pointing within 45 deg. Tuned for the most bot wins against E22@100 under these rules: 216 + 64 settings x 40 paired episodes, then the leaders x 200 episodes against E22@100, E21 and E22@200 (37.5 / 23.0 / 43.0% vs the untuned 19.5 / 16.5 / 23.5%). The switch range mattered most (3000 / 5000 / 8000 ft: 23 / 27 / 36% mean bot wins), then max g and, at long switch ranges, keeping the intercept cap; lead time, pointing angle and full throttle had no clear effect. The top settings at 40 episodes (48%) fell to ~35% at 200 (winner's curse).
+
+**Stages:**
+
+*Stage 1.1 (`exp24_stage1_1_straight`):* cold start against `straight`, which can now shoot (changes 1-4). Otherwise as Exp 21 Stage 1.1: distance reward on, `ent_coef` 0, mixed starts (random 55 / offensive 10 / neutral 15 / defensive 20%), 125M cap, early exit when 3 evaluations in a row (every 5M, 10 deterministic episodes per start) win 100% against `straight`. Expected to change little: the straight bot only kills an agent that flies in front of it.
+
+*Stage 1.2 (`exp24_stage1_2_mixed`):* warm start from Stage 1.1, `reset_log_std` 0.5, the bot drawn per episode from **8** (the six + `pure_pursuit` + `lead_pursuit`), all of them able to kill (changes 1-5). Closing reward off. Early exit: 3 evaluations in a row at >= 96% pooled wins over the 8 bots (320 episodes per evaluation, was 240 over six), 100M cap. The first stage where the policy meets attackers: it has to learn to defend and to win head-on merges against an opponent that is pointing at it.
+
+*Stage 1.4 (`exp24_stage1_4_stage4`):* warm start from Stage 1.2, league self-play with `symmetric_wez` (both sides kill under the 5 deg lock), `ent_coef` 0.003, `reset_log_std` 0.5, 100M steps, 5% of the episodes against a bot drawn from the 8 (they can kill, as in every league-scripted episode).
+
+**Hypothesis:** without the 45 deg rule to hide behind, and with attackers in Stage 1.2, the chain learns a policy that wins head-on geometries instead of avoiding them:
+- (a) the Exp 24 final beats E22@100 head to head under the Exp 24 rules (score > 0.5 over paired starts) and cuts the tuned `lead_pursuit` bot's wins from 37.5% (against E22@100) to below 15%;
+- (b) it stays within ~5 points of E22@100 against the Han tree and AMLB under the Eval X1 protocols (v2 with 50 ft, `han_code`), so the head-on skill does not cost the general skill;
+- (c) collisions (now < 50 ft) fall below E22@100's rate under the 50 ft rule, with no rise of the near misses below 200 ft (the proximity terms still apply from 350 / 650 ft);
+- (d) head-on jousts do not take over: fewer than half of the kills in Stage 1.4 and in evaluation happen with the opponent's nose within 30 deg of us.
+
+Disproved if the final does not beat E22@100 under these rules, if `lead_pursuit` still wins > 30%, if the Han / AMLB win rates drop by more than ~5 points, or if collisions or near misses rise above E22@100's.
+
+**Risks:**
+- (a) Stage 1.2's 96% gate over 8 bots of which two shoot back may be unreachable (E22@100 itself wins only 38.5% of 200 episodes against `lead_pursuit`, loses 37.5%, the rest timeouts); the stage would then run to its 100M cap. A lower gate or a per-bot gate is the fallback.
+- (b) Bots that win early may push the policy to evasion and timeouts instead of fighting (watch `outcome/timeout` and the bot-kill share in Stage 1.2).
+- (c) `lead_pursuit` was tuned against E22@100; it may be weaker against a policy with other habits.
+- (d) The pursuit bots pull up to ~10 g (controller overshoot above the 9 g table limit) and get no g penalty, our policy does above 9 g. E22@100 spent 6.8% of its steps above 9 g against the aggressive bot.
+- (e) Head-on kill share: not logged yet. Measuring (d) needs the opponent's nose angle at the kill in the episode summary (a small env change, design pending).
+
+**Evaluation plan:**
+- per stage, the early-exit bot evaluations (now including the pursuit bots and bot kills);
+- the final against E22@100 head to head under the Exp 24 rules and under the lock off (`opp_lock_deg` 0);
+- the tuned `lead_pursuit` and `pure_pursuit` (200 paired episodes, the sweep's protocol);
+- the Eval X1 protocols (Han tree v2 + 50 ft and `han_code`, AMLB);
+- the collision-geometry classification of Exp 21.
+
+**Next (planned):** a team stage on top of the Exp 24 final, a 1v1 -> 3v3 curriculum (design pending; first `eval_team.py` and the team env's 50 ft swept collision and pursuit-bot support).

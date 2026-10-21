@@ -95,6 +95,16 @@ class DogfightExperimentConfig:
     # Early-warning part of proximity_penalty: "ttc" = mutual head-on time-to-collision (both noses < 30
     # deg, onset 3 s; Exp 20 and earlier), "cpa" = closest point of approach in any geometry (Exp 21).
     collision_risk: str = "ttc"
+    # Collision radius (ft), tested on the closest approach within each step. None = the original rule, < 200 ft at
+    # the step end (Exp 23 and earlier); Exp 24 uses 50.
+    collision_radius_ft: float | None = None
+    # proximity_penalty distances: the band runs from 0 at proximity_outer_ft to full at proximity_inner_ft, the CPA
+    # warning from 0 at a cpa_zero_ft miss to full at cpa_full_ft. None = the env defaults 200 / 500 / 200 / 800 ft
+    # (made for the 200 ft collision); Exp 24 shifts them by -150 ft to 50 / 350 / 50 / 650 for its 50 ft radius.
+    proximity_inner_ft: float | None = None
+    proximity_outer_ft: float | None = None
+    cpa_full_ft: float | None = None
+    cpa_zero_ft: float | None = None
     # Early exit (bot_eval.EarlyExitObserver): every `every_steps` env steps the newest policy
     # snapshot is played deterministically against the scripted `bots` (list of names, or "all"),
     # `episodes` per (bot, initial-condition) cell; once the win rate is >= `min_win_rate`

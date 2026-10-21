@@ -314,6 +314,55 @@ def test_cpa_severity():
     assert E(render_mode="none", dummy_opponent=True, collision_risk="cpa").collision_risk == "cpa"
 
 
+def test_exp24_proximity_distances():
+    """Exp 24 shifts the proximity band (500 -> 200 ft) and the CPA warning (800 -> 200 ft miss) by -150 ft for its
+    50 ft collision: the env defaults stay the old distances, the shifted ones keep the widths (300 / 600 ft)."""
+    from tasks.dogfight_sf_scratch.dogfight import SelfPlayDogfightEnv as E
+
+    old = E(render_mode="none", dummy_opponent=True)
+    assert (old.proximity_inner_ft, old.proximity_outer_ft, old.cpa_full_ft, old.cpa_zero_ft) == (200.0, 500.0, 200.0, 800.0)
+    new = E(render_mode="none", dummy_opponent=True, proximity_inner_ft=50, proximity_outer_ft=350, cpa_full_ft=50, cpa_zero_ft=650)
+    sev = [new.proximity_close_severity(d, 0.0, True, new.proximity_inner_ft, new.proximity_outer_ft) for d in (40.0, 50.0, 200.0, 350.0)]
+    assert sev == [0.0, 1.0, 0.5, 0.0], sev
+    v = (-290.0, 0.0, 0.0)
+    f = ((5.0 - 900.0 / 290.0) / 5.0) ** 2
+    assert abs(new.cpa_severity((900.0, 300.0, 0.0), v, new.cpa_full_ft, new.cpa_zero_ft) - f * (650.0 - 300.0) / 600.0) < 1e-9
+    assert abs(new.cpa_severity((900.0, 40.0, 0.0), v, new.cpa_full_ft, new.cpa_zero_ft) - f) < 1e-9  # inside 50 ft: full
+    assert new.cpa_severity((900.0, 700.0, 0.0), v, new.cpa_full_ft, new.cpa_zero_ft) == 0.0
+    try:
+        E(render_mode="none", dummy_opponent=True, proximity_inner_ft=400, proximity_outer_ft=350)
+        raise AssertionError("inner >= outer must be rejected")
+    except ValueError:
+        pass
+
+
+def test_collision_radius_swept():
+    """collision_radius_ft: the closest approach between the two step ends counts, so a 1600 ft/s head-on pass
+    (107 ft per step) is not skipped; 40 ft abeam collides, 60 ft does not; None keeps < 200 ft at the step end."""
+    from tasks.dogfight_sf_scratch.dogfight import SelfPlayDogfightEnv as E
+
+    def passes(radius, miss_ft):
+        env = E(render_mode="none", dummy_opponent=True, collision_radius_ft=radius)
+        env.prev_dist = 1.0  # mid-episode
+        env._prev_rel_ft = np.array([60.0, miss_ft, 0.0])
+        rel = np.array([-47.0, miss_ft, 0.0])  # passed through the closest point inside this step
+        return env._collision_check(rel, float(np.linalg.norm(rel)))
+
+    assert passes(50.0, 40.0) and not passes(50.0, 60.0)
+    assert passes(None, 150.0) and not passes(None, 250.0)
+
+
+def test_exp24_lock_allows_head_on():
+    """Exp 24's 5 deg lock: our nose on the opponent (ATA 0) with its nose 10 deg off us earns the WEZ reward (Exp 20's
+    45 deg lock gave 0); inside 5 deg it is still blocked. 5 deg > the 3 deg kill cone keeps a mutual kill impossible."""
+    from tasks.dogfight_sf_scratch.dogfight import SelfPlayDogfightEnv as E
+
+    assert E.v2_wez_reward(0.0, 10.0, 45.0, 55.0) == 0.0
+    assert E.v2_wez_reward(0.0, 10.0, 5.0, 15.0) > 0.0 and E.v2_wez_reward(0.0, 4.0, 5.0, 15.0) == 0.0
+    env = E(render_mode="none", dummy_opponent=True, engagement_rules="v2", opp_lock_deg=5)
+    assert (env.opp_lock_deg, env.opp_ramp_end_deg) == (5.0, 15.0) and env.opp_lock_deg > env.KILL_CONE_DEG
+
+
 def test_engagement_rules_v2_env_smoke():
     """A v2 / v3 env runs, keeps the legacy (velocity-based) cache next to the nose-based one, and
     the default rules stay v1."""

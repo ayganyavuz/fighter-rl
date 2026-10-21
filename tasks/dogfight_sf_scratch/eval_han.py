@@ -80,7 +80,9 @@ def make_env(cfg, variant, rules, collision_radius_ft=None, bot_h_protect_m=None
         opp_lock_deg=cfg.opp_lock_deg if opp_lock_deg is None else float(opp_lock_deg),
         proximity_all_aspects=cfg.proximity_all_aspects,
         collision_risk=cfg.collision_risk,
-        collision_radius_ft=10.0 / 0.3048 if code else collision_radius_ft,
+        collision_radius_ft=10.0 / 0.3048 if code else (cfg.collision_radius_ft if collision_radius_ft is None else collision_radius_ft),
+        proximity_inner_ft=cfg.proximity_inner_ft, proximity_outer_ft=cfg.proximity_outer_ft,
+        cpa_full_ft=cfg.cpa_full_ft, cpa_zero_ft=cfg.cpa_zero_ft,
         noise_override=noise_override,
     )
 

@@ -470,8 +470,10 @@ class TeamDogfightEnv(SelfPlayDogfightEnv):
                     continue
                 go = geo[o][0] if o in geo else self._pair_geometry(agent_id, o, d_other[o])
                 opp_ata_o = np.pi - go["aa_rad"]
-                close = self.proximity_close_severity(d_other[o], opp_ata_o, self.proximity_all_aspects)
-                risk = self.cpa_severity(go["los_vector"], go["v2_vector"] - go["v1_vector"]) if self.collision_risk == "cpa" else 0.0
+                close = self.proximity_close_severity(d_other[o], opp_ata_o, self.proximity_all_aspects,
+                                                      self.proximity_inner_ft, self.proximity_outer_ft)
+                risk = (self.cpa_severity(go["los_vector"], go["v2_vector"] - go["v1_vector"], self.cpa_full_ft, self.cpa_zero_ft)
+                        if self.collision_risk == "cpa" else 0.0)
                 prox_p = min(prox_p, -10.0 * max(close, risk) * self.reward_weights.get("proximity_penalty", 0.0))
             step_reward += prox_p
             self.reward_components[agent_id]["collision_penalty"] = col_p

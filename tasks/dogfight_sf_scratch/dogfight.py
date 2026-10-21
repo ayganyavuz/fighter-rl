@@ -169,21 +169,27 @@ class SelfPlayDogfightEnv(BaseEnv):
             aim = cls.GUIDE_MAX * min(max((cls.GUIDE_END_DEG - ata_deg) / (cls.GUIDE_END_DEG - cls.KILL_CONE_DEG), 0.0), 1.0)
         return ramp * aim
 
-    @staticmethod
-    def proximity_close_severity(dist_ft, opp_ata_rad, all_aspects=False):
-        """0..1 severity of the 200-500 ft proximity term: (500 - d) / 300 inside 200-500 ft. By default only
-        when the opponent's ATA is < 90 deg (not when we are clearly behind it); all_aspects (Exp 20) drops
-        that condition, so a tail chase drifting inside 500 ft is penalised too."""
-        if 200.0 <= dist_ft < 500.0 and (all_aspects or opp_ata_rad < np.pi / 2.0):
-            return (500.0 - dist_ft) / 300.0
+    @classmethod
+    def proximity_close_severity(cls, dist_ft, opp_ata_rad, all_aspects=False, inner_ft=None, outer_ft=None):
+        """0..1 severity of the proximity band: (outer - d) / (outer - inner) inside inner..outer ft (defaults
+        PROX_INNER_FT / PROX_OUTER_FT = 200 / 500; the env passes its proximity_inner_ft / proximity_outer_ft).
+        By default only when the opponent's ATA is < 90 deg (not when we are clearly behind it); all_aspects
+        (Exp 20) drops that condition, so a tail chase drifting inside the band is penalised too."""
+        inner = cls.PROX_INNER_FT if inner_ft is None else inner_ft
+        outer = cls.PROX_OUTER_FT if outer_ft is None else outer_ft
+        if inner <= dist_ft < outer and (all_aspects or opp_ata_rad < np.pi / 2.0):
+            return (outer - dist_ft) / (outer - inner)
         return 0.0
 
     @classmethod
-    def cpa_severity(cls, rel_pos, rel_vel):
+    def cpa_severity(cls, rel_pos, rel_vel, full_ft=None, zero_ft=None):
         """0..1 collision risk from the closest point of approach if both aircraft keep their velocity:
         t_cpa = -(r.v)/|v|^2, d_cpa = |r + v t_cpa| (r: opponent relative position, v: its relative
         velocity, same frame and units). 0 when diverging (t_cpa <= 0), beyond CPA_ONSET_S, or when the
-        pass misses by more than CPA_ZERO_FT; 1 for an immediate pass inside the collision radius."""
+        pass misses by more than zero_ft; 1 for an immediate pass inside full_ft (defaults CPA_FULL_FT /
+        CPA_ZERO_FT = 200 / 800, the env passes its cpa_full_ft / cpa_zero_ft)."""
+        full = cls.CPA_FULL_FT if full_ft is None else full_ft
+        zero = cls.CPA_ZERO_FT if zero_ft is None else zero_ft
         r = np.asarray(rel_pos, dtype=float)
         v = np.asarray(rel_vel, dtype=float)
         vv = float(np.dot(v, v))
@@ -194,7 +200,7 @@ class SelfPlayDogfightEnv(BaseEnv):
             return 0.0
         d = float(np.linalg.norm(r + v * t))
         f = ((cls.CPA_ONSET_S - t) / cls.CPA_ONSET_S) ** 2
-        g = min(max((cls.CPA_ZERO_FT - d) / (cls.CPA_ZERO_FT - cls.CPA_FULL_FT), 0.0), 1.0)
+        g = min(max((zero - d) / (zero - full), 0.0), 1.0)
         return f * g
 
     @classmethod
@@ -210,6 +216,7 @@ class SelfPlayDogfightEnv(BaseEnv):
     # collision_risk "cpa" (Exp 21): closest point of approach of the straight-line extrapolation,
     # severity ((ONSET - t_cpa) / ONSET)^2 x clip((ZERO - d_cpa) / (ZERO - FULL), 0, 1), any geometry.
     CPA_ONSET_S, CPA_FULL_FT, CPA_ZERO_FT = 5.0, 200.0, 800.0
+    PROX_INNER_FT, PROX_OUTER_FT = 200.0, 500.0  # proximity band: 0 at the outer edge -> full at the inner
 
     # ic_mode="mixed" (Exp 11.9): training with a fully-random IC generator never
     # produces the aligned, sustained NEUTRAL/OFFENSIVE/DEFENSIVE geometries used
@@ -283,6 +290,10 @@ class SelfPlayDogfightEnv(BaseEnv):
         proximity_all_aspects=False,
         collision_risk="ttc",
         collision_radius_ft=None,
+        proximity_inner_ft=None,
+        proximity_outer_ft=None,
+        cpa_full_ft=None,
+        cpa_zero_ft=None,
         han_rules=False,
         episode_time_s=180.0,
         crash_alt_ft=1000.0,
@@ -357,6 +368,14 @@ class SelfPlayDogfightEnv(BaseEnv):
         # tested on the closest approach during the step (positions interpolated linearly between the two
         # step ends), so a small radius is not skipped at high closure (~107 ft per step at 1600 ft/s).
         self.collision_radius_ft = None if collision_radius_ft is None else float(collision_radius_ft)
+        # Distances of the proximity band and the CPA warning (None = the class defaults 200-500 / 200-800 ft, tuned
+        # for the 200 ft collision; Exp 24 shifts both by -150 ft for its 50 ft radius, keeping the widths).
+        self.proximity_inner_ft = self.PROX_INNER_FT if proximity_inner_ft is None else float(proximity_inner_ft)
+        self.proximity_outer_ft = self.PROX_OUTER_FT if proximity_outer_ft is None else float(proximity_outer_ft)
+        self.cpa_full_ft = self.CPA_FULL_FT if cpa_full_ft is None else float(cpa_full_ft)
+        self.cpa_zero_ft = self.CPA_ZERO_FT if cpa_zero_ft is None else float(cpa_zero_ft)
+        if not (self.proximity_inner_ft < self.proximity_outer_ft and self.cpa_full_ft < self.cpa_zero_ft):
+            raise ValueError("need proximity_inner_ft < proximity_outer_ft and cpa_full_ft < cpa_zero_ft")
         # Eval-only kill rule of Han et al. (arXiv 2407.01571, Eq. 7): 100-1000 m and ATA <= 1 deg, no face-shot rule.
         # ATA from the nose (the gun line): the paper's point-mass model has no attitude, so its "heading" (velocity
         # direction) is where the aircraft points; in 6-DOF that is the nose, up to 20 deg from the velocity in a turn; damage accumulates (blood = 1 s of fire), so the kill
@@ -1482,7 +1501,7 @@ class SelfPlayDogfightEnv(BaseEnv):
         return step_reward
 
     def _proximity_penalty(self, agent_id, g, current_dist, closure_fps):
-        """proximity_penalty against the given opponent (unchanged): -10 x max(200-500 ft band,
+        """proximity_penalty against the given opponent (unchanged): -10 x max(proximity band (200-500 ft by default),
         early warning) x weight."""
         opp_ata_rad, is_mutual_headon = g["opp_ata_rad"], g["is_mutual_headon"]
         los_vector, v1_vector, v2_vector = g["los_vector"], g["v1_vector"], g["v2_vector"]
@@ -1495,11 +1514,12 @@ class SelfPlayDogfightEnv(BaseEnv):
         #    (time-to-collision < TTC_ONSET_S), so a "chicken game" merge
         #    starts costing well before the old 500ft gate, not just in the
         #    last fraction of a second before impact.
-        close_severity = self.proximity_close_severity(current_dist, opp_ata_rad, self.proximity_all_aspects)
+        close_severity = self.proximity_close_severity(current_dist, opp_ata_rad, self.proximity_all_aspects,
+                                                       self.proximity_inner_ft, self.proximity_outer_ft)
 
         ttc_severity = 0.0
         if self.collision_risk == "cpa":
-            ttc_severity = self.cpa_severity(los_vector, v2_vector - v1_vector)
+            ttc_severity = self.cpa_severity(los_vector, v2_vector - v1_vector, self.cpa_full_ft, self.cpa_zero_ft)
         elif is_mutual_headon and closure_fps > 0:
             ttc = current_dist / closure_fps
             if ttc < self.TTC_ONSET_S:

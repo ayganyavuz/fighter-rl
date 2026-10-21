@@ -563,7 +563,7 @@ def hud_state(env, own, other, rel, rule, kill, step, red_name, score, thr, clos
     return {
         "cone_deg": rule[2], "kill_on": update_kill(0, env, own, other, rule)[1],
         "them_on": update_kill(0, env, other, own, rule)[1], "blocked": their_ata < rule[3] and dist < 2 * rule[1],
-        "cpa": env.cpa_severity(rel, v_rel), "closure": closure, "thr": thr,
+        "cpa": env.cpa_severity(rel, v_rel, env.cpa_full_ft, env.cpa_zero_ft), "closure": closure, "thr": thr,
         "ap": "PADLOCK" if padlock else f"AIM {off:4.0f} deg off", "kill_us": kill["agent_1"],
         "kill_them": kill["agent_2"], "steps": rule[4], "t": step * DT, "red_name": red_name,
         "score": f"W{score['win']} L{score['loss']} D{score['draw']}",

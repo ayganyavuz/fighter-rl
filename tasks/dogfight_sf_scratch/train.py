@@ -65,6 +65,11 @@ def env_kwargs_from_config(cfg, pool_dir):
         opp_lock_deg=cfg.opp_lock_deg,
         proximity_all_aspects=cfg.proximity_all_aspects,
         collision_risk=cfg.collision_risk,
+        collision_radius_ft=cfg.collision_radius_ft,
+        proximity_inner_ft=cfg.proximity_inner_ft,
+        proximity_outer_ft=cfg.proximity_outer_ft,
+        cpa_full_ft=cfg.cpa_full_ft,
+        cpa_zero_ft=cfg.cpa_zero_ft,
         # Stage 5: noise plan per episode from the ramp position (None = no noise, identical to before)
         noise_cfg=cfg.noise,
         noise_progress_path=progress_path(pool_dir) if cfg.noise is not None else "",

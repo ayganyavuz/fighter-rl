@@ -41,6 +41,12 @@ class DogfightExperimentConfig:
     # One of SelfPlayDogfightEnv.SCRIPTED_BEHAVIORS, or "mixed" to sample a
     # behavior uniformly at each episode reset.
     opponent_behavior: str = "straight"
+    # The bots "mixed", league-scripted episodes and early_exit.bots "all" use: None = the six SCRIPTED_BEHAVIORS;
+    # Exp 24 adds SelfPlayDogfightEnv.PURSUIT_BEHAVIORS (pure_pursuit, lead_pursuit).
+    scripted_behaviors: list[str] | None = None
+    # Bots score kills with our rule (their kill counter runs in every bot episode, as symmetric_wez in league mode);
+    # False = bots never win (Exp 23 and earlier). Also applied to the bot cells of eval_matchups / the early exit.
+    bot_wez: bool = False
     # "random" | "neutral" | "offensive" | "defensive" | "mixed" -- which
     # _get_initial_conditions geometry each episode starts from. "mixed" (Exp
     # 11.9+) samples per-reset using SelfPlayDogfightEnv.IC_MIXED_WEIGHTS.
@@ -138,7 +144,8 @@ class DogfightExperimentConfig:
                 f"reward_weights keys don't match DEFAULT_REWARD_WEIGHTS: "
                 f"missing={expected - actual}, extra={actual - expected}"
             )
-        valid_behaviors = SelfPlayDogfightEnv.SCRIPTED_BEHAVIORS + ("mixed",)
+        training_bots = SelfPlayDogfightEnv.SCRIPTED_BEHAVIORS + SelfPlayDogfightEnv.PURSUIT_BEHAVIORS
+        valid_behaviors = training_bots + ("mixed",)
         if self.opponent_behavior not in valid_behaviors:
             raise ValueError(
                 f"opponent_behavior '{self.opponent_behavior}' not in {valid_behaviors}"
@@ -168,6 +175,9 @@ class DogfightExperimentConfig:
             for path in self.league_extra_seeds:
                 if not Path(path).exists():
                     raise FileNotFoundError(f"league_extra_seeds '{path}' does not exist")
+        if self.scripted_behaviors is not None and (
+                not self.scripted_behaviors or not set(self.scripted_behaviors) <= set(training_bots)):
+            raise ValueError(f"scripted_behaviors must be a non-empty list of {training_bots}, got {self.scripted_behaviors!r}")
         if self.obs_version not in ("v1", "v2", "v3"):
             raise ValueError(f"obs_version '{self.obs_version}' not in ('v1', 'v2', 'v3')")
         if self.collision_risk not in ("ttc", "cpa"):
@@ -179,7 +189,7 @@ class DogfightExperimentConfig:
             if unknown:
                 raise ValueError(f"early_exit: unknown keys {sorted(unknown)}")
             bots = self.early_exit.get("bots")
-            valid = SelfPlayDogfightEnv.SCRIPTED_BEHAVIORS
+            valid = training_bots
             if bots != "all" and not (isinstance(bots, list) and bots and set(bots) <= set(valid)):
                 raise ValueError(f"early_exit.bots must be 'all' or a non-empty list of {valid}, got {bots!r}")
             if self.early_exit.get("every_steps", 0) % self.league_snapshot_freq:

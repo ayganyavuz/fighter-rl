@@ -70,6 +70,8 @@ def env_kwargs_from_config(cfg, pool_dir):
         proximity_outer_ft=cfg.proximity_outer_ft,
         cpa_full_ft=cfg.cpa_full_ft,
         cpa_zero_ft=cfg.cpa_zero_ft,
+        scripted_behaviors=cfg.scripted_behaviors,
+        bot_wez=cfg.bot_wez,
         # Stage 5: noise plan per episode from the ramp position (None = no noise, identical to before)
         noise_cfg=cfg.noise,
         noise_progress_path=progress_path(pool_dir) if cfg.noise is not None else "",

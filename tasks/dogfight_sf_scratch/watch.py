@@ -20,6 +20,7 @@ from scipy.spatial.transform import Rotation as R
 
 from tasks.dogfight.han_bot import is_han
 from tasks.dogfight_sf_scratch.aml_bot import bot_mode_name, is_aml
+from tasks.dogfight_sf_scratch.pursuit_bot import PURSUIT_BEHAVIORS
 from tasks.dogfight_sf_scratch.dogfight import SelfPlayDogfightEnv
 from tasks.dogfight_sf_scratch.eval_matchups import classify
 from tasks.dogfight_sf_scratch.experiment_config import load_experiment_config
@@ -97,8 +98,8 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--blue", required=True, help="agent_1's policy: a v2 .pt or an old pre-v2 checkpoint")
     ap.add_argument("--red", required=True, help="agent_2's policy: a v2 .pt or an old pre-v2 checkpoint, or a Han et al. "
-                    "decision-tree bot han_<SP><ES><YY> (e.g. han_111, see HAN_BASELINE.md), or aml_b (AML_BASELINE.md); bots kill "
-                    "with our rule")
+                    "decision-tree bot han_<SP><ES><YY> (e.g. han_111, see HAN_BASELINE.md), or aml_b (AML_BASELINE.md), or pure_pursuit / lead_pursuit "
+                    "(pursuit_bot.py); bots kill with our rule")
     ap.add_argument("--config", default="stage1_4_stage4", help="config for the env settings (reward weights, obs, rudder)")
     ap.add_argument("--ic", default="mixed", choices=["random", "neutral", "offensive", "defensive", "mixed", "han"])
     ap.add_argument("--episodes", type=int, default=5)
@@ -113,7 +114,7 @@ def main():
     args = ap.parse_args()
 
     cfg = load_experiment_config(args.config, eval_only=True)
-    han = is_han(args.red) or is_aml(args.red)  # a rule-based bot the env flies (dummy opponent), as in eval_han.py
+    han = is_han(args.red) or is_aml(args.red) or args.red in PURSUIT_BEHAVIORS  # a rule-based bot the env flies (dummy opponent), as in eval_han.py
     policies = {"agent_1": load_policy(args.blue)}
     if not han:
         policies["agent_2"] = load_policy(args.red)

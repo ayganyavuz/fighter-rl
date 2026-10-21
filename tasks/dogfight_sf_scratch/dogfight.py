@@ -6,6 +6,7 @@ from tasks.dogfight.han_bot import HanBot, is_han, parse_behavior, sample_han_ic
 from tasks.dogfight.han_bot import read_state as han_state
 from tasks.dogfight_sf_scratch.aml_bot import AMLB, is_aml
 from tasks.dogfight_sf_scratch.base_env import BaseEnv
+from tasks.dogfight_sf_scratch.pursuit_bot import PURSUIT_BEHAVIORS, make_pursuit_bot
 from tasks.dogfight_sf_scratch.disturbances import configure_fdm_disturbances
 from tasks.dogfight_sf_scratch.noise_config import (
     NoiseConfig,
@@ -269,6 +270,8 @@ class SelfPlayDogfightEnv(BaseEnv):
         "jinking",
         "break_extend",
     )
+    # Exp 24: always-attacking bots (pursuit_bot.py), opt-in per config through scripted_behaviors
+    PURSUIT_BEHAVIORS = PURSUIT_BEHAVIORS
 
     def __init__(
         self,
@@ -308,6 +311,8 @@ class SelfPlayDogfightEnv(BaseEnv):
         noise_cfg=None,
         noise_override=None,
         noise_progress_path="",
+        scripted_behaviors=None,
+        bot_wez=False,
     ):
         # Action channels: (aileron, elevator, throttle, rudder). use_rudder=False restores the
         # original 3-dim interface (no rudder command; Exp 16 and earlier runs).
@@ -422,7 +427,7 @@ class SelfPlayDogfightEnv(BaseEnv):
         # "aml_b" (aml_bot.py, AML_BASELINE.md): the IF => THEN Adaptive Maneuvering Logic, eval-only as well.
         if is_han(opponent_behavior):
             parse_behavior(opponent_behavior)
-        elif opponent_behavior in self.AML_BEHAVIORS:
+        elif opponent_behavior in self.AML_BEHAVIORS + self.PURSUIT_BEHAVIORS:
             pass
         elif opponent_behavior != "mixed" and opponent_behavior not in self.SCRIPTED_BEHAVIORS:
             raise ValueError(
@@ -430,6 +435,14 @@ class SelfPlayDogfightEnv(BaseEnv):
                 f"got '{opponent_behavior}'"
             )
         self.opponent_behavior = opponent_behavior
+        # The bots "mixed" and league-scripted episodes draw from (default the six SCRIPTED_BEHAVIORS; Exp 24 adds
+        # PURSUIT_BEHAVIORS). bot_wez: the bot's kill counter runs in every bot episode (our rule mirrored onto it,
+        # as symmetric_wez does in league mode), so a bot can win; False = bots never score (Exp 23 and earlier).
+        self.scripted_behaviors = tuple(self.SCRIPTED_BEHAVIORS if scripted_behaviors is None else scripted_behaviors)
+        bad = set(self.scripted_behaviors) - set(self.SCRIPTED_BEHAVIORS + self.PURSUIT_BEHAVIORS)
+        if not self.scripted_behaviors or bad:
+            raise ValueError(f"scripted_behaviors must be a non-empty subset of the training bots, got {self.scripted_behaviors}")
+        self.bot_wez = bool(bot_wez)
         # The behavior actually flown this episode (== opponent_behavior unless
         # "mixed", which resolves per episode in _task_reset).
         self._active_opponent_behavior = (
@@ -674,7 +687,7 @@ class SelfPlayDogfightEnv(BaseEnv):
         if self.dummy_opponent or self._is_mixed_league_scripted:
             self._dummy_alt_target = self.fdms["agent_2"]["position/h-sl-ft"]
             if self.opponent_behavior == "mixed" or self._is_mixed_league_scripted:
-                self._active_opponent_behavior = np.random.choice(self.SCRIPTED_BEHAVIORS)
+                self._active_opponent_behavior = str(np.random.choice(self.scripted_behaviors))
             else:
                 self._active_opponent_behavior = self.opponent_behavior
             # Per-episode state for the stateful behaviors. jinking: piecewise-
@@ -687,10 +700,12 @@ class SelfPlayDogfightEnv(BaseEnv):
                                        h_protect_m=self.han_bot_h_protect_m,
                                        decision_steps=self.han_bot_decision_steps,
                                        close_attitude_only=self.han_bot_close_attitude)
-                self._opp_tracking_time = 0
             elif self._active_opponent_behavior in self.AML_BEHAVIORS:
                 self._aml_bot = AMLB(floor_ft=self.crash_alt_ft, bfm=self._active_opponent_behavior == "aml_b_bfm")
-                self._opp_tracking_time = 0
+            elif self._active_opponent_behavior in self.PURSUIT_BEHAVIORS:
+                # AMLB's flight layer, flown through the AMLB hook of _drive_scripted_opponent
+                self._aml_bot = make_pursuit_bot(self._active_opponent_behavior, self.crash_alt_ft)
+            self._opp_tracking_time = 0
 
         # League: pick this episode's frozen opponent from the pool.
         # _dummy_alt_target is unused here (the opponent flies itself).
@@ -1712,7 +1727,8 @@ class SelfPlayDogfightEnv(BaseEnv):
         han = getattr(self, "_han_bot", None) is not None or getattr(self, "_aml_bot", None) is not None
         if self.han_rules and "agent_1" in self.agents and not terminations["agent_1"]:
             self._han_kill_check(current_dist, terminations, rewards)
-        elif self.symmetric_wez and (self.league or han) and "agent_1" in self.agents:
+        elif ((self.symmetric_wez and (self.league or han))
+              or (self.bot_wez and (self.dummy_opponent or self._is_mixed_league_scripted))) and "agent_1" in self.agents:
             # Evaluation with the opponent lock off (opp_lock_deg <= the kill cone): both sides can complete their hold
             # in the same step (head-on, noses on each other), which the lock makes impossible (our cone needs the
             # opponent's nose more than the lock away, its cone needs ours). That step is a tie, as in han_rules, not

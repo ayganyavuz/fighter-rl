@@ -38,6 +38,7 @@ from tasks.dogfight_sf_scratch.policy_net import load_policy
 
 IC_MODES = ("random", "neutral", "offensive", "defensive")
 BOTS = ("straight", "weaving", "defensive", "aggressive", "jinking", "break_extend")
+PURSUIT_BOTS = ("pure_pursuit", "lead_pursuit")
 MAX_STEPS = 3000
 
 _POLICIES = {}
@@ -125,6 +126,7 @@ def play_cell(task):
         collision_radius_ft=cfg.collision_radius_ft if opts.get("collision_radius_ft") is None else float(opts["collision_radius_ft"]),
         proximity_inner_ft=cfg.proximity_inner_ft, proximity_outer_ft=cfg.proximity_outer_ft,
         cpa_full_ft=cfg.cpa_full_ft, cpa_zero_ft=cfg.cpa_zero_ft,
+        bot_wez=cfg.bot_wez,
         episode_time_s=180.0 if episode_time_s is None else float(episode_time_s),
         noise_override=override,
         legacy_obs={"agent_2": legacy_b} if legacy_b else None,
@@ -218,8 +220,9 @@ def main():
     ap.add_argument("--config", required=True, help="experiment yaml (reward weights / gates for the match env)")
     ap.add_argument("--targets", nargs="+", required=True, help="label=path (.pt)")
     ap.add_argument("--opponents", nargs="*", default=[], help="label=path (.pt)")
-    ap.add_argument("--bots", action="store_true", help="also play the 6 scripted bots")
-    ap.add_argument("--only-bots", nargs="+", choices=BOTS, help="play just these scripted bots")
+    ap.add_argument("--bots", action="store_true", help="also play the config's training bots (scripted_behaviors, "
+                    "default the 6 scripted bots)")
+    ap.add_argument("--only-bots", nargs="+", choices=BOTS + PURSUIT_BOTS, help="play just these bots")
     ap.add_argument("--no-self", action="store_true", help="skip target-vs-same-path matches")
     ap.add_argument("--episodes", type=int, default=20, help="episodes per (target, opponent, ic) cell")
     ap.add_argument("--procs", type=int, default=os.cpu_count())
@@ -245,7 +248,7 @@ def main():
     for spec in args.pool:
         opponents.update(_expand_pool(spec, (v2_dim,) + LEGACY_DIMS))
     rl_labels = list(opponents)
-    bots = BOTS if args.bots else (args.only_bots or ())
+    bots = tuple(cfg.scripted_behaviors or BOTS) if args.bots else (args.only_bots or ())
     bot_labels = [f"bot_{b}" for b in bots]
     opponents.update({f"bot_{b}": f"bot:{b}" for b in bots})
     tasks = []

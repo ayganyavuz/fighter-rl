@@ -1,7 +1,7 @@
 """Fly against our policies yourself: mouse aim (War Thunder style), third-person 3D view, all in one pygame window.
 
     PATH=$PWD/.venv/bin:$PATH .venv/bin/python -m tasks.dogfight_sf_scratch.play \
-        [--red tasks/dogfight_sf_scratch/eval_pool/targets/e22_100M.pt | han_111] [--ic offensive] [--speed 1.0]
+        [--red tasks/dogfight_sf_scratch/eval_pool/targets/e22_100M.pt | han_111] [--ic neutral] [--speed 1.0]
 
 You are agent_1 (blue), the opponent is agent_2 (red): a policy .pt (or an old checkpoint, or a Han et al.
 bot han_<SP><ES><YY>) in the same env and rules as training (--config, default the Exp 21 / 22 one: v2
@@ -287,7 +287,7 @@ def main():
     ap.add_argument("--red", default="tasks/dogfight_sf_scratch/eval_pool/targets/e22_100M.pt",
                     help="opponent: a policy .pt / old checkpoint, a Han bot han_<SP><ES><YY>, or aml_b (AML IF => THEN)")
     ap.add_argument("--config", default="exp21_stage1_4_stage4")
-    ap.add_argument("--ic", default="offensive", choices=["random", "neutral", "offensive", "defensive", "mixed", "han"])
+    ap.add_argument("--ic", default="neutral", choices=["random", "neutral", "offensive", "defensive", "mixed", "han"])
     ap.add_argument("--model-scale", type=float, default=1.0,
                     help="F-16 model size in the scene, x true size (default 1 = real 15 m; e.g. 5 to see it from far; --replay)")
     ap.add_argument("--speed", type=float, default=1.0, help="1.0 = real time, 0.5 = half speed")

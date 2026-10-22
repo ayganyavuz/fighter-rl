@@ -48,7 +48,8 @@ tracking_steps_to_win: 5  # Exp 19: 5 consecutive kill-cone steps (Exp 17: 16)
 opp_lock_deg: 5  # Exp 24: head-on shots count again, only a kill inside 5 deg of the opponent's nose is blocked (ramp 5 -> 15; Exp 20-23: 45, Exp 19: 10). Above the 3 deg kill cone, so a mutual kill stays impossible
 proximity_all_aspects: true  # Exp 20: the 200-500 ft proximity penalty (0 -> -10 per step) also when we are behind the opponent
 collision_risk: cpa  # Exp 21: closest-point-of-approach warning (onset 5 s, 200 -> 800 ft) in any geometry, replaces the mutual head-on TTC term
-collision_radius_ft: 200  # Exp 24.2: a 200 ft safety margin in training (closest approach within the step, -400); evaluation keeps 50 ft (Exp 24 / 24.1: 50)
+collision_radius_ft: 200  # Exp 24.2: a 200 ft safety margin in training (closest approach within the step, -400) (Exp 24 / 24.1: 50)
+eval_collision_radius_ft: 50  # Exp 24.2: every evaluation (early-exit gates, final bot evaluation) at the realistic 50 ft
 proximity_inner_ft: 200  # Exp 24.2: proximity band back to 500 -> 200 ft (Exp 21; Exp 24 / 24.1: 350 -> 50)
 proximity_outer_ft: 500
 cpa_full_ft: 200  # Exp 24.2: CPA warning full at a 200 ft miss, 0 at 800 ft (Exp 21; Exp 24 / 24.1: 50 / 650)

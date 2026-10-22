@@ -2705,7 +2705,7 @@ Disproved if Stage 1.4 still loses the pursuit bots (< 50% wins at 100M), if col
 **Changes (all stages, against Exp 24.1):**
 1. **`collision_radius_ft: 200`** in training: a pass closer than 200 ft at the closest approach within the step (swept, stricter than Exp 21's step-end check) is a collision, -400, episode over. The kill range still starts at 500 ft, so no shot is lost.
 2. **Proximity band 500 -> 200 ft and CPA warning 800 / 200 ft**, Exp 21's values (Exp 24 / 24.1: 350 -> 50 and 650 / 50).
-Everything else as Exp 24.1 (5 deg lock, `bot_wez`, timeout = defeat, collision -400, bot mix 1/3 / 1/3 / 1/3, Stage 1.2 gate every bot >= 90%, Stage 1.4 bot share 15%). The early-exit gates evaluate under the training rule (200 ft), so they are stricter than Exp 24.1's; results are reported at 50 ft (`eval_matchups --collision-radius-ft 50` / the 60-episode check).
+Everything else as Exp 24.1 (5 deg lock, `bot_wez`, timeout = defeat, collision -400, bot mix 1/3 / 1/3 / 1/3, Stage 1.2 gate every bot >= 90%, Stage 1.4 bot share 15%). Every evaluation runs at 50 ft (new config key `eval_collision_radius_ft: 50`, decided by the user): the early-exit gates, the final bot evaluation, `eval_han` and `watch.py`; only the training env uses 200 ft.
 
 **Hypothesis:** a 150 ft safety margin learnt in training removes the collisions at the 50 ft evaluation radius without costing kills:
 - (a) at 50 ft, collisions against the pursuit bots in the final stay below 5% (24.1 final: 17-18 of 80 in its own 50 ft bot evaluation, ~22%), and self-play collisions in training (at 200 ft) stay below Exp 24.1's at 50 ft (~5%);
@@ -2713,4 +2713,4 @@ Everything else as Exp 24.1 (5 deg lock, `bot_wez`, timeout = defeat, collision 
 - (c) the timeout share does not rise above Exp 24.1's (the larger bubble must not push the policy away from the fight).
 Disproved if collisions at 50 ft do not fall clearly, or if the margin makes the policy avoid the merge (more timeouts, fewer kills).
 
-**Risks:** (a) Stage 1.1 / 1.2 gates at 200 ft take longer (Exp 21's Stage 1.1 needed 30M under the 200 ft step-end rule); (b) a 200 ft swept radius may also count some close tail passes that were fine before; (c) the same self-play drift as Exp 24.1 after ~50M (not addressed here; PFSP is the planned next step).
+**Risks:** (a) the 200 ft rule in training may slow Stages 1.1 / 1.2 (Exp 21's Stage 1.1 needed 30M under the 200 ft step-end rule; the gates themselves run at 50 ft); (b) a 200 ft swept radius may also count some close tail passes that were fine before; (c) the same self-play drift as Exp 24.1 after ~50M (not addressed here; PFSP is the planned next step).

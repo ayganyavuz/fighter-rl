@@ -11,7 +11,7 @@ REWARD_KEYS = (
     "delta_energy_reward", "distance_reward", "wez_reward", "crash_penalty",
     "out_of_bounds_penalty", "victory_reward", "defeat_penalty", "opponent_crash",
     "danger_penalty", "collision_penalty", "proximity_penalty", "roll_penalty",
-    "low_altitude_penalty", "time_penalty", "energy_trend_penalty", "recovery_reward",
+    "low_altitude_penalty", "time_penalty", "energy_trend_penalty", "recovery_reward", "truncation_penalty",
 )
 
 METRIC_KEYS = (
@@ -42,6 +42,10 @@ def flatten_episode_summary(summary):
         outcome = "crash"
     elif rw.get("out_of_bounds_penalty", 0.0) < 0:
         outcome = "out_of_bounds"
+    elif rw.get("collision_penalty", 0.0) < 0:
+        # Both aircraft down. Before 2026-10-22 this fell through to "truncation", so the timeout rate of
+        # earlier runs includes their collisions (rewards/collision_penalty / -100 x weight gives that share).
+        outcome = "collision"
     elif rw.get("opponent_crash", 0.0) > 0:
         # League only: the frozen opponent flew into the ground. Not
         # the learner's win and not its crash -- its own bucket so the
@@ -54,12 +58,12 @@ def flatten_episode_summary(summary):
     else:
         outcome = "truncation"
     out["winrate/overall"] = float(victory)
-    for oc in ("crash", "out_of_bounds", "truncation", "opponent_crash", "defeated"):
+    for oc in ("crash", "out_of_bounds", "collision", "truncation", "opponent_crash", "defeated"):
         out[f"outcome/{oc}"] = float(outcome == oc)
     behavior = summary.get("opponent_behavior")
     if behavior:
         out[f"winrate/{behavior}"] = float(victory)
-        for oc in ("crash", "out_of_bounds", "truncation"):
+        for oc in ("crash", "out_of_bounds", "collision", "truncation"):
             out[f"outcome/{behavior}_{oc}"] = float(outcome == oc)
 
     # Per-scenario split by starting geometry (ic_mode="mixed" resolves
@@ -70,7 +74,7 @@ def flatten_episode_summary(summary):
     ic_mode = summary.get("ic_mode")
     if ic_mode:
         out[f"winrate/ic_{ic_mode}"] = float(victory)
-        for oc in ("crash", "out_of_bounds", "truncation", "opponent_crash", "defeated"):
+        for oc in ("crash", "out_of_bounds", "collision", "truncation", "opponent_crash", "defeated"):
             out[f"outcome/ic_{ic_mode}_{oc}"] = float(outcome == oc)
 
     # Stage 5 noise runs only (the env adds these keys when a noise plan exists):
@@ -80,7 +84,7 @@ def flatten_episode_summary(summary):
     noise_mode = summary.get("noise_mode")
     if noise_mode:
         out[f"winrate/noise_{noise_mode}"] = float(victory)
-        for oc in ("crash", "truncation", "opponent_crash", "defeated"):
+        for oc in ("crash", "collision", "truncation", "opponent_crash", "defeated"):
             out[f"outcome/noise_{noise_mode}_{oc}"] = float(outcome == oc)
         group = summary.get("opp_group")
         if group:

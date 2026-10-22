@@ -2695,3 +2695,22 @@ Rules, observation, network and hyperparameters as Exp 24 (5 deg lock, 50 ft swe
 Disproved if Stage 1.4 still loses the pursuit bots (< 50% wins at 100M), if collisions do not fall, or if the time pressure produces reckless play (more defeats and crashes than Exp 24 against E22@100).
 
 **Risks:** (a) the stronger time penalty also charges Stage 1.1 / 1.2, so the chain is not a single-variable change against Exp 24 (accepted: six changes tested together, as decided); (b) a -300 timeout may push to early, risky commits (watch defeats and crashes); (c) the per-bot 90% gate may be slow to reach against the pursuit bots (the stage would run to its 100M cap).
+
+### Exp 24.2: Exp 24.1 with a 200 ft collision radius in training (evaluated at 50 ft), Exp 21's proximity band and CPA warning, v2 chain from scratch
+
+**Status:** configured 2026-10-22 (decided by the user the same day). Configs `tasks/dogfight_sf_scratch/configs/exp24_2_stage1_{1_straight,2_mixed,4_stage4}.yaml` = the Exp 24.1 configs with the collision distances below; chain 1.1 -> 1.2 -> 1.4 from scratch.
+
+**Why:** Exp 24 and 24.1 trained with the 50 ft collision radius they are evaluated at, and the collisions kept coming back (24.1 Stage 1.4: 1% -> 5% in training, 17-18 of 80 episodes against the pursuit bots in the final bot evaluation). The earlier models trained at 200 ft (E21, E22) collided far less once evaluated at 50 ft (Eval X1: the same E22@100 went from 61.4% to 74.6% wins against the Han tree when the radius dropped from 200 to 50 ft). The user's idea: bring back that safety margin, a large radius in training and the realistic one in evaluation. A steep soft bubble at 50 ft (option B) was considered and rejected: a hand-tuned number that either changes nothing or pushes the policy away from the merge.
+
+**Changes (all stages, against Exp 24.1):**
+1. **`collision_radius_ft: 200`** in training: a pass closer than 200 ft at the closest approach within the step (swept, stricter than Exp 21's step-end check) is a collision, -400, episode over. The kill range still starts at 500 ft, so no shot is lost.
+2. **Proximity band 500 -> 200 ft and CPA warning 800 / 200 ft**, Exp 21's values (Exp 24 / 24.1: 350 -> 50 and 650 / 50).
+Everything else as Exp 24.1 (5 deg lock, `bot_wez`, timeout = defeat, collision -400, bot mix 1/3 / 1/3 / 1/3, Stage 1.2 gate every bot >= 90%, Stage 1.4 bot share 15%). The early-exit gates evaluate under the training rule (200 ft), so they are stricter than Exp 24.1's; results are reported at 50 ft (`eval_matchups --collision-radius-ft 50` / the 60-episode check).
+
+**Hypothesis:** a 150 ft safety margin learnt in training removes the collisions at the 50 ft evaluation radius without costing kills:
+- (a) at 50 ft, collisions against the pursuit bots in the final stay below 5% (24.1 final: 17-18 of 80 in its own 50 ft bot evaluation, ~22%), and self-play collisions in training (at 200 ft) stay below Exp 24.1's at 50 ft (~5%);
+- (b) wins against the pursuit bots and E22@100 at 50 ft at least Exp 24.1's;
+- (c) the timeout share does not rise above Exp 24.1's (the larger bubble must not push the policy away from the fight).
+Disproved if collisions at 50 ft do not fall clearly, or if the margin makes the policy avoid the merge (more timeouts, fewer kills).
+
+**Risks:** (a) Stage 1.1 / 1.2 gates at 200 ft take longer (Exp 21's Stage 1.1 needed 30M under the 200 ft step-end rule); (b) a 200 ft swept radius may also count some close tail passes that were fine before; (c) the same self-play drift as Exp 24.1 after ~50M (not addressed here; PFSP is the planned next step).

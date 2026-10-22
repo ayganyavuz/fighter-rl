@@ -2629,3 +2629,69 @@ Disproved if the final does not beat E22@100 under these rules, if `lead_pursuit
 - the collision-geometry classification of Exp 21.
 
 **Next (planned):** a team stage on top of the Exp 24 final, a 1v1 -> 3v3 curriculum (design pending; first `eval_team.py` and the team env's 50 ft swept collision and pursuit-bot support).
+
+**Interim check (2026-10-22, Stage 1.4 snapshot @ 15.5M, offline, 60 paired episodes per opponent, Exp 24 rules, mixed starts; script in the session scratchpad):** kill geometry = the angle between the victim's nose and the line to the killer at the kill (< 30 deg = the victim was pointing at the killer, a head-on kill).
+
+| Opponent | W / L / collision / other | our kills head-on (< 30 deg) | 30-90 deg | > 90 deg |
+|---|---|---|---|---|
+| E22@100 | 46 / 12 / 0 / 2 | 31% (14/46) | 48% | 22% |
+| `lead_pursuit` | 27 / 7 / **22** / 4 | 11% (3/27) | 52% | 37% |
+| `pure_pursuit` | 44 / 4 / **10** / 2 | 20% (9/44) | 30% | 50% |
+| AMLB | 57 / 0 / 2 / 1 | 53% (30/57) | 18% | 30% |
+
+- Head-on kills stay a minority except against AMLB (its evasion often points its nose at us): hypothesis (d) holds so far, AMLB aside.
+- E22's 12 kills on us all came with our nose > 30 deg off it (shot from the side or behind, not in a joust). The pursuit bots' kills on us mostly came with our nose 5-10 deg off the bot: they hold the nose on us just outside our 5 deg lock.
+- **Collisions against the pursuit bots: 37% of the episodes against `lead_pursuit`, 17% against `pure_pursuit`**, vs 0-2 in 40 against the same bots in Stage 1.2's evaluations. Stage 1.4's self-play (bots in 5% of the episodes) appears to forget collision avoidance against opponents that never give way. Threatens hypothesis (c); to be rechecked on later snapshots and the final.
+
+**Second check (snapshot @ 40.4M, same protocol and paired starts as the 15.5M check):**
+
+| Opponent | Snapshot | W | L | collision | timeout | our kills head-on (< 30 deg) |
+|---|---|---|---|---|---|---|
+| E22@100 | 15.5M | 46 | 12 | 0 | 1 | 31% |
+| | 40.4M | 46 | 13 | 0 | 1 | 24% |
+| `lead_pursuit` | 15.5M | 27 | 7 | 22 | 4 | 11% |
+| | 40.4M | 23 | 8 | 17 | 12 | 21% |
+| `pure_pursuit` | 15.5M | 44 | 4 | 10 | 2 | 20% |
+| | 40.4M | 32 | 4 | 15 | 9 | 40% |
+| AMLB | 15.5M | 57 | 0 | 2 | 1 | 53% |
+| | 40.4M | 57 | 0 | 2 | 1 | 45% |
+
+Against E22@100 and AMLB unchanged (12 of E22's 13 kills on us with our nose > 90 deg off it: shot from behind, normal BFM). Against the pursuit bots no recovery of the collisions (17 / 15 of 60) and more timeouts (2-4 -> 9-12), fewer wins against `pure_pursuit` (44 -> 32). All 8 `lead_pursuit` kills on us with our nose 0-10 deg off it (the bot holding its nose on us just outside our 5 deg lock).
+
+**Passivity drift in Stage 1.4 (training curves, per-episode means per 5M window, 0 / 10 / 20 / 30 / 40M).** Correction (found 2026-10-22 while building Exp 24.1): the training metrics had no collision bucket, so `outcome/truncation` ("timeouts") below includes the collisions (fixed in `episode_metrics.py` from Exp 24.1 on). The real timeout share is `outcome/truncation` minus the collision share (-`collision_penalty` / 300): at 40M about 16.3 - 8.6 = ~7.7%, so the passivity is milder than first read and the collisions are the larger problem; the external checks (`classify`) always counted them apart.
+- timeouts 1.1 / 8.0 / 10.4 / 13.7 / 16.3% (defensive starts 0.9 / 20 / 26 / 26 / 31%); pool win rate 0.50 / 0.74 / 0.77 / 0.70 / 0.68; mean distance 13.9k / 14.6k / 15.1k / 15.0k / 15.3k ft;
+- `collision_penalty` -1.7 / -10.6 / -13.9 / -21.2 / -25.7 (about 0.6% -> 8.6% of the self-play episodes end in a collision), `proximity_penalty` -39 / -61 / -65 / -85 / -81;
+- `danger_penalty` -66 / -64 / -69 / -112 / -94, `offensive_reward` +8 / +25 / +10 / -42 / -43; `time_penalty` -11 / -14 / -15 / -16 / -15 (it is -0.025 per step, at most ~-67 per 180 s episode).
+
+Likely causes (analysis, not tested):
+1. Against an equal copy of itself, engaging is worth about 0 (+300 / -300 at even odds) minus a collision risk that costs both sides -300, while a timeout costs ~-15: not committing is the rational answer (the distance and the timeouts grow together).
+2. Under the 5 deg lock a frontal shot is a collision course: the 5-step hold in 500-3000 ft at ~1600 ft/s closure covers ~530 ft, so a failed shot ends close and pointed at the opponent; the 50 ft rule and the band shifted to 350 ft let the policy commit to such passes, and the failed ones become collisions.
+3. `danger_penalty` applies whenever the opponent's nose is within 30 deg, regardless of whether it can kill; in self-play the opponent points at us often (the penalty grew to -112) and staying away is the cheapest way to avoid it (`offensive_reward` turned negative).
+4. Nothing in the league punishes waiting: the pool fills with cautious copies, and the bots that cannot be waited out (the pursuit bots) are 2/8 of 5% = 1.25% of the episodes.
+
+**Planned for the next run (decided by the user, 2026-10-22; not implemented yet):** the bot mix inside bot episodes becomes **1/3 `lead_pursuit`, 1/3 `pure_pursuit`, 1/3 the six old bots** (1/18 each), instead of uniform over the 8 (1/8 each). Needs weighted bot sampling (a config key for per-bot weights; today `scripted_behaviors` draws uniformly). And the bot share of Stage 1.4's league episodes (`scripted_prob`) goes from 5% to **10%** (decided by the user, 2026-10-22). `scripted_prob` is only an env constructor argument today (default 0.05; the noise config can override it), not an experiment-config key, so it needs one, plus the weighted bot sampling above. **And a timeout penalty** (decided by the user, 2026-10-22): a fixed penalty for the learner when the episode is truncated (180 s timeout), so passivity is no longer nearly free (today only `time_penalty`, ~-15 per episode). Value to be decided in the design, -50 to -100 was suggested (a timeout counted as a mutual loss is the alternative). The bot change targets the collisions and the bot skill, the timeout penalty the passivity; tested together in the next run.
+
+### Exp 24.1: a timeout costs as much as a defeat, collisions -400, two thirds of the bot episodes against the pursuit bots, Stage 1.2 gate per bot, v2 chain from scratch
+
+**Status:** configured 2026-10-22 (designed with the user the same day, after Exp 24's Stage 1.4 checks). Configs `tasks/dogfight_sf_scratch/configs/exp24_1_stage1_{1_straight,2_mixed,4_stage4}.yaml` = the Exp 24 configs with the changes below; chain 1.1 -> 1.2 -> 1.4 from scratch. Local smoke test (Stage 1.1, 0.8M steps): training, bot evaluation and `final_policy.pt` fine.
+
+**Why:** in Exp 24's Stage 1.4 self-play the policy lost what Stage 1.2 had learned against the attacking bots (snapshots 15.5 / 40.4 / 50.3M against `pure_pursuit`: 44 / 32 / 20 wins of 60; collisions ~35% against both pursuit bots), self-play collisions rose from ~0.6% to ~9%, and real timeouts to ~8% (more from defensive starts). Causes (Exp 24, "Passivity drift"): against an equal copy of itself engaging is worth ~0 minus a shared collision risk while a timeout cost only ~-15; nothing in the league punishes waiting (the pursuit bots were 2/8 of 5% = 1.25% of the episodes).
+
+**Changes (all stages unless noted):**
+1. **`time_penalty` weight 1.0 -> 2.962963:** -0.0741 per step, -200 over a full 180 s episode (2700 steps); also charged in won episodes (a 600-step win: -44 instead of -15), so faster kills pay.
+2. **New `truncation_penalty`: -100** when the episode ends by time (not when it ends in that step anyway). With 1, a timeout costs -300 = a defeat. New reward component, weight 0 by default: configs that omit it keep their reward exactly (`OPTIONAL_REWARD_WEIGHTS`).
+3. **`collision_penalty` weight 3.0 -> 4.0 (-400):** with a timeout now as bad as a defeat, a collision at -300 would have cost nothing extra to a policy about to time out; -400 keeps it the worst outcome.
+4. **Bot draws (Stages 1.2 / 1.4, new key `scripted_weights`):** 1/3 `lead_pursuit`, 1/3 `pure_pursuit`, 1/3 the six old bots (1/18 each); was uniform 1/8.
+5. **Stage 1.4 bot share (new key `scripted_prob`): 15%** of the league episodes (was the env default 5%).
+6. **Stage 1.2 early exit (new key `min_bot_win_rate`):** every bot >= 90% over its 40 episodes (10 per start set), 3 evaluations in a row (was pooled >= 96%, which Exp 24 met with `lead_pursuit` at 85-90%).
+7. **Training metrics:** collisions get their own `outcome/collision` bucket instead of counting as `truncation` (a logging fix, the reward is unaffected).
+Rules, observation, network and hyperparameters as Exp 24 (5 deg lock, 50 ft swept collision, shifted proximity / CPA, `bot_wez`).
+
+**Hypothesis:** pricing passivity like a defeat and keeping the attacking bots in a sizeable share of the training removes the two drifts Exp 24's Stage 1.4 showed:
+- (a) Stage 1.4's real timeouts stay below 5% (Exp 24: ~8% at 40M) without a rise in collisions;
+- (b) Stage 1.4 keeps the bot skill: against the tuned `lead_pursuit` and `pure_pursuit` (the 60-episode check of Exp 24) at 50M and 100M at least 70% wins and fewer than 10% collisions (Exp 24 at 50.3M: 28-33% wins, ~35% collisions);
+- (c) self-play collisions stay below Exp 24's (~9% at 40-50M);
+- (d) against E22@100 and AMLB at least Exp 24's level (45-46 / 51-57 of 60), and head-on kills stay a minority.
+Disproved if Stage 1.4 still loses the pursuit bots (< 50% wins at 100M), if collisions do not fall, or if the time pressure produces reckless play (more defeats and crashes than Exp 24 against E22@100).
+
+**Risks:** (a) the stronger time penalty also charges Stage 1.1 / 1.2, so the chain is not a single-variable change against Exp 24 (accepted: six changes tested together, as decided); (b) a -300 timeout may push to early, risky commits (watch defeats and crashes); (c) the per-bot 90% gate may be slow to reach against the pursuit bots (the stage would run to its 100M cap).

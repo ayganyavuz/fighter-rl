@@ -72,6 +72,8 @@ def env_kwargs_from_config(cfg, pool_dir):
         cpa_zero_ft=cfg.cpa_zero_ft,
         scripted_behaviors=cfg.scripted_behaviors,
         bot_wez=cfg.bot_wez,
+        scripted_weights=cfg.scripted_weights,
+        **({} if cfg.scripted_prob is None else {"scripted_prob": cfg.scripted_prob}),
         # Stage 5: noise plan per episode from the ramp position (None = no noise, identical to before)
         noise_cfg=cfg.noise,
         noise_progress_path=progress_path(pool_dir) if cfg.noise is not None else "",
@@ -273,6 +275,7 @@ def main():
             os.path.join(run_dir, "early_exit.json"),
             bots=ee["bots"], every_steps=ee["every_steps"], episodes=ee.get("episodes", 10),
             consecutive=ee.get("consecutive", 3), min_win_rate=ee.get("min_win_rate", 1.0),
+            min_bot_win_rate=ee.get("min_bot_win_rate"),
             procs=args.eval_procs,
         )
         runner.register_observer(early_exit)

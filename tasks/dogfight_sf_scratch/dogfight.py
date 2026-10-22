@@ -90,7 +90,10 @@ class SelfPlayDogfightEnv(BaseEnv):
         "time_penalty": 1.0,
         "energy_trend_penalty": 1.0,
         "recovery_reward": 1.0,
+        "truncation_penalty": 0.0,
     }
+    # Added after most configs were written: a config may omit them (weight 0, the old reward).
+    OPTIONAL_REWARD_WEIGHTS = ("truncation_penalty",)
 
     # Rolling-window specific-energy trend penalty (Exp 11.8): penalizes a
     # sustained net loss of *own* specific energy (altitude + kinetic, not
@@ -313,6 +316,7 @@ class SelfPlayDogfightEnv(BaseEnv):
         noise_progress_path="",
         scripted_behaviors=None,
         bot_wez=False,
+        scripted_weights=None,
     ):
         # Action channels: (aileron, elevator, throttle, rudder). use_rudder=False restores the
         # original 3-dim interface (no rudder command; Exp 16 and earlier runs).
@@ -443,6 +447,14 @@ class SelfPlayDogfightEnv(BaseEnv):
         if not self.scripted_behaviors or bad:
             raise ValueError(f"scripted_behaviors must be a non-empty subset of the training bots, got {self.scripted_behaviors}")
         self.bot_wez = bool(bot_wez)
+        # Draw probabilities of scripted_behaviors (None = uniform), Exp 24.1
+        if scripted_weights is None:
+            self.scripted_probs = None
+        else:
+            w = np.asarray(scripted_weights, dtype=float)
+            if w.shape != (len(self.scripted_behaviors),) or (w < 0).any() or w.sum() <= 0:
+                raise ValueError("scripted_weights must give one non-negative weight per scripted behavior")
+            self.scripted_probs = w / w.sum()
         # The behavior actually flown this episode (== opponent_behavior unless
         # "mixed", which resolves per episode in _task_reset).
         self._active_opponent_behavior = (
@@ -567,6 +579,7 @@ class SelfPlayDogfightEnv(BaseEnv):
                 "time_penalty": 0.0,
                 "energy_trend_penalty": 0.0,
                 "recovery_reward": 0.0,
+                "truncation_penalty": 0.0,
                 # Telemetry-only marker (not a weighted reward, not added to the
                 # returned reward): set to 1.0 on the step the league opponent
                 # flies into the ground, so the metrics callback can classify the
@@ -687,7 +700,7 @@ class SelfPlayDogfightEnv(BaseEnv):
         if self.dummy_opponent or self._is_mixed_league_scripted:
             self._dummy_alt_target = self.fdms["agent_2"]["position/h-sl-ft"]
             if self.opponent_behavior == "mixed" or self._is_mixed_league_scripted:
-                self._active_opponent_behavior = str(np.random.choice(self.scripted_behaviors))
+                self._active_opponent_behavior = str(np.random.choice(self.scripted_behaviors, p=self.scripted_probs))
             else:
                 self._active_opponent_behavior = self.opponent_behavior
             # Per-episode state for the stateful behaviors. jinking: piecewise-
@@ -1712,6 +1725,11 @@ class SelfPlayDogfightEnv(BaseEnv):
 
             if fdm.get_sim_time() > self._time_limit_s:
                 truncations[agent_id] = True
+                # Exp 24.1: a fixed penalty when the episode runs out of time (not when it ends in this step anyway)
+                if not terminations[agent_id]:
+                    trunc_p = -100.0 * self.reward_weights.get("truncation_penalty", 0.0)
+                    step_reward += trunc_p
+                    self.reward_components[agent_id]["truncation_penalty"] = trunc_p
 
             rewards[agent_id] += step_reward
 

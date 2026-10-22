@@ -47,6 +47,12 @@ class DogfightExperimentConfig:
     # Bots score kills with our rule (their kill counter runs in every bot episode, as symmetric_wez in league mode);
     # False = bots never win (Exp 23 and earlier). Also applied to the bot cells of eval_matchups / the early exit.
     bot_wez: bool = False
+    # Draw probabilities of scripted_behaviors (same order, normalised); None = uniform. Exp 24.1: 1/3 lead_pursuit,
+    # 1/3 pure_pursuit, 1/3 over the six old bots.
+    scripted_weights: list[float] | None = None
+    # League mode: share of the episodes played against a bot instead of a pool snapshot. None = the env default
+    # (0.05, or the noise config's); Exp 24.1 uses 0.15.
+    scripted_prob: float | None = None
     # "random" | "neutral" | "offensive" | "defensive" | "mixed" -- which
     # _get_initial_conditions geometry each episode starts from. "mixed" (Exp
     # 11.9+) samples per-reset using SelfPlayDogfightEnv.IC_MIXED_WEIGHTS.
@@ -138,6 +144,10 @@ class DogfightExperimentConfig:
 
     def __post_init__(self):
         expected = set(SelfPlayDogfightEnv.DEFAULT_REWARD_WEIGHTS)
+        # Components added after the configs were written default to weight 0 when a config omits them
+        # (truncation_penalty, Exp 24.1), so every earlier config keeps its exact reward.
+        for key in SelfPlayDogfightEnv.OPTIONAL_REWARD_WEIGHTS:
+            self.reward_weights.setdefault(key, 0.0)
         actual = set(self.reward_weights)
         if actual != expected:
             raise ValueError(
@@ -178,6 +188,12 @@ class DogfightExperimentConfig:
         if self.scripted_behaviors is not None and (
                 not self.scripted_behaviors or not set(self.scripted_behaviors) <= set(training_bots)):
             raise ValueError(f"scripted_behaviors must be a non-empty list of {training_bots}, got {self.scripted_behaviors!r}")
+        if self.scripted_weights is not None:
+            n_bots = len(self.scripted_behaviors or SelfPlayDogfightEnv.SCRIPTED_BEHAVIORS)
+            if len(self.scripted_weights) != n_bots or min(self.scripted_weights) < 0 or sum(self.scripted_weights) <= 0:
+                raise ValueError(f"scripted_weights must be {n_bots} non-negative weights with a positive sum")
+        if self.scripted_prob is not None and not 0.0 <= self.scripted_prob <= 1.0:
+            raise ValueError("scripted_prob must be in [0, 1]")
         if self.obs_version not in ("v1", "v2", "v3"):
             raise ValueError(f"obs_version '{self.obs_version}' not in ('v1', 'v2', 'v3')")
         if self.collision_risk not in ("ttc", "cpa"):
@@ -185,7 +201,7 @@ class DogfightExperimentConfig:
         if self.engagement_rules not in ("v1", "v2"):
             raise ValueError(f"engagement_rules '{self.engagement_rules}' not in ('v1', 'v2')")
         if self.early_exit is not None:
-            unknown = set(self.early_exit) - {"bots", "every_steps", "episodes", "consecutive", "min_win_rate"}
+            unknown = set(self.early_exit) - {"bots", "every_steps", "episodes", "consecutive", "min_win_rate", "min_bot_win_rate"}
             if unknown:
                 raise ValueError(f"early_exit: unknown keys {sorted(unknown)}")
             bots = self.early_exit.get("bots")

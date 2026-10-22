@@ -190,13 +190,21 @@ class BotEvalObserver(AlgoObserver):
             self._poll()
 
 
-def all_won(cells, min_win_rate=1.0):
+def all_won(cells, min_win_rate=1.0, min_bot_win_rate=None):
     """(passed, win_rate) over every evaluated episode of `cells`; passed needs a pooled win
-    rate >= min_win_rate and, at the default 1.0, every single cell fully won."""
+    rate >= min_win_rate and, at the default 1.0, every single cell fully won. min_bot_win_rate
+    (Exp 24.1): also every opponent's own win rate (its cells pooled over the start sets) >= it."""
     wins = sum(c["counts"].get("victory", 0) for c in cells)
     total = sum(sum(c["counts"].values()) for c in cells)
     rate = wins / total if total else 0.0
-    return rate >= min_win_rate, rate
+    passed = rate >= min_win_rate
+    if min_bot_win_rate is not None:
+        per_bot = {}
+        for c in cells:
+            w, n = per_bot.get(c["opponent_label"], (0, 0))
+            per_bot[c["opponent_label"]] = (w + c["counts"].get("victory", 0), n + sum(c["counts"].values()))
+        passed = passed and all(n and w / n >= min_bot_win_rate for w, n in per_bot.values())
+    return passed, rate
 
 
 class EarlyExitObserver(BotEvalObserver):
@@ -207,16 +215,17 @@ class EarlyExitObserver(BotEvalObserver):
     marker file records why the stage stopped."""
 
     def __init__(self, snapshot_dir, out_dir, config_name, marker_path, *, bots, every_steps, episodes,
-                 consecutive, min_win_rate, procs, policy_id=0):
+                 consecutive, min_win_rate, procs, policy_id=0, min_bot_win_rate=None):
         super().__init__(snapshot_dir, out_dir, config_name, every_steps, episodes, procs, policy_id, bots=bots)
         self.marker_path = marker_path
         self.consecutive = consecutive
         self.min_win_rate = min_win_rate
+        self.min_bot_win_rate = min_bot_win_rate
         self.streak = 0
         self.exited = False
 
     def _on_cells(self, cells, steps):
-        passed, rate = all_won(cells, self.min_win_rate)
+        passed, rate = all_won(cells, self.min_win_rate, self.min_bot_win_rate)
         self.streak = self.streak + 1 if passed else 0
         log.info(f"[early_exit] @{steps}: win rate {rate:.3f} vs {self.bots}, streak {self.streak}/{self.consecutive}")
         log_scalars({"early_exit/win_rate": rate, "early_exit/streak": self.streak}, "early_exit/env_steps", steps)
@@ -224,6 +233,7 @@ class EarlyExitObserver(BotEvalObserver):
             self.exited = True
             with open(self.marker_path, "w") as f:
                 json.dump({"env_steps": steps, "win_rate": rate, "consecutive": self.consecutive,
-                           "bots": self.bots, "min_win_rate": self.min_win_rate}, f, indent=1)
+                           "bots": self.bots, "min_win_rate": self.min_win_rate,
+                           "min_bot_win_rate": self.min_bot_win_rate}, f, indent=1)
             log.info(f"[early_exit] {self.consecutive} evaluations in a row at >= {self.min_win_rate}: stopping the stage")
             self._runner.cfg.train_for_env_steps = 0  # _should_end_training fires on the next iteration

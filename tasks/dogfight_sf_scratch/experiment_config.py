@@ -110,6 +110,10 @@ class DogfightExperimentConfig:
     # Collision radius (ft), tested on the closest approach within each step. None = the original rule, < 200 ft at
     # the step end (Exp 23 and earlier); Exp 24 uses 50.
     collision_radius_ft: float | None = None
+    # Collision radius of every evaluation (eval_matchups: the early-exit gates and the final bot evaluation;
+    # eval_han; watch.py) when it differs from training's. None = collision_radius_ft. Exp 24.2: trains at 200 ft,
+    # evaluates at 50 ft (a safety margin learnt in training).
+    eval_collision_radius_ft: float | None = None
     # proximity_penalty distances: the band runs from 0 at proximity_outer_ft to full at proximity_inner_ft, the CPA
     # warning from 0 at a cpa_zero_ft miss to full at cpa_full_ft. None = the env defaults 200 / 500 / 200 / 800 ft
     # (made for the 200 ft collision); Exp 24 shifts them by -150 ft to 50 / 350 / 50 / 650 for its 50 ft radius.
@@ -141,6 +145,10 @@ class DogfightExperimentConfig:
     # episode_time_s, retarget_s, target_mix). None = 1v1 (DogfightSFEnv). Needs league and v2 rules.
     team: dict | None = None
     notes: str = ""
+
+    def eval_radius_ft(self):
+        """The collision radius evaluations use (eval_collision_radius_ft, else the training one)."""
+        return self.collision_radius_ft if self.eval_collision_radius_ft is None else self.eval_collision_radius_ft
 
     def __post_init__(self):
         expected = set(SelfPlayDogfightEnv.DEFAULT_REWARD_WEIGHTS)

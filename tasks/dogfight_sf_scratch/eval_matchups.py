@@ -123,7 +123,8 @@ def play_cell(task):
         opp_lock_deg=cfg.opp_lock_deg if opts.get("opp_lock_deg") is None else float(opts["opp_lock_deg"]),
         proximity_all_aspects=cfg.proximity_all_aspects,
         collision_risk=cfg.collision_risk,
-        collision_radius_ft=cfg.collision_radius_ft if opts.get("collision_radius_ft") is None else float(opts["collision_radius_ft"]),
+        collision_radius_ft=(cfg.eval_radius_ft() if opts.get("collision_radius_ft") is None
+                             else float(opts["collision_radius_ft"])),
         proximity_inner_ft=cfg.proximity_inner_ft, proximity_outer_ft=cfg.proximity_outer_ft,
         cpa_full_ft=cfg.cpa_full_ft, cpa_zero_ft=cfg.cpa_zero_ft,
         bot_wez=cfg.bot_wez,

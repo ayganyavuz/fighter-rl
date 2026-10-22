@@ -125,7 +125,7 @@ def main():
         offensive_gate_outer_ft=cfg.offensive_gate_outer_ft, offensive_gate_span_ft=cfg.offensive_gate_span_ft,
         ic_mode=args.ic, temporal_stack_lags=cfg.temporal_stack_lags, obs_version=cfg.obs_version,
         use_rudder=cfg.use_rudder, tracking_steps_to_win=cfg.tracking_steps_to_win, engagement_rules=cfg.engagement_rules, opp_lock_deg=cfg.opp_lock_deg, proximity_all_aspects=cfg.proximity_all_aspects, collision_risk=cfg.collision_risk, legacy_obs=legacy or None,
-        collision_radius_ft=cfg.collision_radius_ft, proximity_inner_ft=cfg.proximity_inner_ft,
+        collision_radius_ft=cfg.eval_radius_ft(), proximity_inner_ft=cfg.proximity_inner_ft,
         proximity_outer_ft=cfg.proximity_outer_ft, cpa_full_ft=cfg.cpa_full_ft, cpa_zero_ft=cfg.cpa_zero_ft,
         bot_wez=cfg.bot_wez,
     )

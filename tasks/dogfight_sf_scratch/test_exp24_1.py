@@ -88,6 +88,20 @@ def test_collision_outcome_bucket():
     assert out["outcome/truncation"] == 1.0 and out["outcome/collision"] == 0.0
 
 
+def test_eval_collision_radius():
+    """Exp 24.2 trains at 200 ft and evaluates at 50 ft: the training env gets collision_radius_ft, every
+    evaluation (eval_matchups, eval_han, watch) eval_radius_ft(); configs without the key evaluate as they train."""
+    cfg = load_experiment_config("exp24_2_stage1_2_mixed", eval_only=True)
+    assert (cfg.collision_radius_ft, cfg.eval_radius_ft()) == (200.0, 50.0)
+    assert load_experiment_config("exp24_1_stage1_2_mixed", eval_only=True).eval_radius_ft() == 50.0
+    assert load_experiment_config("exp21_stage1_4_stage4", eval_only=True).eval_radius_ft() is None
+    from pathlib import Path
+
+    here = Path(__file__).parent
+    for name in ("eval_matchups.py", "eval_han.py", "watch.py"):  # read, not imported: watch.py needs the Rerun venv
+        assert "eval_radius_ft()" in (here / name).read_text(), name
+
+
 if __name__ == "__main__":
     for name, fn in list(globals().items()):
         if name.startswith("test_") and callable(fn):

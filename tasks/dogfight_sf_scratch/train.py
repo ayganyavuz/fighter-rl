@@ -38,6 +38,7 @@ from tasks.dogfight_sf_scratch.bot_eval import BotEvalObserver, EarlyExitObserve
 from tasks.dogfight_sf_scratch.league import LeagueSnapshotObserver, NoiseProgressObserver, export_latest_checkpoint
 from tasks.dogfight_sf_scratch.noise_wiring import progress_path, seed_legacy_opponents, write_progress
 from tasks.dogfight_sf_scratch.model import register_dogfight_model
+from tasks.dogfight_sf_scratch.pool_gate import PoolGate
 from tasks.run_metadata import write_run_metadata
 
 ENV_NAME = "dogfight"
@@ -223,6 +224,12 @@ def main():
     os.makedirs(snapshot_dir, exist_ok=True)
     os.makedirs(os.path.join(run_dir, "dogfight_run"), exist_ok=True)
 
+    gate = None
+    if cfg.pool_gate is not None:  # pool_gate.py: snapshots and seed opponents must beat the Han tree to join the pool
+        gate = PoolGate(run_dir, args.experiment_yaml, cfg.pool_gate["min_win"],
+                        cfg.pool_gate.get("workers", args.eval_procs), cfg.pool_gate.get("ic_episodes"), log=print,
+                        seed_min_win=cfg.pool_gate.get("seed_min_win"))
+
     if cfg.league:
         # Seed the pool with the warm-start policy as-is (reset_log_std only
         # re-inflates the learner), mirroring ppo_training's snap_000000000000.zip.
@@ -230,8 +237,14 @@ def main():
         if cfg.team is not None:  # the learner's own start: team inputs zeroed (model.py)
             seed = team_start_policy(seed, cfg.temporal_stack_lags or DEFAULT_LAGS)
         seed.save_pt(os.path.join(pool_dir, "snap_000000000000.pt"))
-        if cfg.league_extra_seeds:  # clean-trained "legacy" opponents (Stage 5 pool, STAGE5_DESIGN.md section 7)
-            seed_legacy_opponents(pool_dir, cfg.league_extra_seeds, _activation_name(cfg))
+        extras = cfg.league_extra_seeds
+        if gate is not None:
+            # the same test as for the snapshots, once, with every core idle; the init policy is only scored
+            scores = gate.check(list(extras) + [cfg.init_from_checkpoint], workers=args.num_workers,
+                                exempt=[cfg.init_from_checkpoint])
+            extras = [p for p in extras if scores[p][1]]
+        if extras:  # clean-trained "legacy" opponents (Stage 5 pool, STAGE5_DESIGN.md section 7)
+            seed_legacy_opponents(pool_dir, extras, _activation_name(cfg))
         if cfg.noise is not None:
             write_progress(progress_path(pool_dir), 0)
 
@@ -262,7 +275,7 @@ def main():
     sf_cfg = parse_full_cfg(parser, argv=sf_argv)
     sf_cfg, runner = make_runner(sf_cfg)
     runner.register_observer(
-        LeagueSnapshotObserver(snapshot_dir, cfg.league_snapshot_freq, _activation_name(cfg))
+        LeagueSnapshotObserver(snapshot_dir, cfg.league_snapshot_freq, _activation_name(cfg), gate=gate)
     )
     if cfg.noise is not None:
         runner.register_observer(NoiseProgressObserver(progress_path(pool_dir)))
@@ -287,7 +300,7 @@ def main():
     status = runner.init()
     if status == ExperimentStatus.SUCCESS:
         status = runner.run()
-    for observer in (bot_eval, early_exit):
+    for observer in (gate, bot_eval, early_exit):
         if observer is not None:
             observer.finish()
     # The next stage warm-starts from this file (init_from_checkpoint).

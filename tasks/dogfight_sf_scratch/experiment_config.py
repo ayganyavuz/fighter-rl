@@ -138,6 +138,12 @@ class DogfightExperimentConfig:
     # step 0 as clean-trained "legacy" opponents (snap_legacy_<name>.zip), next to the
     # init_from_checkpoint snapshot. Their obs layout must match the learner's.
     league_extra_seeds: list[str] = field(default_factory=list)
+    # Pool gate (pool_gate.py, Exp 23.1): a league snapshot joins the opponent pool only if it wins >= `min_win` of its
+    # games against the Han decision tree (clean env, training rules); the league_extra_seeds get the same test before
+    # training (with seed_min_win, default min_win: the seeds are there for variety, so their bar can be lower).
+    # Keys: min_win (0-1], seed_min_win, workers (processes of the background evaluation, default --eval-procs),
+    # ic_episodes (start sets and episodes per Han variant, default pool_gate.IC_EPISODES). None = every snapshot joins.
+    pool_gate: dict | None = None
     # Team training (Exp 22, TEAM_TRAINING_DESIGN.md): N blue learners (shared policy, Sample Factory
     # multi-agent, team_env_wrapper.TeamDogfightSFEnv) against M red aircraft flown by the league.
     # Keys: scenarios ({"2v1": weight, ...}, drawn per episode) plus TeamDogfightEnv arguments
@@ -218,6 +224,18 @@ class DogfightExperimentConfig:
                 raise ValueError(f"early_exit.bots must be 'all' or a non-empty list of {valid}, got {bots!r}")
             if self.early_exit.get("every_steps", 0) % self.league_snapshot_freq:
                 raise ValueError("early_exit.every_steps must be a multiple of league_snapshot_freq")
+        if self.pool_gate is not None:
+            unknown = set(self.pool_gate) - {"min_win", "seed_min_win", "workers", "ic_episodes"}
+            if unknown:
+                raise ValueError(f"pool_gate: unknown keys {sorted(unknown)}")
+            if not self.league:
+                raise ValueError("pool_gate needs league mode")
+            if self.team is not None:
+                raise ValueError("pool_gate is for 1v1 runs (no team)")
+            for key in ("min_win", "seed_min_win"):
+                if key in self.pool_gate or key == "min_win":
+                    if not 0.0 < float(self.pool_gate.get(key, -1)) <= 1.0:
+                        raise ValueError(f"pool_gate.{key} must be in (0, 1]")
         if self.team is not None:
             allowed = {"scenarios", "red_anchor_paths", "red_mix", "team_kill_share", "team_death_share",
                        "team_win_bonus", "episode_time_s", "retarget_s", "target_mix"}
@@ -260,7 +278,7 @@ def load_experiment_config(name_or_path: str, eval_only: bool = False) -> Dogfig
     raw["activation_fn"] = ACTIVATIONS[raw["activation_fn"]]
     if eval_only:
         for key in ("init_from_checkpoint", "league", "symmetric_wez", "reset_log_std", "league_extra_seeds", "team",
-                    "noise"):
+                    "noise", "pool_gate"):
             raw.pop(key, None)
     return DogfightExperimentConfig(**raw)
 

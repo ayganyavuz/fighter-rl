@@ -55,15 +55,18 @@ def export_latest_checkpoint(checkpoint_dir, out_path, activation="relu"):
 
 
 class LeagueSnapshotObserver(AlgoObserver):
-    def __init__(self, pool_dir, snapshot_freq, activation="relu", policy_id=0):
+    def __init__(self, pool_dir, snapshot_freq, activation="relu", policy_id=0, gate=None):
         self.pool_dir = pool_dir
         self.snapshot_freq = snapshot_freq
         self.activation = activation
         self.policy_id = policy_id
+        self.gate = gate  # pool_gate.PoolGate or None: snapshots then join the pool only once they pass it
         self.next_boundary = None  # set on the first step (handles resumed runs)
         self.pending = None  # boundary whose checkpoint we're waiting for
 
     def on_training_step(self, runner: Runner, training_iteration_since_resume: int) -> None:
+        if self.gate is not None:
+            self.gate.poll()
         steps = runner.env_steps.get(self.policy_id, 0)
         if self.next_boundary is None:
             self.next_boundary = (steps // self.snapshot_freq + 1) * self.snapshot_freq
@@ -81,9 +84,14 @@ class LeagueSnapshotObserver(AlgoObserver):
         for path in sorted(glob.glob(os.path.join(checkpoint_dir, "checkpoint_*.pth")), reverse=True):
             if _checkpoint_env_steps(path) < self.pending:
                 break  # newest first: nothing newer than the boundary yet
-            out = os.path.join(self.pool_dir, f"snap_{_checkpoint_env_steps(path):012d}.pt")
+            name = f"snap_{_checkpoint_env_steps(path):012d}.pt"
+            out = os.path.join(self.pool_dir if self.gate is None else self.gate.staging_dir, name)
             env_steps = export_checkpoint(path, out, self.activation)
-            log.info(f"[league] snapshotted learner @ {env_steps} env steps into pool -> {out}")
+            if self.gate is None:
+                log.info(f"[league] snapshotted learner @ {env_steps} env steps into pool -> {out}")
+            else:  # the gate moves it into the pool (or to pool_rejected) once the evaluation is in
+                log.info(f"[league] snapshotted learner @ {env_steps} env steps -> pool gate ({out})")
+                self.gate.submit(os.path.splitext(name)[0], out, os.path.join(self.pool_dir, name))
             self.pending = None
             return
 

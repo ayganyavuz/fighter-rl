@@ -1,4 +1,4 @@
-=== TEST EDİLEN MODEL: E17_s12 ===
+ === TEST EDİLEN MODEL: E17_s12 ===
 deterministic=True
 
 ==========================================================

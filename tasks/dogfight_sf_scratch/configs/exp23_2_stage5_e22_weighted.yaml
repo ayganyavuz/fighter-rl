@@ -1,0 +1,90 @@
+name: exp23_2_stage5_e22_weighted
+reward_weights:
+  survival_reward: 0.0
+  g_limit_penalty: 1.0
+  action_penalty: 1.0
+  offensive_reward: 1.0
+  delta_energy_reward: 0.1
+  distance_reward: 0.0  # Exp 17: no closing reward after Stage 1.1
+  wez_reward: 1.0
+  crash_penalty: 3.0  # Exp 19: x3 (+-300 / -300)
+  out_of_bounds_penalty: 1.0
+  victory_reward: 3.0  # Exp 19: x3 (+-300 / -300)
+  defeat_penalty: 3.0  # Exp 19: x3 (+-300 / -300)
+  danger_penalty: 1.0
+  collision_penalty: 3.0  # Exp 19: x3 (+-300 / -300)
+  proximity_penalty: 1.0
+  roll_penalty: 5.0  # Exp 17: raised from 1.0
+  low_altitude_penalty: 1.0
+  time_penalty: 1.0
+  energy_trend_penalty: 1.0
+  recovery_reward: 1.0
+  truncation_penalty: 1.0  # Exp 24.1's component: -100 when the episode runs out of time (with the time penalty ~-167 per full episode vs -300 for a defeat)
+offensive_gate_outer_ft: 30000.0
+offensive_gate_span_ft: 24000.0
+activation_fn: relu
+net_arch:
+  pi: [256, 128, 64]
+  vf: [256, 256, 128]
+lr: 0.0003
+n_steps: 1024
+n_epochs: 5
+batch_size: 16384
+gamma: 0.99
+num_vec_envs: 256
+clip_reward: 10.0
+temporal_stack_lags: [100, 50, 2, 1, 0]
+ent_coef: 0.003  # Exp 15 ran 0.001; Exp 17 raises it (see EXPERIMENTS.md, Exp 17 third change)
+total_timesteps: 100000000
+dummy_opponent: false
+opponent_behavior: straight  # ignored in league mode
+ic_mode: mixed
+init_from_checkpoint: tasks/dogfight_sf_scratch/eval_pool/targets/e22_100M.pt
+league: true
+league_snapshot_freq: 5000000
+symmetric_wez: true
+reset_log_std: null  # start from the loaded policy as is (as Exp 22 / Exp 23)
+action_bound_penalty: 0.1  # Exp 17: -0.1 * sum max(0,|raw|-1)^2 on aileron / elevator / rudder
+engagement_rules: v2  # Exp 19: nose-based ATA, 500-3000 ft / 3 deg kill cone, graded WEZ reward and danger
+obs_version: v3  # Exp 19: nose-based ATA / AA + tanh(ATA / 8 deg) features
+tracking_steps_to_win: 5  # Exp 19: 5 consecutive kill-cone steps (Exp 17: 16)
+opp_lock_deg: 45  # Exp 20: no kill and no WEZ reward while the opponent's nose is within 45 deg of us (ramp 45 -> 55; Exp 19: 10 -> 20)
+proximity_all_aspects: true  # Exp 20: the 200-500 ft proximity penalty (0 -> -10 per step) also when we are behind the opponent
+collision_risk: cpa  # Exp 21: closest-point-of-approach warning (onset 5 s, 200 -> 800 ft) in any geometry, replaces the mutual head-on TTC term
+league_extra_seeds:
+  - tasks/dogfight_sf_scratch/eval_pool/targets/e21_s14.pt
+  - tasks/dogfight_sf_scratch/eval_pool/targets/e22_150M.pt
+  - tasks/dogfight_sf_scratch/eval_pool/targets/e19_s14.pt
+  - tasks/dogfight_sf_scratch/eval_pool/targets/e17b_s14.pt  # the older Exp 17b line: variety (weighted by its Han score, 0.02 at worst)
+  - tasks/dogfight_sf_scratch/eval_pool/targets/e17b_s14_50M.pt
+pool_gate:  # Exp 23.2: every snapshot and seed opponent is still played against the Han tree (clean, training rules) but none is rejected: the score only sets its sampling weight
+  min_win: 0.0
+  seed_min_win: 0.0
+  weighting: {base: 0.5, floor: 0.02}  # an opponent is drawn with weight max(Han win - 0.5, 0.02): 78% -> 0.28, 61% -> 0.11, <= 52% -> 0.02 (about 0.6% of the league games)
+bot_wez: true  # Exp 24: every bot has the kill rule too (a bot hold of the 3 deg cone for 5 steps is our defeat); Exp 23: bots never scored
+scripted_behaviors: [straight, weaving, defensive, aggressive, jinking, break_extend, pure_pursuit, lead_pursuit]  # Exp 24: + the pursuit attackers
+scripted_weights: [1, 1, 1, 1, 1, 1, 6, 6]  # Exp 24.1: 1/3 pure_pursuit, 1/3 lead_pursuit, 1/3 the six old bots
+noise:  # Stage 5 (STAGE5_DESIGN.md sections 3-7 and 11), the Exp 14.2 schedule: ramp 50M, ent_coef 0.003, wind 10 kts
+  sensor_eps_max: 0.1
+  sensor_beta_max: 0.1
+  wind_sigma_kts_max: 10.0
+  ramp_steps: 50000000
+  severity_stage_steps: [12500000, 25000000, 37500000, 50000000]
+  delay_stage_steps: [16666667, 33333333]
+  scripted_prob: 0.20  # share of the league episodes against a bot (Exp 23: 0.08, Exp 24.1: 0.15); in noise runs the env takes it from this block
+notes: >
+  Exp 23.1 = Exp 23 (e22 arm: Stage 5 noise training of the v2 line from e22_100M, Exp 14.2's recipe, 100M steps) plus TWO
+  changes tested together (decided by the user, so the result cannot say which one did what; Exp 23's training showed
+  ~37-47% real timeouts): (1) truncation_penalty 1.0 (-100 when the episode ends by time, Exp 24.1's component, not its
+  -300 "timeout = defeat" weight: collisions rose there), and (2) the pool gate: every league snapshot (every 5M steps) is first played against the Han decision tree in the clean env under
+  the training rules (v2, opponent lock 45, 50 ft collisions, 180 s; 8 variants x 100 paired starts, background
+  `eval_han`) and joins the opponent pool only if it wins >= 60%; rejected ones stay in pool_rejected/ for evaluation.
+  The league_extra_seeds get the same test once before training at 50% (their job is variety; the init policy is only
+  scored). Everything else is
+  identical to exp23_stage5_e22, so the comparison isolates the gate (single seed per arm).
+  Exp 23.2 on top: the 60% / 50% admission bars are gone (min_win 0, seed_min_win 0: every snapshot and seed joins) and the league
+  opponent is no longer drawn uniformly but with weight max(Han win - 0.5, 0.02) (pool_weights.py,
+  <run_dir>/pool_weights.json, rewritten by the gate), so a weak opponent stays in the pool at the 0.02 floor, and Exp 24's attacking bots join the scripted share: pure_pursuit and
+  lead_pursuit with the six old bots (1/3, 1/3, 1/3), bot_wez lets a bot kill, 20% of the league episodes are bot episodes
+  (noise.scripted_prob: in noise runs the env takes the share from the noise block, not from the top-level scripted_prob).
+  Decisions and weights: <run_dir>/pool_gate.jsonl, pool_weights.json.

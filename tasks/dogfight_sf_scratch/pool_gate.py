@@ -22,6 +22,7 @@ import subprocess
 import sys
 
 from tasks.dogfight.eval_han import VARIANTS
+from tasks.dogfight_sf_scratch import pool_weights
 
 WIN = ("victory", "opp_crash")
 SEED_BASE = 20261017  # the base of the Exp 23 grids: the same starts as the bridge results
@@ -62,7 +63,7 @@ def eval_command(spec_path, out_path, workers):
 
 class PoolGate:
     def __init__(self, run_dir, config_name, min_win, workers, ic_episodes=None, launch=subprocess.Popen,
-                 run=subprocess.run, log=print, seed_min_win=None):
+                 run=subprocess.run, log=print, seed_min_win=None, weighting=None, weights_file=None):
         self.run_dir = run_dir
         self.config_name = config_name
         self.min_win = float(min_win)
@@ -77,6 +78,11 @@ class PoolGate:
         self.record_path = os.path.join(run_dir, "pool_gate.jsonl")
         for d in (self.work_dir, self.staging_dir, self.rejected_dir):
             os.makedirs(d, exist_ok=True)
+        # Exp 23.2 weighted sampling: {"base": 0.5, "floor": 0.02} -> the pool file's weight is max(win - base, floor), written to
+        # weights_file (pool_weights.py) for the env workers; None = every pool file is drawn uniformly.
+        self.weighting = dict(weighting) if weighting else None
+        self.weights_file = weights_file
+        self.weights = {}  # pool file name -> weight
         self.queue = []  # (label, staged path, pool path)
         self.running = None  # (process, label, staged path, pool path, out jsonl)
         self.closing = False  # set by finish()
@@ -103,6 +109,20 @@ class PoolGate:
         rate = wins / n
         return rate, rate >= (self.min_win if min_win is None else min_win), "ok"
 
+    def _set_weight(self, pool_name, rate):
+        """Weight of a pool file from its win rate (None, an unscored admission: the median of the others)."""
+        if self.weighting is None or self.weights_file is None:
+            return
+        base, floor = self.weighting.get("base", 0.5), self.weighting.get("floor", 0.02)
+        if rate is None:
+            others = list(self.weights.values())
+            self.weights[pool_name] = float(sorted(others)[len(others) // 2]) if others else floor
+        else:
+            self.weights[pool_name] = pool_weights.weight_of(rate, base, floor)
+        pool_weights.write_weights(self.weights_file, self.weights)
+        p = [w / sum(self.weights.values()) for w in self.weights.values()]
+        self.log(f"[pool_gate] sampling weights: {len(p)} opponents, effective pool size {pool_weights.effective_size(p):.1f}")
+
     # ------------------------------------------------------------------ pre-training check of the seed opponents
     def check(self, paths, workers=None, exempt=()):
         """Blocking: score every policy in `paths` (a single evaluation). Returns {path: (win rate or None, admitted)};
@@ -117,6 +137,8 @@ class PoolGate:
             if path in exempt:
                 admitted = True
             result[path] = (rate, admitted)
+            if admitted:  # the init policy is the pool's step-0 snapshot, a seed opponent snap_legacy_<name>
+                self._set_weight("snap_000000000000.pt" if path in exempt else f"snap_legacy_{label}.pt", rate)
             self._record(kind="seed", label=label, path=path, win=rate, min_win=self.seed_min_win, admitted=admitted,
                          exempt=path in exempt, note=reason)
             self.log(f"[pool_gate] seed {label}: win {'n/a' if rate is None else f'{100 * rate:.1f}%'} -> "
@@ -152,6 +174,8 @@ class PoolGate:
                 rate, admitted, reason = None, True, f"evaluation failed (exit {proc.returncode}): admitted"
             target = pool if admitted else os.path.join(self.rejected_dir, os.path.basename(staged))
             os.replace(staged, target)
+            if admitted:
+                self._set_weight(os.path.basename(pool), rate)
             self._record(kind="snapshot", label=label, win=rate, min_win=self.min_win, admitted=admitted, note=reason)
             self.log(f"[pool_gate] {label}: win {'n/a' if rate is None else f'{100 * rate:.1f}%'} -> "
                      f"{'ADDED to the pool' if admitted else 'REJECTED (kept in pool_rejected)'} ({reason})")
@@ -168,6 +192,7 @@ class PoolGate:
             self.poll()
         for label, staged, pool in self.queue:
             os.replace(staged, pool)
+            self._set_weight(os.path.basename(pool), None)
             self._record(kind="snapshot", label=label, win=None, min_win=self.min_win, admitted=True,
                          note="training ended before the evaluation: admitted")
         self.queue = []

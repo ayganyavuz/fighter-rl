@@ -1,0 +1,65 @@
+"""Weighted opponent sampling for the league pool (Exp 23.2). No Sample Factory, no heavy imports: the env workers import it.
+
+The gate (pool_gate.PoolGate) writes <run_dir>/pool_weights.json, {pool file name: weight}; every env worker reads it at each
+reset (re-read only when the file changed) and draws the episode's opponent with those weights instead of uniformly. A weight is
+`max(score - base, floor)` of the opponent's Han win rate: with base 0.5 and floor 0.02 a 78% opponent weighs 0.28, a 61% one
+0.11, one at or under 52% only 0.02 (seen rarely, not never). A pool file without a weight gets the median of the others.
+"""
+
+import json
+import os
+
+import numpy as np
+
+_CACHE = {}  # path -> (mtime, {name: weight})
+
+
+def weights_path(pool_dir):
+    """<run_dir>/pool_weights.json for the pool dir <run_dir>/opponent_pool"""
+    return os.path.join(os.path.dirname(os.path.normpath(pool_dir)), "pool_weights.json")
+
+
+def weight_of(score, base=0.5, floor=0.02):
+    return max(float(score) - base, floor)
+
+
+def write_weights(path, weights):
+    tmp = path + ".tmp"  # atomic: workers read the file while the gate rewrites it
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(weights, f, indent=1)
+    os.replace(tmp, path)
+
+
+def read_weights(path):
+    try:
+        mtime = os.path.getmtime(path)
+        if path in _CACHE and _CACHE[path][0] == mtime:
+            return _CACHE[path][1]
+        with open(path, encoding="utf-8") as f:
+            weights = json.load(f)
+        _CACHE[path] = (mtime, weights)
+        return weights
+    except (OSError, ValueError):
+        return {}  # missing / mid-replace: the caller falls back to uniform
+
+
+def probabilities(paths, weights):
+    """Sampling probabilities of the pool files `paths` under `weights` (None if there are no weights at all)."""
+    known = [weights[os.path.basename(p)] for p in paths if os.path.basename(p) in weights]
+    if not known:
+        return None
+    default = float(np.median(known))
+    w = np.array([weights.get(os.path.basename(p), default) for p in paths], dtype=float)
+    return w / w.sum() if w.sum() > 0 else None
+
+
+def choose(paths, path_to_weights):
+    """One pool file, drawn with the weights in `path_to_weights` (uniform if the file is missing or empty)."""
+    p = probabilities(paths, read_weights(path_to_weights))
+    return str(np.random.choice(paths, p=p))
+
+
+def effective_size(p):
+    """1 / sum(p^2): how many equally likely opponents the distribution is worth."""
+    p = np.asarray(p, dtype=float)
+    return float(1.0 / np.sum(p ** 2))

@@ -141,8 +141,10 @@ class DogfightExperimentConfig:
     # Pool gate (pool_gate.py, Exp 23.1): a league snapshot joins the opponent pool only if it wins >= `min_win` of its
     # games against the Han decision tree (clean env, training rules); the league_extra_seeds get the same test before
     # training (with seed_min_win, default min_win: the seeds are there for variety, so their bar can be lower).
-    # Keys: min_win (0-1], seed_min_win, workers (processes of the background evaluation, default --eval-procs),
-    # ic_episodes (start sets and episodes per Han variant, default pool_gate.IC_EPISODES). None = every snapshot joins.
+    # Keys: min_win [0-1] (0 = nobody is rejected; with `weighting` the score then only sets the sampling weight), seed_min_win, workers (processes of the background evaluation, default --eval-procs),
+    # ic_episodes (start sets and episodes per Han variant, default pool_gate.IC_EPISODES), weighting ({base, floor}: the
+    # opponents in the pool are then drawn with weight max(win - base, floor) instead of uniformly, pool_weights.py).
+    # None = every snapshot joins.
     pool_gate: dict | None = None
     # Team training (Exp 22, TEAM_TRAINING_DESIGN.md): N blue learners (shared policy, Sample Factory
     # multi-agent, team_env_wrapper.TeamDogfightSFEnv) against M red aircraft flown by the league.
@@ -225,17 +227,21 @@ class DogfightExperimentConfig:
             if self.early_exit.get("every_steps", 0) % self.league_snapshot_freq:
                 raise ValueError("early_exit.every_steps must be a multiple of league_snapshot_freq")
         if self.pool_gate is not None:
-            unknown = set(self.pool_gate) - {"min_win", "seed_min_win", "workers", "ic_episodes"}
+            unknown = set(self.pool_gate) - {"min_win", "seed_min_win", "workers", "ic_episodes", "weighting"}
             if unknown:
                 raise ValueError(f"pool_gate: unknown keys {sorted(unknown)}")
             if not self.league:
                 raise ValueError("pool_gate needs league mode")
             if self.team is not None:
                 raise ValueError("pool_gate is for 1v1 runs (no team)")
+            wt = self.pool_gate.get("weighting")
+            if wt is not None:
+                if set(wt) - {"base", "floor"} or not 0.0 <= wt.get("base", 0.5) < 1.0 or wt.get("floor", 0.02) <= 0.0:
+                    raise ValueError("pool_gate.weighting: keys base (0 <= base < 1) and floor (> 0)")
             for key in ("min_win", "seed_min_win"):
                 if key in self.pool_gate or key == "min_win":
-                    if not 0.0 < float(self.pool_gate.get(key, -1)) <= 1.0:
-                        raise ValueError(f"pool_gate.{key} must be in (0, 1]")
+                    if not 0.0 <= float(self.pool_gate.get(key, -1)) <= 1.0:
+                        raise ValueError(f"pool_gate.{key} must be in [0, 1]")
         if self.team is not None:
             allowed = {"scenarios", "red_anchor_paths", "red_mix", "team_kill_share", "team_death_share",
                        "team_win_bonus", "episode_time_s", "retarget_s", "target_mix"}

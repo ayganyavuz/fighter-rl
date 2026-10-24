@@ -24,6 +24,7 @@ from tasks.dogfight_sf_scratch.observation import (
     obs_dim_v1,
     read_state,
 )
+from tasks.dogfight_sf_scratch import pool_weights
 from tasks.dogfight_sf_scratch.sensors import ControlNoiseModel, StateSensorModel
 
 # League self-play opponent policies are cached at module (process) scope, not per
@@ -314,6 +315,7 @@ class SelfPlayDogfightEnv(BaseEnv):
         noise_cfg=None,
         noise_override=None,
         noise_progress_path="",
+        pool_weights_path="",
         scripted_behaviors=None,
         bot_wez=False,
         scripted_weights=None,
@@ -545,6 +547,9 @@ class SelfPlayDogfightEnv(BaseEnv):
         self._noise_override = noise_override
         self._noise_active = self._noise_cfg is not None or noise_override is not None
         self._noise_progress_path = noise_progress_path
+        # Exp 23.2: <run_dir>/pool_weights.json (pool_gate.PoolGate): the league opponent is drawn with those weights,
+        # uniformly when empty (the default, and every run before the gate).
+        self._pool_weights_path = pool_weights_path
         self.noise_steps = 0  # global training progress; set directly in tests/eval
         self.scripted_prob = (
             self._noise_cfg.scripted_prob if self._noise_cfg is not None else scripted_prob
@@ -764,6 +769,11 @@ class SelfPlayDogfightEnv(BaseEnv):
             + glob.glob(os.path.join(self.league_pool_dir, "snap_*.pt"))
         )
 
+    def _pick_opponent(self, paths):
+        if self._pool_weights_path:
+            return pool_weights.choose(paths, self._pool_weights_path)
+        return str(np.random.choice(paths))
+
     def _sample_opponent_policy(self):
         """Sample this episode's frozen opponent uniformly from the pool dir and
         return its policy net (from the process-shared cache), or None if the pool
@@ -771,7 +781,7 @@ class SelfPlayDogfightEnv(BaseEnv):
         paths = self._list_opponent_paths()
         if not paths:
             return None
-        return _load_opponent_policy(str(np.random.choice(paths)))
+        return _load_opponent_policy(self._pick_opponent(paths))
 
     def _read_noise_progress(self):
         """Global training progress (env steps), written by NoiseProgressCallback."""
@@ -800,7 +810,7 @@ class SelfPlayDogfightEnv(BaseEnv):
             path = None
             if not scripted:
                 paths = self._list_opponent_paths()
-                path = str(np.random.choice(paths)) if paths else None
+                path = self._pick_opponent(paths) if paths else None
                 ramp_steps = self._noise_cfg.ramp_steps if self._noise_cfg is not None else 0
                 group = opponent_group(path, ramp_steps) if path is not None else "legacy"
             self._pre_decided = True

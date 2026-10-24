@@ -4,10 +4,13 @@
 """
 import json
 import os
+import shutil
 import tempfile
+from collections import Counter
 from types import SimpleNamespace
 
 from tasks.dogfight_sf_scratch.experiment_config import load_experiment_config
+from tasks.dogfight_sf_scratch import pool_weights
 from tasks.dogfight_sf_scratch.pool_gate import IC_EPISODES, PoolGate, expected_episodes, gate_spec, win_counts
 
 N = expected_episodes()  # 8 variants x 100 starts
@@ -41,7 +44,7 @@ class FakeProc:
         return self.poll()
 
 
-def _gate(tmp, rates, code=0, busy=1, min_win=0.60):
+def _gate(tmp, rates, code=0, busy=1, min_win=0.60, weighting=None):
     launched = []
 
     def launch(cmd, stdout=None, stderr=None):
@@ -57,7 +60,8 @@ def _gate(tmp, rates, code=0, busy=1, min_win=0.60):
         return SimpleNamespace(returncode=code)
 
     logs = []
-    return PoolGate(tmp, "exp23_1_stage5_e22_gate", min_win, 4, launch=launch, run=run, log=logs.append), launched, logs
+    return (PoolGate(tmp, "exp23_1_stage5_e22_gate", min_win, 4, launch=launch, run=run, log=logs.append, weighting=weighting,
+                     weights_file=os.path.join(tmp, "pool_weights.json") if weighting else None), launched, logs)
 
 
 def _stage(gate, steps):
@@ -142,14 +146,94 @@ def test_finish_decides_the_running_one_and_admits_the_queue():
         assert os.path.exists(b[2]) and gate.queue == []  # training over: admitted unevaluated
 
 
+def test_weights_follow_the_scores():
+    assert abs(pool_weights.weight_of(0.78) - 0.28) < 1e-9 and abs(pool_weights.weight_of(0.61) - 0.11) < 1e-9
+    assert abs(pool_weights.weight_of(0.52) - 0.02) < 1e-9 and pool_weights.weight_of(0.30) == 0.02  # the floor: rarely, not never
+    with tempfile.TemporaryDirectory() as tmp:
+        gate, _, logs = _gate(tmp, {"strong": 0.78, "mid": 0.55, "snap_000005000000": 0.70, "snap_000010000000": 0.40, "init": 0.746},
+                              weighting={"base": 0.5, "floor": 0.02})
+        gate.seed_min_win = 0.50
+        gate.check(["p/strong.pt", "p/mid.pt", "p/init.pt"], exempt=["p/init.pt"])
+        w = json.load(open(gate.weights_file))
+        assert set(w) == {"snap_legacy_strong.pt", "snap_legacy_mid.pt", "snap_000000000000.pt"}  # the pool file names
+        assert abs(w["snap_legacy_strong.pt"] - 0.28) < 1e-9 and abs(w["snap_legacy_mid.pt"] - 0.05) < 1e-9
+        for steps in (5_000_000, 10_000_000):
+            gate.submit(*_stage(gate, steps))
+        for _ in range(6):
+            gate.poll()
+        w = json.load(open(gate.weights_file))
+        assert abs(w["snap_000005000000.pt"] - 0.20) < 1e-9  # 70% admitted: weight 0.2
+        assert "snap_000010000000.pt" not in w  # 40% < 60%: rejected, never in the pool, no weight
+        assert any("effective pool size" in m for m in logs)
+    with tempfile.TemporaryDirectory() as tmp:  # weighting off: no file, the old behaviour
+        gate, _, _ = _gate(tmp, {"a": 0.7})
+        gate.check(["p/a.pt"])
+        assert not os.path.exists(os.path.join(tmp, "pool_weights.json"))
+
+
+def test_sampling_follows_the_weights():
+    import numpy as np
+
+    with tempfile.TemporaryDirectory() as tmp:
+        paths = [os.path.join(tmp, n) for n in ("snap_a.pt", "snap_b.pt", "snap_c.pt")]
+        wf = os.path.join(tmp, "pool_weights.json")
+        assert pool_weights.probabilities(paths, {}) is None  # no weights: uniform
+        np.random.seed(0)
+        assert {pool_weights.choose(paths, wf) for _ in range(30)} <= set(paths)  # missing file: uniform, no crash
+        pool_weights.write_weights(wf, {"snap_a.pt": 0.28, "snap_b.pt": 0.11})  # c has no weight: the median of the others
+        p = pool_weights.probabilities(paths, pool_weights.read_weights(wf))
+        assert abs(p[2] - (0.195 / (0.28 + 0.11 + 0.195))) < 1e-9
+        np.random.seed(1)
+        n = Counter(os.path.basename(pool_weights.choose(paths, wf)) for _ in range(6000))
+        assert abs(n["snap_a.pt"] / 6000 - p[0]) < 0.03 and n["snap_a.pt"] > 1.8 * n["snap_b.pt"], n
+        pool_weights.write_weights(wf, {"snap_a.pt": 0.0, "snap_b.pt": 1.0, "snap_c.pt": 0.0})  # the file changes: re-read
+        assert {os.path.basename(pool_weights.choose(paths, wf)) for _ in range(20)} == {"snap_b.pt"}
+        assert abs(pool_weights.effective_size([0.25] * 4) - 4.0) < 1e-9 and pool_weights.effective_size([1.0, 0.0]) == 1.0
+
+
+def test_env_draws_the_opponent_with_the_weights():
+    from tasks.dogfight_sf_scratch.dogfight import SelfPlayDogfightEnv
+
+    cfg = load_experiment_config("exp23_2_stage5_e22_weighted")
+    with tempfile.TemporaryDirectory() as tmp:
+        pool = os.path.join(tmp, "run", "opponent_pool")
+        os.makedirs(pool)
+        for name in ("snap_000000000000.pt", "snap_000005000000.pt"):
+            shutil.copy(f"{T}/e21_s14.pt", os.path.join(pool, name))
+        wf = pool_weights.weights_path(pool)
+        assert wf == os.path.join(tmp, "run", "pool_weights.json")
+        pool_weights.write_weights(wf, {"snap_000000000000.pt": 0.01, "snap_000005000000.pt": 0.99})
+        kw = dict(render_mode="none", info_mode="episode", reward_weights=cfg.reward_weights, league_pool_dir=pool, symmetric_wez=True,
+                  temporal_stack_lags=cfg.temporal_stack_lags, obs_version=cfg.obs_version, use_rudder=cfg.use_rudder)
+        env = SelfPlayDogfightEnv(pool_weights_path=wf, **kw)
+        n = Counter(os.path.basename(env._pick_opponent(env._list_opponent_paths())) for _ in range(400))
+        assert n["snap_000005000000.pt"] > 380, n  # the 99%-weight opponent
+        env.close()
+        plain = SelfPlayDogfightEnv(**kw)  # no weights path: uniform
+        n = Counter(os.path.basename(plain._pick_opponent(plain._list_opponent_paths())) for _ in range(400))
+        assert 120 < n["snap_000005000000.pt"] < 280, n
+        plain.close()
+
+
 def test_config():
     cfg = load_experiment_config("exp23_1_stage5_e22_gate")
     assert cfg.pool_gate == {"min_win": 0.60, "seed_min_win": 0.50} and cfg.league and cfg.noise is not None
     assert cfg.reward_weights["truncation_penalty"] == 1.0  # Exp 23.1 also prices timeouts (-100)
     assert load_experiment_config("exp23_stage5_e22").reward_weights.get("truncation_penalty", 0.0) == 0.0  # Exp 23 unchanged
     assert load_experiment_config("exp23_1_stage5_e22_gate", eval_only=True).pool_gate is None
+    w = load_experiment_config("exp23_2_stage5_e22_weighted")  # Exp 23.2: weighting + the attacking bots
+    assert w.pool_gate["weighting"] == {"base": 0.5, "floor": 0.02}
+    assert w.pool_gate["min_win"] == 0.0 and w.pool_gate["seed_min_win"] == 0.0  # nobody rejected: the score only weights
+    assert w.bot_wez and "pure_pursuit" in w.scripted_behaviors and w.scripted_weights == [1, 1, 1, 1, 1, 1, 6, 6]
+    assert w.noise["scripted_prob"] == 0.20 and w.reward_weights["truncation_penalty"] == 1.0
+    try:
+        type(w)(**{**w.__dict__, "pool_gate": {"min_win": 0.6, "weighting": {"floor": 0.0}}})
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("accepted a zero floor")
     base = load_experiment_config("exp23_stage5_e22")
-    for bad in ({"min_win": 0.6, "foo": 1}, {"min_win": 0.0}, {"min_win": 1.5}, {}, {"min_win": 0.6, "seed_min_win": 0.0}):
+    for bad in ({"min_win": 0.6, "foo": 1}, {"min_win": -0.1}, {"min_win": 1.5}, {}, {"min_win": 0.6, "seed_min_win": -0.1}):
         try:
             type(cfg)(**{**cfg.__dict__, "pool_gate": bad})
         except ValueError:

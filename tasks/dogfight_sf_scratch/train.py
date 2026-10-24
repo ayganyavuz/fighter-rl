@@ -39,6 +39,7 @@ from tasks.dogfight_sf_scratch.league import LeagueSnapshotObserver, NoiseProgre
 from tasks.dogfight_sf_scratch.noise_wiring import progress_path, seed_legacy_opponents, write_progress
 from tasks.dogfight_sf_scratch.model import register_dogfight_model
 from tasks.dogfight_sf_scratch.pool_gate import PoolGate
+from tasks.dogfight_sf_scratch.pool_weights import weights_path
 from tasks.run_metadata import write_run_metadata
 
 ENV_NAME = "dogfight"
@@ -78,6 +79,7 @@ def env_kwargs_from_config(cfg, pool_dir):
         # Stage 5: noise plan per episode from the ramp position (None = no noise, identical to before)
         noise_cfg=cfg.noise,
         noise_progress_path=progress_path(pool_dir) if cfg.noise is not None else "",
+        pool_weights_path=weights_path(pool_dir) if (cfg.pool_gate or {}).get("weighting") else "",
     )
 
 
@@ -228,7 +230,8 @@ def main():
     if cfg.pool_gate is not None:  # pool_gate.py: snapshots and seed opponents must beat the Han tree to join the pool
         gate = PoolGate(run_dir, args.experiment_yaml, cfg.pool_gate["min_win"],
                         cfg.pool_gate.get("workers", args.eval_procs), cfg.pool_gate.get("ic_episodes"), log=print,
-                        seed_min_win=cfg.pool_gate.get("seed_min_win"))
+                        seed_min_win=cfg.pool_gate.get("seed_min_win"), weighting=cfg.pool_gate.get("weighting"),
+                        weights_file=weights_path(pool_dir))
 
     if cfg.league:
         # Seed the pool with the warm-start policy as-is (reset_log_std only

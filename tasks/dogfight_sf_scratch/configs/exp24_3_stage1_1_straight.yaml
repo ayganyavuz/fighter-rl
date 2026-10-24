@@ -1,0 +1,70 @@
+name: exp24_3_stage1_1_straight
+reward_weights:
+  survival_reward: 0.0
+  g_limit_penalty: 1.0
+  action_penalty: 1.0
+  offensive_reward: 1.0
+  delta_energy_reward: 0.1
+  distance_reward: 1.0
+  wez_reward: 1.0
+  crash_penalty: 3.0  # Exp 19: x3 (+-300 / -300)
+  out_of_bounds_penalty: 1.0
+  victory_reward: 3.0  # Exp 19: x3 (+-300 / -300)
+  defeat_penalty: 3.0  # Exp 19: x3 (+-300 / -300)
+  danger_penalty: 1.0
+  collision_penalty: 4.0  # Exp 24.1: -400, worse than a timeout or a defeat (-300) (Exp 19-24: 3.0)
+  proximity_penalty: 1.0
+  roll_penalty: 5.0  # Exp 17: raised from 1.0
+  low_altitude_penalty: 1.0
+  time_penalty: 2.962963  # Exp 24.1: -0.0741 per step, -200 over a full 180 s episode (2700 steps); with the truncation penalty a timeout costs -300, a defeat (Exp 19-24: 1.0)
+  energy_trend_penalty: 1.0
+  recovery_reward: 1.0
+  truncation_penalty: 1.0  # Exp 24.1: -100 when the episode runs out of time
+offensive_gate_outer_ft: 30000.0
+offensive_gate_span_ft: 24000.0
+activation_fn: relu
+net_arch:
+  pi: [256, 128, 64]
+  vf: [256, 256, 128]
+lr: 0.0003
+n_steps: 1024
+n_epochs: 5
+batch_size: 16384
+gamma: 0.99
+num_vec_envs: 256
+clip_reward: 10.0
+temporal_stack_lags: [100, 50, 2, 1, 0]
+ent_coef: 0.0
+total_timesteps: 125000000
+dummy_opponent: true
+opponent_behavior: straight
+league_snapshot_freq: 5000000  # periodic .pt snapshots (evaluation checkpoints), no league
+early_exit: {bots: [straight], every_steps: 5000000, episodes: 10, consecutive: 3, min_win_rate: 1.0}
+action_bound_penalty: 0.1  # Exp 17: -0.1 * sum max(0,|raw|-1)^2 on aileron / elevator / rudder
+ic_mode: mixed  # Exp 19: random 55 / offensive 10 / neutral 15 / defensive 20 % (Exp 17 Stages 1.1-1.2: random only)
+engagement_rules: v2  # Exp 19: nose-based ATA, 500-3000 ft / 3 deg kill cone, graded WEZ reward and danger
+obs_version: v3  # Exp 19: nose-based ATA / AA + tanh(ATA / 8 deg) features
+tracking_steps_to_win: 5  # Exp 19: 5 consecutive kill-cone steps (Exp 17: 16)
+opp_lock_deg: 0  # Exp 24.3: no opponent lock, every shot counts; the presented area (kill_rule area) makes a head-on shot slow instead (Exp 24 / 24.2: 5, Exp 20-23: 45)
+kill_rule: area  # Exp 24.3: the kill counter adds the target's presented area along the line of sight / 50.7 m^2 per step in the cone (-1 outside, 5 to win): planform 5 steps, side 10, nose-on ~50; WEZ reward x the same fraction, danger penalty x our own (presented_area.py)
+proximity_all_aspects: true  # Exp 20: the 200-500 ft proximity penalty (0 -> -10 per step) also when we are behind the opponent
+collision_risk: cpa  # Exp 21: closest-point-of-approach warning (onset 5 s, 200 -> 800 ft) in any geometry, replaces the mutual head-on TTC term
+collision_radius_ft: 200  # Exp 24.2: a 200 ft safety margin in training (closest approach within the step, -400) (Exp 24 / 24.1: 50)
+eval_collision_radius_ft: 50  # Exp 24.2: every evaluation (early-exit gates, final bot evaluation) at the realistic 50 ft
+proximity_inner_ft: 200  # Exp 24.2: proximity band back to 500 -> 200 ft (Exp 21; Exp 24 / 24.1: 350 -> 50)
+proximity_outer_ft: 500
+cpa_full_ft: 200  # Exp 24.2: CPA warning full at a 200 ft miss, 0 at 800 ft (Exp 21; Exp 24 / 24.1: 50 / 650)
+cpa_zero_ft: 800
+bot_wez: true  # Exp 24: every bot has the kill rule too (a bot hold of the 3 deg cone for 5 steps is our defeat); Exp 23 and earlier: bots never scored outside league mode
+notes: >
+  Exp 24.3 = Exp 24.2 + kill_rule area (presented-area kill counter, WEZ reward and danger penalty scaled by the presented area) + opp_lock_deg 0; a same-step mutual kill is a tie (0); run chain exp24_3_stage1_1 -> 1_2 -> 1_4.
+  Exp 24.2 = Exp 24.1 + collision_radius_ft 200 in training (evaluation at 50 ft) + proximity band 500 -> 200 ft and CPA 800 / 200 ft (Exp 21's); run chain exp24_2_stage1_1 -> 1_2 -> 1_4. Exp 24.1 = Exp 24 + time_penalty x2.96 (-200 per full episode) + truncation_penalty -100 (a timeout = a defeat, -300) + collision_penalty -400 + bot draws 1/3 lead_pursuit, 1/3 pure_pursuit, 1/3 the six old bots + Stage 1.2 gate >= 90% against every bot + Stage 1.4 bot share 15%; Exp 24 = Exp 21 + opp_lock_deg 5 + collision_radius_ft 50 + proximity band and CPA warning shifted by -150 ft + bot_wez (bots can win) + the pure / lead pursuit bots in the bot mix (Stages 1.2 / 1.4); run chain exp24_stage1_1 -> 1_2 -> 1_4. Exp 21 = Exp 20 + collision_risk cpa; Exp 20 = Exp 19 + opp_lock_deg 45 + proximity_all_aspects; Exp 19 copy of the Exp 17 config of stage1_1_straight (see EXPERIMENTS.md, Exp 17): same settings as the current stage1_1_straight plus
+  action_bound_penalty 0.1 (raw-action overshoot penalty); Exp 21's chain was exp21_stage1_1 -> 1_2 -> 1_4.
+  Original notes follow.
+  Stage 1.1 of the v2 scratch chain (TEAM_ENGAGEMENT.md): cold start against the single
+  predictable straight-flying dummy, on the v2 observation (OBSERVATION_DESIGN.md) and 4-dim
+  action (rudder). Reward = the Exp 12.3.4 reward set in full (every term on; survival_reward 0)
+  from the first stage on. ent_coef 0, 30k/24k gate, ReLU. 1024 steps x 256 envs (Exp 7.3p's
+  recipe, Sample Factory). Early exit: every 5M steps the newest snapshot plays the straight
+  dummy deterministically (10 episodes per initial-condition cell); 3 evaluations in a row at
+  100% wins end the stage. total_timesteps 125M is the cap.

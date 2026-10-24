@@ -75,6 +75,8 @@ def env_kwargs_from_config(cfg, pool_dir):
         scripted_behaviors=cfg.scripted_behaviors,
         bot_wez=cfg.bot_wez,
         scripted_weights=cfg.scripted_weights,
+        kill_rule=cfg.kill_rule,
+        kill_area_ref_m2=cfg.kill_area_ref_m2,
         **({} if cfg.scripted_prob is None else {"scripted_prob": cfg.scripted_prob}),
         # Stage 5: noise plan per episode from the ramp position (None = no noise, identical to before)
         noise_cfg=cfg.noise,

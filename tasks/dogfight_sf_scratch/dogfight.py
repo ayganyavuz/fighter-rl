@@ -6,6 +6,7 @@ from tasks.dogfight.han_bot import HanBot, is_han, parse_behavior, sample_han_ic
 from tasks.dogfight.han_bot import read_state as han_state
 from tasks.dogfight_sf_scratch.aml_bot import AMLB, is_aml
 from tasks.dogfight_sf_scratch.base_env import BaseEnv
+from tasks.dogfight_sf_scratch.presented_area import planform_area_m2, presented_area_m2
 from tasks.dogfight_sf_scratch.pursuit_bot import PURSUIT_BEHAVIORS, make_pursuit_bot
 from tasks.dogfight_sf_scratch.disturbances import configure_fdm_disturbances
 from tasks.dogfight_sf_scratch.noise_config import (
@@ -167,7 +168,7 @@ class SelfPlayDogfightEnv(BaseEnv):
         in 500-3000 ft."""
         lock = cls.OPP_LOCK_DEG if lock_deg is None else lock_deg
         end = cls.OPP_RAMP_END_DEG if ramp_end_deg is None else ramp_end_deg
-        ramp = min(max((opp_ata_deg - lock) / (end - lock), 0.0), 1.0)
+        ramp = float(opp_ata_deg >= lock) if end <= lock else min(max((opp_ata_deg - lock) / (end - lock), 0.0), 1.0)
         if ata_deg < cls.KILL_CONE_DEG:
             aim = cls.WEZ_BASE + cls.WEZ_PER_DEG * (cls.KILL_CONE_DEG - ata_deg)
         else:
@@ -319,6 +320,8 @@ class SelfPlayDogfightEnv(BaseEnv):
         scripted_behaviors=None,
         bot_wez=False,
         scripted_weights=None,
+        kill_rule="steps",
+        kill_area_ref_m2=None,
     ):
         # Action channels: (aileron, elevator, throttle, rudder). use_rudder=False restores the
         # original 3-dim interface (no rudder command; Exp 16 and earlier runs).
@@ -366,6 +369,20 @@ class SelfPlayDogfightEnv(BaseEnv):
         # starts; the ramp keeps its 10 deg width (Exp 19: 10 -> 20, Exp 20: 45 -> 55).
         self.opp_lock_deg = self.OPP_LOCK_DEG if opp_lock_deg is None else float(opp_lock_deg)
         self.opp_ramp_end_deg = self.opp_lock_deg + (self.OPP_RAMP_END_DEG - self.OPP_LOCK_DEG)
+        # Kill counter (v2 only). "steps": +1 per step in the kill cone, -1 outside, a kill at tracking_steps_to_win.
+        # "area" (Exp 24.3): the increment is the target's presented area along our line of sight over
+        # kill_area_ref_m2 (default the planform seen from above, 50.7 m^2; presented_area.py), still -1 outside, so a
+        # target showing its planform dies in tracking_steps_to_win steps, its side in twice that and a nose-on one in
+        # ~10x. The WEZ reward is scaled by the same fraction and the danger penalty by our own presented area; the
+        # opponent-lock ramp of the WEZ reward is dropped (full reward from opp_lock_deg on).
+        if kill_rule not in ("steps", "area"):
+            raise ValueError(f"kill_rule must be 'steps' or 'area', got '{kill_rule}'")
+        if kill_rule == "area" and (engagement_rules != "v2" or han_rules):
+            raise ValueError("kill_rule 'area' needs engagement_rules 'v2' and no han_rules")
+        self.kill_rule = kill_rule
+        if kill_rule == "area":
+            self.kill_area_ref_m2 = planform_area_m2() if kill_area_ref_m2 is None else float(kill_area_ref_m2)
+            self.opp_ramp_end_deg = self.opp_lock_deg
         # proximity_penalty's 200-500 ft term in every aspect (Exp 20); False = only while the opponent's
         # ATA < 90 deg (Exp 19 and earlier).
         self.proximity_all_aspects = bool(proximity_all_aspects)
@@ -590,6 +607,9 @@ class SelfPlayDogfightEnv(BaseEnv):
                 # flies into the ground, so the metrics callback can classify the
                 # episode as opponent_crash rather than a plain truncation.
                 "opponent_crash": 0.0,
+                # Telemetry-only as well: 1.0 when both sides complete their kill in the same step (a tie, possible
+                # only with opp_lock_deg <= the kill cone or under han_rules).
+                "mutual_kill": 0.0,
             }
             for agent in self.possible_agents
         }
@@ -1253,10 +1273,20 @@ class SelfPlayDogfightEnv(BaseEnv):
         norm_ata = ata_rad / np.pi
         norm_aa = aa_rad / np.pi
 
+        # kill_rule "area": presented area fractions, the opponent's along our line of sight and ours along its
+        area_opp = area_own = 1.0
+        if self.kill_rule == "area":
+            ref = self.kill_area_ref_m2
+            area_opp = presented_area_m2(opp_fdm["attitude/phi-rad"], opp_fdm["attitude/pitch-rad"],
+                                         opp_fdm["attitude/psi-rad"], los_vector) / ref
+            area_own = presented_area_m2(fdm["attitude/phi-rad"], fdm["attitude/pitch-rad"],
+                                         fdm["attitude/psi-rad"], los_vector) / ref
+
         return dict(fdm=fdm, current_alt=current_alt, g_force=g_force, specific_energy=specific_energy,
                     norm_delta_energy=norm_delta_energy, los_vector=los_vector, v1_vector=v1_vector,
                     v2_vector=v2_vector, ata_rad=ata_rad, aa_rad=aa_rad, ata_vel=ata_vel, aa_vel=aa_vel,
-                    ata_n=ata_n, opp_ata_n=opp_ata_n, in_rng=in_rng, norm_ata=norm_ata, norm_aa=norm_aa)
+                    ata_n=ata_n, opp_ata_n=opp_ata_n, in_rng=in_rng, norm_ata=norm_ata, norm_aa=norm_aa,
+                    area_opp=area_opp, area_own=area_own)
 
     def _record_eval_metrics(self, agent_id, opponent_id, g, current_dist):
         ata_rad, aa_rad, fdm, in_rng = g["ata_rad"], g["aa_rad"], g["fdm"], g["in_rng"]
@@ -1496,14 +1526,16 @@ class SelfPlayDogfightEnv(BaseEnv):
             danger_p = 0.0
             wez_reward = 0.0
             if in_rng:
-                danger_p = self.v2_danger(opp_ata_deg_w) * self.reward_weights.get("danger_penalty", 0.0)
-                wez_reward = self.v2_wez_reward(ata_deg_w, opp_ata_deg_w, self.opp_lock_deg, self.opp_ramp_end_deg) * self.reward_weights["wez_reward"]
+                # kill_rule "area": area_own / area_opp are the presented area fractions (1.0 under "steps")
+                danger_p = self.v2_danger(opp_ata_deg_w) * self.reward_weights.get("danger_penalty", 0.0) * g["area_own"]
+                wez_reward = self.v2_wez_reward(ata_deg_w, opp_ata_deg_w, self.opp_lock_deg, self.opp_ramp_end_deg) \
+                    * self.reward_weights["wez_reward"] * g["area_opp"]
             step_reward += danger_p + wez_reward
             self.reward_components[agent_id]["danger_penalty"] = danger_p
             # Kill cone: in range, nose within 3 deg, and the opponent is not holding us
             # inside OPP_LOCK_DEG (then our WEZ does not count at all).
             if in_rng and ata_deg_w < self.KILL_CONE_DEG and opp_ata_deg_w >= self.opp_lock_deg:
-                self.tracking_time[agent_id] += 1
+                self.tracking_time[agent_id] += g["area_opp"]
             else:
                 self.tracking_time[agent_id] = max(0, self.tracking_time[agent_id] - 1)
             self.reward_components[agent_id]["wez_reward"] = wez_reward
@@ -1671,6 +1703,7 @@ class SelfPlayDogfightEnv(BaseEnv):
                 "ata_n_rad": g["ata_n"],
                 "opp_ata_n_rad": g["opp_ata_n"],
                 "dist_ft": current_dist,
+                "area_own": g["area_own"],  # kill_rule "area": what the opponent's counter adds per step
             }
 
             step_reward = self._shaping_reward(agent_id, g, actions, current_dist, distance_delta)
@@ -1782,7 +1815,8 @@ class SelfPlayDogfightEnv(BaseEnv):
                     if han and current_dist < 3000.0 and self._step_cache["agent_1"]["ata_rad"] < np.radians(15.0):
                         opp_in_wez = False
                 if opp_in_wez:
-                    self._opp_tracking_time += 1
+                    # kill_rule "area": our presented area along the opponent's line of sight (1.0 under "steps")
+                    self._opp_tracking_time += self._step_cache["agent_1"].get("area_own", 1.0)
                 else:
                     self._opp_tracking_time = max(0, self._opp_tracking_time - 1)
                 if self._opp_tracking_time >= self.tracking_steps_to_win:

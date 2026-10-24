@@ -104,7 +104,7 @@ def make_env(cfg, red, ic, collision_radius_ft=None, lock_deg=None):
         use_rudder=cfg.use_rudder, tracking_steps_to_win=cfg.tracking_steps_to_win,
         engagement_rules=cfg.engagement_rules, opp_lock_deg=cfg.opp_lock_deg if lock_deg is None else lock_deg,
         proximity_all_aspects=cfg.proximity_all_aspects, collision_risk=cfg.collision_risk, legacy_obs=legacy,
-        collision_radius_ft=collision_radius_ft,
+        collision_radius_ft=collision_radius_ft, kill_rule=cfg.kill_rule, kill_area_ref_m2=cfg.kill_area_ref_m2,
     )
     return env, policy
 

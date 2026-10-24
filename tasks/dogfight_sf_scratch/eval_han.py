@@ -84,6 +84,8 @@ def make_env(cfg, variant, rules, collision_radius_ft=None, bot_h_protect_m=None
         proximity_inner_ft=cfg.proximity_inner_ft, proximity_outer_ft=cfg.proximity_outer_ft,
         cpa_full_ft=cfg.cpa_full_ft, cpa_zero_ft=cfg.cpa_zero_ft,
         noise_override=noise_override,
+        # the config's kill rule under its own v2 rules; v1 / han / han_code keep their own counters
+        kill_rule=cfg.kill_rule if rules == "v2" else "steps", kill_area_ref_m2=cfg.kill_area_ref_m2,
     )
 
 

@@ -36,7 +36,10 @@ def flatten_episode_summary(summary):
     # experiment gates. Per-opponent splits only exist in dummy mode
     # (info["opponent_behavior"]).
     victory = rw.get("victory_reward", 0.0) > 0
-    if victory:
+    if rw.get("mutual_kill", 0.0) > 0:
+        # Both sides completed their kill in the same step: a tie (opponent lock off, Exp 24.3)
+        outcome = "mutual_kill"
+    elif victory:
         outcome = "victory"
     elif rw.get("crash_penalty", 0.0) < 0:
         outcome = "crash"
@@ -58,7 +61,7 @@ def flatten_episode_summary(summary):
     else:
         outcome = "truncation"
     out["winrate/overall"] = float(victory)
-    for oc in ("crash", "out_of_bounds", "collision", "truncation", "opponent_crash", "defeated"):
+    for oc in ("crash", "out_of_bounds", "collision", "truncation", "opponent_crash", "defeated", "mutual_kill"):
         out[f"outcome/{oc}"] = float(outcome == oc)
     behavior = summary.get("opponent_behavior")
     if behavior:
@@ -74,7 +77,7 @@ def flatten_episode_summary(summary):
     ic_mode = summary.get("ic_mode")
     if ic_mode:
         out[f"winrate/ic_{ic_mode}"] = float(victory)
-        for oc in ("crash", "out_of_bounds", "collision", "truncation", "opponent_crash", "defeated"):
+        for oc in ("crash", "out_of_bounds", "collision", "truncation", "opponent_crash", "defeated", "mutual_kill"):
             out[f"outcome/ic_{ic_mode}_{oc}"] = float(outcome == oc)
 
     # Stage 5 noise runs only (the env adds these keys when a noise plan exists):

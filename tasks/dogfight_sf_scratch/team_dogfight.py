@@ -110,6 +110,8 @@ class TeamDogfightEnv(SelfPlayDogfightEnv):
         # the parent's league machinery (pool listing; in compat mode also the opponent's sampling and
         # driving) needs league_pool_dir set even when only anchors are used
         super().__init__(league_pool_dir=red_pool_dir or "_anchors_only_", **kwargs)
+        if self.kill_rule != "steps":
+            raise NotImplementedError("TeamDogfightEnv keeps its own per-pair kill counters: only kill_rule 'steps'")
         if not red_pool_dir:
             self.league_pool_dir = ""
         self.blue = [f"agent_{i + 1}" for i in range(self.n_blue)]

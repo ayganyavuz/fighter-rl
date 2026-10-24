@@ -101,6 +101,11 @@ class DogfightExperimentConfig:
     # engagement_rules v2 only: opponent ATA (deg) below which a kill does not count and the WEZ reward
     # ramp starts (ramp width 10 deg). None = the env default 10 (Exp 19); Exp 20 uses 45.
     opp_lock_deg: float | None = None
+    # engagement_rules v2 only: "steps" = +1 per step in the kill cone (-1 outside), "area" (Exp 24.3) = + the target's
+    # presented area along the line of sight / kill_area_ref_m2 (None = the planform seen from above, 50.7 m^2), WEZ
+    # reward and danger penalty scaled by the same fractions (dogfight.SelfPlayDogfightEnv, presented_area.py).
+    kill_rule: str = "steps"
+    kill_area_ref_m2: float | None = None
     # proximity_penalty's 200-500 ft term (up to -10 per step) in every aspect, also when we are behind the
     # opponent (Exp 20); False = only while the opponent's ATA < 90 deg (Exp 19 and earlier).
     proximity_all_aspects: bool = False

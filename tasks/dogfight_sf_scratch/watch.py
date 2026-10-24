@@ -24,8 +24,9 @@ from tasks.dogfight_sf_scratch.pursuit_bot import PURSUIT_BEHAVIORS
 from tasks.dogfight_sf_scratch.dogfight import SelfPlayDogfightEnv
 from tasks.dogfight_sf_scratch.eval_matchups import classify
 from tasks.dogfight_sf_scratch.experiment_config import load_experiment_config
-from tasks.dogfight_sf_scratch.observation import LEGACY_DIMS, geometry, nose_ned, read_state
+from tasks.dogfight_sf_scratch.observation import LEGACY_DIMS, geometry, nose_ned, read_state, relative_ned
 from tasks.dogfight_sf_scratch.policy_net import load_policy
+from tasks.dogfight_sf_scratch.presented_area import presented_area_m2
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 BLUE, RED = [100, 150, 255], [255, 50, 50]
@@ -64,12 +65,16 @@ def kill_rule(env):
 
 def update_kill(counter, env, own, other, rule):
     """The env's kill counter for one aircraft (+1 while its nose holds the other inside the cone, in range,
-    and the other is not holding it inside the lock angle; -1 otherwise), recomputed here from the states."""
+    and the other is not holding it inside the lock angle; -1 otherwise), recomputed here from the states.
+    kill_rule "area": the increment is the other's presented area fraction along the line of sight."""
     lo, hi, cone, lock, _ = rule
     g = geometry(own, other, nose=env.engagement_rules == "v2")
     ata, opp_ata = np.degrees(g["ata"]), 180.0 - np.degrees(g["aa"])
     ok = lo <= g["dist"] < hi and ata < cone and opp_ata >= lock
-    return (counter + 1 if ok else max(0, counter - 1)), ok
+    inc = 1.0
+    if ok and getattr(env, "kill_rule", "steps") == "area":
+        inc = presented_area_m2(other["phi"], other["theta"], other["psi"], relative_ned(own, other)) / env.kill_area_ref_m2
+    return (counter + inc if ok else max(0, counter - 1)), ok
 
 
 def cone_strips(apex, axis, min_ft, max_ft, cone_deg, n=24):
@@ -127,7 +132,7 @@ def main():
         use_rudder=cfg.use_rudder, tracking_steps_to_win=cfg.tracking_steps_to_win, engagement_rules=cfg.engagement_rules, opp_lock_deg=cfg.opp_lock_deg, proximity_all_aspects=cfg.proximity_all_aspects, collision_risk=cfg.collision_risk, legacy_obs=legacy or None,
         collision_radius_ft=cfg.eval_radius_ft(), proximity_inner_ft=cfg.proximity_inner_ft,
         proximity_outer_ft=cfg.proximity_outer_ft, cpa_full_ft=cfg.cpa_full_ft, cpa_zero_ft=cfg.cpa_zero_ft,
-        bot_wez=cfg.bot_wez,
+        bot_wez=cfg.bot_wez, kill_rule=cfg.kill_rule, kill_area_ref_m2=cfg.kill_area_ref_m2,
     )
 
     def act(agent, obs):

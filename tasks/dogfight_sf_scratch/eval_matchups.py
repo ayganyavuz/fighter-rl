@@ -128,6 +128,7 @@ def play_cell(task):
         proximity_inner_ft=cfg.proximity_inner_ft, proximity_outer_ft=cfg.proximity_outer_ft,
         cpa_full_ft=cfg.cpa_full_ft, cpa_zero_ft=cfg.cpa_zero_ft,
         bot_wez=cfg.bot_wez,
+        kill_rule=cfg.kill_rule, kill_area_ref_m2=cfg.kill_area_ref_m2,
         episode_time_s=180.0 if episode_time_s is None else float(episode_time_s),
         noise_override=override,
         legacy_obs={"agent_2": legacy_b} if legacy_b else None,

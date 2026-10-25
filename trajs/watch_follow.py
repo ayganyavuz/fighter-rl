@@ -4,8 +4,9 @@
         [--config trajs/configs/follow_v1.yaml] [--episodes 3] [--speed 2] [--seed 0] [--stochastic] [--no-viewer]
 
 Blue = the policy, red = the straight dummy. The current plan is drawn coloured by reps.load_ratio, the next 3
-waypoints the policy sees as orange points, the last few plans in grey. Per episode: outcome, follow reward per
-step and cross-track error (the same numbers as the training metrics).
+waypoints the policy sees as orange points, the reference point (where the plan wants us now) white, the last few
+plans in grey. Per episode: outcome, follow reward per step, tracking error to the reference, cross-track error,
+mean KCAS and speed / plan speed (the training metrics).
 """
 
 import argparse
@@ -19,7 +20,7 @@ from tasks.dogfight_sf_scratch.policy_net import load_policy
 from tasks.dogfight_sf_scratch.watch import BLUE, GLB_TO_M, LAT_TO_M, RED, REPO_ROOT, aircraft_quat, read_pose
 from trajs.follow_env import AGENT, FollowSFEnv, env_kwargs_from_config
 from trajs.gallery import color_runs, enu
-from trajs.spline_gen import N_AHEAD, rel_ned
+from trajs.spline_gen import rel_ned
 
 HISTORY = 6
 
@@ -83,11 +84,18 @@ def main():
                     history = (history + [xyz0 + enu(plan["raw"])])[-HISTORY:]
                     rr.log("radar/plan/gecmis", rr.LineStrips3D(history, colors=[[150, 150, 150, 90]],
                                                                 radii=rr.Radius.ui_points(0.7)))
-                wp = [min(plan["idx"] + k * plan["spacing"], len(plan["pts"]) - 1) for k in range(1, N_AHEAD + 1)]
+                t_plan = env._plan_time()
+                wp = env.course.waypoint_indices(t_plan)
                 rr.log("radar/plan/waypoint", rr.Points3D(xyz0 + enu(plan["pts"][wp]), colors=[[255, 160, 0]],
                                                           radii=rr.Radius.ui_points(6.0)))
-                d = float(np.linalg.norm(plan["pts"][plan["idx"]] - rel_ned(plan["origin"], me)))
-                rr.log("telemetri/yol_hatasi_ft", rr.Scalars(d))
+                ref, _ = env.course.reference(t_plan)
+                rr.log("radar/plan/referans", rr.Points3D(xyz0 + enu(ref), colors=[[255, 255, 255]],
+                                                          radii=rr.Radius.ui_points(8.0), labels=["referans"]))
+                d = float(np.linalg.norm(ref - rel_ned(plan["origin"], me)))
+                rr.log("telemetri/takip_hatasi_ft", rr.Scalars(d))
+                rr.log("telemetri/kcas", rr.Scalars(float(me["kcas"])))
+                rr.log("telemetri/plan_hizi_kcas_esdeger", rr.Scalars(float(me["kcas"]) * plan["v_plan"]
+                                                                      / max(float(np.linalg.norm(me["v"])), 1e-6)))
                 rr.log("telemetri/odul", rr.Scalars(reward))
                 rr.log("telemetri/nz", rr.Scalars(float(env._env.fdms[AGENT]["accelerations/Nz"])))
                 if args.speed > 0:
@@ -98,7 +106,9 @@ def main():
         outcome = next((k.split("/")[1] for k in ("outcome/crash", "outcome/out_of_bounds", "outcome/truncation")
                         if s.get(k)), "?")
         print(f"episode {ep + 1}/{args.episodes}: {outcome}, odul/adim {s.get('metrics/follow_reward_per_step', 0):.3f}, "
-              f"yol hatasi ort {s.get('metrics/cross_track_mean_ft', 0):.0f} ft, max {s.get('metrics/cross_track_max_ft', 0):.0f} ft")
+              f"takip hatasi ort {s.get('metrics/track_error_mean_ft', 0):.0f} ft, max {s.get('metrics/track_error_max_ft', 0):.0f} ft, "
+              f"enine sapma ort {s.get('metrics/cross_track_mean_ft', 0):.0f} ft, KCAS ort {s.get('metrics/kcas_mean', 0):.0f}, "
+              f"hiz/plan hizi {s.get('metrics/speed_over_plan_speed', 0):.2f}")
 
 
 if __name__ == "__main__":

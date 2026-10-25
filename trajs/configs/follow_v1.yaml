@@ -60,4 +60,5 @@ cpa_zero_ft: 800
 bot_wez: true  # Exp 24: every bot has the kill rule too (a bot hold of the 3 deg cone for 5 steps is our defeat); Exp 23 and earlier: bots never scored outside league mode
 notes: >
   Traj 1 (EXPERIMENTS.md): waypoint-following PPO from scratch, alpha fixed at 1, a new random dubins / primitives
-  plan from the current state every 5 s, reward exp(-(d/500 ft)^2) * max(0, cos theta) only.
+  plan from the current state every 5 s, reward exp(-(d/500 ft)^2) * max(0, cos theta) only (d cross-track,
+  geometric plans). The code it ran is at 4f375f3; follow_env has since moved to time-parameterised plans (follow_v2).

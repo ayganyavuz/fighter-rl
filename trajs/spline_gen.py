@@ -1,14 +1,19 @@
-"""Random flyable plans from the aircraft's current state, and the waypoints a follower sees along them.
+"""Random flyable, time-parameterised plans from the aircraft's current state, and the waypoints a follower sees.
+
+A plan is a path flown at a plan speed: the reference point t s after the plan started is the point V_plan * t
+along the path. V_plan = our speed x U(PLAN_SPEED_JITTER), clipped to PLAN_SPEED_FPS (the floor keeps a slowing
+aircraft from getting ever slower, easier plans: with a purely geometric path, flying slowly was the cheapest way
+to follow, Traj 1). The path is built at V_plan from our current direction.
 
 `random_plan` draws uniform parameters of a representation until the path is flyable (reps.load_ratio <= 1),
 stays inside ALT_BAND_FT and ends within MAX_RANGE_FT of the opponent. `Course` holds the current plan in a
 fixed flat-earth frame (NED ft, origin = where we were at plan time), extended by a straight line along its end
-direction so there are always waypoints ahead, and gives
+direction so the reference never runs out, and gives
 
-  progress(me)   cross-track distance (ft), path tangent at the closest point, index of the closest point
-  waypoints(me)  the next N_AHEAD waypoints (WAYPOINT_S of flight apart along the path, at the plan's speed)
-                 ahead of our projection, in body axes: relative position / WP_SCALE_FT (clipped to [-1, 1])
-                 and the path direction there (unit vector) -- 6 per waypoint
+  reference(t)      reference point and path direction t s into the plan
+  waypoints(me, t)  the reference points at t + 1, 2, ..., N_AHEAD s, in body axes: relative position /
+                    WP_SCALE_FT (clipped to [-1, 1]) and the path direction there (unit vector) -- 6 per waypoint
+  progress(me)      cross-track distance (ft) to the path, whatever the time (a diagnostic)
 
 The meta policy will plan the same way: every so often, from wherever the aircraft is.
 """
@@ -21,6 +26,8 @@ from trajs.reps import REPS, Path, Scene, load_ratio, resample
 ALT_BAND_FT = (6000.0, 35000.0)
 MAX_RANGE_FT = 60000.0     # the env ends the episode at 150,000 ft from the opponent
 WAYPOINT_S = 1.0
+PLAN_SPEED_JITTER = (0.9, 1.1)
+PLAN_SPEED_FPS = (550.0, 950.0)  # TAS; 550 ft/s ~ 260 KCAS at 15,000 ft
 N_AHEAD = 3
 WP_SCALE_FT = 5000.0
 FINE_FT = 25.0             # resampling step of the stored path
@@ -68,8 +75,12 @@ class Course:
         self.plan = None
 
     def replan(self, me, opp):
-        """A new random plan from our current state (me / opp: aml_bot.read_fdm dicts)."""
-        scene = Scene(v=me["v"], opp_p=rel_ned(me, opp), opp_v=opp["v"], alt_ft=me["alt"], mach=me["mach"])
+        """A new random plan from our current state (me / opp: aml_bot.read_fdm dicts), at a plan speed."""
+        speed = float(np.linalg.norm(me["v"]))
+        v_plan = float(np.clip(speed * self.rng.uniform(*PLAN_SPEED_JITTER), *PLAN_SPEED_FPS))
+        scale = v_plan / max(speed, 1e-6)
+        scene = Scene(v=me["v"] * scale, opp_p=rel_ned(me, opp), opp_v=opp["v"], alt_ft=me["alt"],
+                      mach=me["mach"] * scale)
         rep = self.reps[self.rng.integers(len(self.reps))]
         x, path = random_plan(rep, scene, me["alt"], self.rng)
         pts = resample(path.pts, max(int(np.linalg.norm(np.diff(path.pts, axis=0), axis=1).sum() / FINE_FT), 20))
@@ -80,27 +91,39 @@ class Course:
         tang = np.gradient(pts, axis=0)
         tang /= np.maximum(np.linalg.norm(tang, axis=1, keepdims=True), 1e-9)
         self.plan = dict(origin={"lat": me["lat"], "lon": me["lon"], "alt": me["alt"]}, pts=pts, tang=tang,
-                         raw=path.pts, ratio=load_ratio(path, scene), rep=rep.name, params=x,
-                         spacing=max(int(round(WAYPOINT_S * scene.speed / FINE_FT)), 1), idx=0)
+                         raw=path.pts, ratio=load_ratio(path, scene), rep=rep.name, params=x, v_plan=v_plan, idx=0)
+
+    def _ref_index(self, t):
+        p = self.plan
+        return min(int(round(p["v_plan"] * max(t, 0.0) / FINE_FT)), len(p["pts"]) - 1)
+
+    def reference(self, t):
+        """(reference point, path direction) t s into the plan."""
+        i = self._ref_index(t)
+        return self.plan["pts"][i], self.plan["tang"][i]
 
     def progress(self, me):
         """(cross-track distance ft, path tangent, closest index), searching forward from the last closest point
-        (a window of 10 s at the plan's spacing, so a crossing loop is not short-cut)."""
+        (a window of 10 s at the plan speed, so a crossing loop is not short-cut). A diagnostic: the reward uses
+        the time-indexed reference."""
         p = self.plan
         pos = rel_ned(p["origin"], me)
-        hi = min(p["idx"] + 10 * p["spacing"] + 1, len(p["pts"]))
+        hi = min(p["idx"] + int(10.0 * p["v_plan"] / FINE_FT) + 1, len(p["pts"]))
         d = np.linalg.norm(p["pts"][p["idx"]:hi] - pos, axis=1)
         p["idx"] += int(np.argmin(d))
         return float(d.min()), p["tang"][p["idx"]], p["idx"]
 
-    def waypoints(self, me):
-        """N_AHEAD x (relative position in body axes / WP_SCALE_FT, path direction in body axes), flat."""
+    def waypoint_indices(self, t):
+        return [self._ref_index(t + k * WAYPOINT_S) for k in range(1, N_AHEAD + 1)]
+
+    def waypoints(self, me, t):
+        """The reference points at t + 1..N_AHEAD s: N_AHEAD x (relative position in body axes / WP_SCALE_FT,
+        path direction in body axes), flat."""
         p = self.plan
         pos = rel_ned(p["origin"], me)
         c_bn = body_from_ned(me["phi"], me["theta"], me["psi"])
         out = []
-        for k in range(1, N_AHEAD + 1):
-            i = min(p["idx"] + k * p["spacing"], len(p["pts"]) - 1)
+        for i in self.waypoint_indices(t):
             out.append(np.clip(c_bn @ (p["pts"][i] - pos) / WP_SCALE_FT, -1.0, 1.0))
             out.append(c_bn @ p["tang"][i])
         return np.concatenate(out).astype(np.float32)

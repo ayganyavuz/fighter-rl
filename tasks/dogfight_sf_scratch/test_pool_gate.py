@@ -226,6 +226,14 @@ def test_config():
     assert w.pool_gate["min_win"] == 0.0 and w.pool_gate["seed_min_win"] == 0.0  # nobody rejected: the score only weights
     assert w.bot_wez and "pure_pursuit" in w.scripted_behaviors and w.scripted_weights == [1, 1, 1, 1, 1, 1, 6, 6]
     assert w.noise["scripted_prob"] == 0.20 and w.reward_weights["truncation_penalty"] == 1.0
+    import torch  # a seed whose first layer is not the learner's observation width crashes the env workers
+    from tasks.dogfight_sf_scratch.observation import obs_dim
+    want = obs_dim(w.temporal_stack_lags, w.obs_version)
+    for path in [w.init_from_checkpoint, *w.league_extra_seeds]:
+        sd = torch.load(path, map_location="cpu", weights_only=False)
+        sd = sd.get("state_dict", sd)
+        width = next(v.shape[1] for k, v in sd.items() if k.endswith("policy_net.0.weight"))
+        assert width == want, f"{path}: observation width {width}, the learner's is {want}"
     try:
         type(w)(**{**w.__dict__, "pool_gate": {"min_win": 0.6, "weighting": {"floor": 0.0}}})
     except ValueError:

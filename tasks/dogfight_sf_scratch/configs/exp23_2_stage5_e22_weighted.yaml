@@ -55,8 +55,6 @@ league_extra_seeds:
   - tasks/dogfight_sf_scratch/eval_pool/targets/e21_s14.pt
   - tasks/dogfight_sf_scratch/eval_pool/targets/e22_150M.pt
   - tasks/dogfight_sf_scratch/eval_pool/targets/e19_s14.pt
-  - tasks/dogfight_sf_scratch/eval_pool/targets/e17b_s14.pt  # the older Exp 17b line: variety (weighted by its Han score, 0.02 at worst)
-  - tasks/dogfight_sf_scratch/eval_pool/targets/e17b_s14_50M.pt
 pool_gate:  # Exp 23.2: every snapshot and seed opponent is still played against the Han tree (clean, training rules) but none is rejected: the score only sets its sampling weight
   min_win: 0.0
   seed_min_win: 0.0

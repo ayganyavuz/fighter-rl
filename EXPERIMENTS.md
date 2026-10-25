@@ -2740,6 +2740,36 @@ Disproved if head-on kills stay above ~20%, if collisions do not fall, if mutual
 
 **Evaluation plan:** the Eval X2 set under both rule sets: the X1 / X2 protocols with the old configs (Han v2 / v2 + 50 ft / v1 / han_code, AMLB v2 + 50 ft / han_code, the 8 bots at 50 ft) and the same with `exp24_3_stage1_4_stage4` (area rule); paired head-to-heads against E24.2 and E22@100 under the area rule with the kill-geometry and presented-area log of Eval X2 (scratch `kill_geom2.py`, to be moved into the repo); `outcome/mutual_kill`, timeouts and collisions over Stage 1.4.
 
+**Runs (2026-10-25):** UHEM `a100q` (64 cores; `mi210q` node a087 has no libGL, Sample Factory's cv2 import fails there), worktree `~/fighter-rl-exp24_3` @ `604c287`, jobs 547288 (Stage 1.1) -> 547290 (Stage 1.2) -> 547291 (Stage 1.4), `slurm_stage.sh` with `-n 64`, `NUM_WORKERS=64`. Stage 1.1 met its gate at 30.4M (23 min; Exp 24.2: 20.4M), Stage 1.2 at 16.0M (13 min; Exp 24.2: 30.4M), Stage 1.4 ran 100M in 1 h 26 min.
+
+**Stage 1.1 kill geometry (10.5M snapshot vs `straight`, 200 paired episodes, all won):** 94% from dead astern at the bot's own altitude (median elevation -0.2 deg), the bot showing a median 7.0 m^2, tracked for a median 37 steps (p90 46) at ~2100 ft; offsets above / below were small. Risk (a) did not slow the stage much: the policy learnt the long dead-six track rather than offset attacks.
+
+**Stage 1.4 training (stochastic, 10M windows) vs Exp 24.2:** collisions 1.5-3.0% (Exp 24.2 6.4-9.8%), crashes down to ~1%, `outcome/mutual_kill` 0 throughout; timeouts grew 5.9% (25M) -> 15.6% (45M) -> 19.4% (75M) (Exp 24.2 3.1 -> 5.0 -> 10.1%), almost all from defensive starts (truncation there 50% at 75M, win 0.10); mean distance ~3000 ft shorter, WEZ reward ~35% higher. Entropy fell 2.89 -> 2.25 (50M) then recovered; aileron / elevator std 0.31 / 0.26 at 50M (Exp 24.2 final 0.33 / 0.27), the difference to Exp 24.2's entropy is throttle / rudder std (0.6 vs 0.9): no exploration collapse.
+
+**Checkpoint selection (Eval X3, `eval_results/x3/x3_ckpt_select_20261025.json`):** every Stage 1.4 snapshot + the final, area rule, 25 paired episodes per (opponent, start) against E24.2, E22@100 and the two pursuit bots. Best: **50M** (equal-start win 59%, loss 27%, timeout 10%; pursuit bots 184 / 0 defeats / 0 collisions / 14 timeouts of 200); after ~55M the timeouts rise (final: equal-start win 27%, timeouts 29%, pursuit-bot timeouts 37). The final is among the worst checkpoints. No checkpoint beats E24.2 from neutral starts (best 7-15 of 25 per side).
+
+**Eval X3 / X3b** (`eval_results/x3/`, same seeds as Eval X2; win / loss incl. crash / collision / timeout %):
+
+| Protocol | E22@100 | E24.2 | E24.3 final | **E24.3@50M** |
+|---|---|---|---|---|
+| Han tree, area rule | 77.1 / 2.5 / 1.0 / 19.4 | 56.8 / 5.6 / 14.5 / 23.1 | 67.8 / 0.5 / 0.0 / 31.8 | **79.5 / 0.0 / 2.0 / 18.5** |
+| AMLB, area rule | 98.0 / 0.5 / 0.2 / 1.2 | 94.2 / 4.8 / 0.5 / 0.5 | 94.0 / 0 / 0 / 6.0 | **98.2 / 0 / 0 / 1.8** |
+| pursuit bots, area rule (of 200: W / L / C / T) | 155 / 5 / 3 / 37 | 150 / 2 / 29 / 19 | 161 / 0 / 2 / 37 | **184 / 2 / 0 / 14** |
+| six old bots, area rule (of 600) | 548 W, 50 coll | 573 W, 25 coll | 600 W | 599 W, 1 coll |
+| Han tree, 5 deg lock (Exp 24 rules) | 66.4 / 20.0 / 1.0 / 12.6 | 69.6 / 15.0 / 9.0 / 6.4 | 53.8 / 24.5 / 0.0 / 21.8 | **71.0 / 15.5 / 1.0 / 12.5** |
+| Han tree, v2 + 50 ft (45 deg lock) | **74.6** / 1.5 / 1.0 / 22.9 | 50.4 / 6.0 / 14.5 / 29.1 | 51.6 / 2.0 / 4.5 / 41.9 | 68.8 / 4.5 / 5.0 / 21.8 |
+| Han tree, han_code (Han W / L) | **92.8 / 5.0** | - | 83.8 / 6.6 | 89.3 / 6.1 |
+| AMLB, v2 + 50 ft | 96.0 | 91.8 | 88.0 | **97.5** |
+| pursuit bots, 5 deg lock (of 200) | 129 / 41 / 0 / 30 | 130 / 30 / 25 / 15 | 124 / 46 / 1 / 29 | **132** / 54 / 0 / 14 |
+
+Head to head under the area rule (800 paired episodes per pair, wins): E24.3@50M - E22@100 **487-242** (neutral 130-32, random 160-16); E24.3@50M - E24.2 **354-315** (neutral 60-87, random 107-31); E24.3 final - E22@100 362-247; E24.3 final - E24.2 283-357 (neutral 19-134); E24.2 - E22@100 397-266. No same-step mutual kill in any pairing.
+
+**Kill geometry (E24.3 final vs E24.2, area rule, 400 episodes):** E24.3's own kills are almost never head-on (5 of 139 with the victim's nose < 30 deg). From neutral starts E24.2 wins at the merge (66 kills, 98% before the first pass, median 8 s): E24.3 turns its nose ~48 deg off before the merge (what its self-play opponents also did), shows E24.2 ~19 m^2 and dies in ~14 steps to a policy that keeps its nose on; a self-play blind spot against an opponent that does not yield.
+
+**Human play (`play.py`, neutral starts, area rule):** against E24.2 under the 5 deg lock the user won 4 of 10 (3 collisions, all at the first merge); against Exp 24.3 snapshots 0 of 28 (10.5M: 0-10, 4 of them lead-turn kills at 7-8 s; 45M: 0-8, all after the first pass, 18-144 s; final: 0-4 + 1 timeout, incl. a 45-step dead-six track). Never a head-on kill; the shooter was mostly above the user's canopy and ahead of the wing line, the user showing 16-51 m^2.
+
+**Verdict:** partly confirmed. (a) holds: head-on kills ~4% of E24.3's kills, and the user's / the bots' head-on deaths are gone. (b) holds: collisions against non-yielding opponents 0-2% (Exp 24.2 9-14.5%). (c) holds: no same-step mutual kill in training or evaluation. (d) holds for the 50M snapshot (beats E24.2 and E22@100 head to head under the area rule, at or above them against the Han tree and AMLB) but not for the final, and the timeout condition fails in Stage 1.4 (passivity drift from ~55M, defensive starts). Best checkpoint: Stage 1.4 @50M (`eval_pool/targets/e24_3_s14_50M.pt`), the start of Exp 25.
+
 ### Traj 1: waypoint-following PPO (`trajs/configs/follow_v1.yaml`), first step of the trajectory + alpha idea
 
 **Status:** designed with the user 2026-10-25; 10M steps. Started locally (8 Sample Factory workers, ~2.6k FPS in the smoke test); the first local launch died at ~1M steps on a Dubins NaN (turn radius with n_max <= 1.25 g near the stall, fixed: a 1.05 g floor and degenerate draws redrawn), the relaunch was stopped by the user for lack of memory: moved to UHEM, worktree `~/fighter-rl-traj1` @ `4f375f3`, job 547401 on `a100q` (`trajs/slurm_follow.sh`, 64 workers, ~13.5k FPS), **finished 2026-10-25 04:28 after 13 min, 10.49M steps; results below.** Run dir copied to the local `trajs/train_dir/follow_v1/`. Code in `trajs/` (`spline_gen.py`, `follow_env.py`, `train_follow.py`); runs in `trajs/train_dir/`.
@@ -2874,3 +2904,36 @@ Reference points: zero actions 0.08 per step (lost in ~10 s; 0.42 with the 5 s r
 Disproved if most episodes still end lost at 20M (the task needs a curriculum, e.g. slower plans or a wider lost limit first).
 
 **Risks:** (a) an untrained policy is lost within ~10 s, so early episodes are short and the learning signal comes from their first seconds only; (b) a segment appended at the end may start in a state the aircraft cannot match (e.g. a sharp turn right after another), since flyability is checked per segment at its own start, not across the joint; (c) 3,000 ft may be too strict or too lax.
+
+### Exp 25: team curriculum 1v1 -> 3v3 from E24.3@50M, presented-area rule in the team env (`exp25_team_t{1..4}`)
+
+**Status:** designed with the user 2026-10-25 (curriculum, start kinds and the time-penalty ratio from the user's notes; stage budgets, start mix, timeout price and red mix chosen by the user from proposals); launch on UHEM pending (see below once submitted). Configs `tasks/dogfight_sf_scratch/configs/exp25_team_t{1,2,3,4}.yaml`, each stage warm-started from the previous stage's `final_policy.pt`, T1 from `eval_pool/targets/e24_3_s14_50M.pt` (the best Exp 24.3 checkpoint) with the team inputs zeroed (`team_start_policy`). Local tests `test_exp25_team.py` (start kinds, energy advantage, same-step mutual kill in 1v1 and 2v1, time-penalty ratio, area rule with pursuit-bot and league reds) and `test_team_dogfight.py` (Exp 22 behaviour, incl. the step-by-step 1v1 equivalence) pass; local smoke run of T1 trained for 0.4M samples without errors (cut by a tool failure, not by the run).
+
+**Curriculum (fixed budgets of agent samples; within a group equal weights, 3v3 at half weight in T2 / T3):**
+
+| Stage | Scenarios | Budget |
+|---|---|---|
+| T1 | 2v1 / 3v1 80%, 1v1 20% | 50M |
+| T2 | 2v2 / 3v2 / 3v3 60%, 2v1 / 3v1 30%, 1v1 10% | 50M |
+| T3 | 1v2 / 2v3 / 1v3 50%, 2v2 / 3v2 / 3v3 30%, 2v1 / 3v1 15%, 1v1 5% | 50M |
+| T4 | 3v3 50%, the eight others 6.25% each | 100M |
+
+**Changes to the team env (`team_dogfight.py`; all off by default, Exp 22 unchanged):**
+1. Exp 24.3's rules: the presented-area kill counter for every (shooter, enemy) pair and for the reds, WEZ reward x the target's area fraction, each enemy's danger term x our own area towards it, no opponent lock; a red shot down in the step it completes its kill on that blue is a tie for the pair (`mutual_kill`: both lost, no victory / defeat reward; any other blue it completes on is a normal defeat).
+2. Collisions: `collision_radius_ft` (200 in training) on the closest approach within the step for every pair (was < 200 ft at the step end); evaluations at 50 ft.
+3. Time: `time_penalty_ratio`: the per-step time penalty x (living blues / living reds); Exp 24.1's `truncation_penalty` (-100) on a 450 s timeout (Exp 22 had none).
+4. Starts (`ic_mix`): 40% team formations (Exp 22's neutral / offensive / defensive / random layouts), 40% mixed pairings (every blue with a random red, each pair in its own 1v1 geometry, the pairs overlaid within +-15000 ft, every two aircraft >= 1500 ft apart), 20% energy advantage (a formation start with one team's mean altitude +4000-8000 ft and / or mean speed +15-30% over the other's); `ic_noise` per aircraft in every start: altitude and speed x U(0.75, 1.25), heading +-15 deg (replaces the team-level energy spread).
+5. Red teams: 50% the run's own league snapshots, 35% anchors (E24.3@50M, E24.2 final, E22@100, E21 final), 15% bots drawn from `scripted_behaviors` / `scripted_weights` (Exp 24.1: 1/3 pure pursuit, 1/3 lead pursuit, 1/3 the six old bots), the pursuit bots flying their AMLB layer against their nearest living blue.
+6. Metrics: `team/mutual_kills`, `team/ic_{formation,pairs,energy}_{win,loss,draw}`.
+Everything else as Exp 22 (shared-policy IPPO, 3 agent slots, 128 envs x 1024 steps, team kill / death shares +-50, win bonus 100, 450 s episodes, target assigner) and Exp 24.3 (reward weights incl. time penalty x2.96, timeout = defeat, collision -400, 200 ft proximity band / CPA).
+
+**Hypothesis:** a curriculum from outnumbering to outnumbered, on top of the strongest 1v1 policy and with the area rule, produces team play without losing the 1v1 skill:
+- (a) against fixed red teams (anchors flown as red, pursuit bots), the team win rate rises over the T0 baseline (E24.3@50M with zeroed team inputs flying as blue) in every scenario group once the group has been trained, and T4 beats T0 in 3v3 by >= 15 points;
+- (b) the 1v1 skill is kept: the T4 final vs E24.3@50M head to head (area rule) >= 45% of the decided episodes, and no regression against the pursuit bots (>= 175 of 200 wins, <= 5 defeats);
+- (c) friendly collisions stay below 2% of the team episodes and same-step mutual kills below 2%;
+- (d) no passivity drift: the team draw (timeout) share stays below 15% in T4 (the time-penalty ratio and the timeout price push to finish).
+Disproved if the team win rate does not rise over T0 in the trained groups, if the 1v1 head to head falls below ~35%, if friendly collisions or timeouts dominate the losses.
+
+**Risks:** (a) the ratio makes outnumbering phases expensive to drag out (3v1: 3x time penalty, a full 450 s 3v1 would cost ~-1500), which may push reckless commits; (b) outnumbered scenarios (T3) are hard and may teach disengaging rather than fighting; (c) each stage's league starts from its warm start, so the red league is weak early in every stage; (d) no `eval_team.py` yet: progress is read from training metrics until it exists (to be written while T1 runs).
+
+**Evaluation plan:** `eval_team.py` (deterministic blue, fixed red teams: anchors and pursuit bots, every scenario, paired starts per start kind) for T0 and each stage's final; 1v1 head to head and bot evaluation of the T4 final under the area rule (Eval X3 protocols).

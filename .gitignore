@@ -18,3 +18,4 @@ tasks/dogfight_sf_scratch/play_records/
 # raw per-episode results of the Exp 23 grids (reproducible from tasks/dogfight_sf_scratch/eval_specs; only the summaries are committed)
 tasks/dogfight_sf_scratch/eval_results/han/exp23*.jsonl
 tasks/dogfight_sf_scratch/eval_results/exp23*_noise.json
+trajs/train_dir/

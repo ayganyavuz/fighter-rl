@@ -2779,7 +2779,7 @@ Deterministic `final_policy.pt` (`trajs/watch_follow.py`, 5 episodes, seeds 0-4)
 
 ### Traj 1.1: time-parameterised plans (`trajs/configs/follow_v2.yaml`)
 
-**Status:** designed with the user 2026-10-25 after watching Traj 1; UHEM `a100q`, 10M steps (submission below).
+**Status:** designed with the user 2026-10-25 after watching Traj 1; submitted the same day on UHEM `a100q`: worktree `~/fighter-rl-traj1_1` @ `77c7108`, job 547417 (`trajs/slurm_follow.sh`, CONFIG=follow_v2, 64 workers), **finished 2026-10-25 after ~13 min, 10.49M steps; results below.** Run dir copied to the local `trajs/train_dir/follow_v2/`.
 
 **Why:** Traj 1's policy follows the path geometrically but flies slowly: deterministic, 3 episodes, mean 195-218 KCAS from a 364-392 KCAS start, minimum 102-114 KCAS (near the stall), throttle mean -0.24 to -0.39, 3,000 ft lost. The plans were built at the aircraft's current speed and the reward was purely geometric (cross-track), so a slower aircraft got shorter, tighter, easier plans and lagging behind cost nothing.
 
@@ -2798,3 +2798,41 @@ Reference points under the new reward: zero actions 0.47 per step (dive and cras
 Disproved if the speed ratio stays well below 1 (the policy still trades lag for easy geometry) or the reward stays near Traj 1's policy's 0.5-0.6.
 
 **Risks:** (a) speed changes are slow for a jet (a 10% plan speed jump at ~750 ft/s is ~75 ft/s, several seconds of afterburner), so part of the along-track error is not removable within a 5 s plan; (b) climbing plans at a fixed plan speed need energy the aircraft may not have (load_ratio checks the turn load only, not the climb power); (c) the 550 ft/s floor may be above what the aircraft can hold at low speed starts.
+
+**Results (training metrics, stochastic policy, per episode):**
+
+| | 0M | 2.1M | 4.5M | 6.6M | 8.7M | 10.2M |
+|---|---|---|---|---|---|---|
+| follow reward per step | 0.47 | 0.63 | 0.71 | 0.77 | 0.80 | 0.814 |
+| tracking error mean (ft) | 652 | 371 | 277 | 227 | 199 | 192 |
+| cross-track mean (ft) | 597 | 310 | 207 | 172 | 158 | 150 |
+| speed / plan speed | 1.04 | 0.98 | 0.95 | 0.95 | 0.97 | 0.965 |
+| KCAS mean | 477 | 341 | 277 | 272 | 279 | 271 |
+| plan speed mean (ft/s) | 880 | 683 | 602 | 589 | 587 | 581 |
+| crash | 100% | 6% | 0% | 0% | 0% | 1% |
+
+Deterministic `final_policy.pt` (5 episodes, seeds 0-4): every episode the full 180 s, reward per step 0.83-0.90, tracking error mean 128-184 ft (max 695-1241), cross-track 90-149 ft, speed / plan speed 0.96-0.99, mean 238-264 KCAS. Raw-action overshoot penalty ~-50 per episode at the end (Traj 1: -45).
+
+**Verdict:** (b) and (c) confirmed (0.814 > 0.80, 192 ft < 250 ft, 1% crashes). (a) half: within a plan the policy now keeps the plan speed (0.965, Traj 1's policy 0.70-0.77 under this reward), but it still slows down across plans: since V_plan is derived from our own speed, every slower plan makes the next one slower, and the mean plan speed sits on the 550 ft/s floor (581 ft/s, ~270 KCAS against ~390 KCAS starts). The floor stops Traj 1's near-stall flight (~200 KCAS, minimum ~105); the incentive to choose slow plans is still there. Next: draw V_plan independently of our speed (the meta policy will choose it), limited to what the aircraft can reach within a plan.
+
+### Traj 1.2: plan speed independent of ours, faster (`trajs/configs/follow_v3.yaml`)
+
+**Status:** designed with the user 2026-10-25 ("let's raise the speed"); UHEM `a100q`, 10M steps (submission below).
+
+**Why:** Traj 1.1's policy keeps the plan speed within a plan but slows down across plans: V_plan followed its own speed, so the mean plan speed sat on the 550 ft/s floor (~270 KCAS). A first version of this change (V_plan independent, but the reference restarting at our speed every plan) still let Traj 1.1's policy score 0.88-0.90 per step at ~250 KCAS: with a 16 ft/s^2 ramp from our own speed the lag over a 5 s plan is at most ~200 ft. Hence the carried-over reference speed below.
+
+**Changes (against Traj 1.1):**
+1. V_plan ~ U(700, 1000) ft/s TAS (~340-490 KCAS at 15,000 ft; F-16 corner speed ~330 KCAS), drawn independently of our speed (the meta policy will choose it).
+2. The reference speed is a commanded speed carried over from plan to plan (the previous reference's speed at the replan; our speed only at the episode start) and moves towards V_plan at 16 ft/s^2 (~0.5 g) at most. Each plan still starts on the aircraft (position).
+3. The path is built at the largest of our speed, the reference's start speed and V_plan.
+4. `metrics/speed_over_ref_speed` (our speed / the reference's at that moment) replaces `metrics/speed_over_plan_speed`.
+
+Reference points under the new rules: zero actions 0.42 per step (crash); Traj 1.1's final policy 0.31-0.33 per step, tracking error 703-785 ft, speed / reference speed 0.65-0.69 at ~250-270 KCAS.
+
+**Hypothesis:** with a commanded speed it cannot influence, the policy flies at the dogfight speeds the plans ask for:
+- (a) `metrics/kcas_mean` at least 330 and `metrics/speed_over_ref_speed` within 0.95-1.05 at the end;
+- (b) `metrics/follow_reward_per_step` above 0.80 and `metrics/track_error_mean_ft` below 250 ft;
+- (c) crashes below 5%.
+Disproved if the speed ratio stays below ~0.9 (the policy cannot or will not hold the commanded speed) or the following quality falls well below Traj 1.1's (0.81 / 192 ft).
+
+**Risks:** (a) at 700-1000 ft/s the turn radius grows with V^2: the same random parameters give wider, less curved plans; (b) holding 1000 ft/s in a climb may exceed the jet's excess power (load_ratio checks the turn load only); (c) the 0.5 g ramp may be too slow or too fast for the F-16 in some states.

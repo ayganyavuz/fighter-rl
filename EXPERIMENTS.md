@@ -2742,7 +2742,7 @@ Disproved if head-on kills stay above ~20%, if collisions do not fall, if mutual
 
 ### Traj 1: waypoint-following PPO (`trajs/configs/follow_v1.yaml`), first step of the trajectory + alpha idea
 
-**Status:** designed with the user 2026-10-25; 10M steps. Started locally (8 Sample Factory workers, ~2.6k FPS in the smoke test); the first local launch died at ~1M steps on a Dubins NaN (turn radius with n_max <= 1.25 g near the stall, fixed: a 1.05 g floor and degenerate draws redrawn), the relaunch was stopped by the user for lack of memory: moved to UHEM (`trajs/slurm_follow.sh`, 64 workers), submission pending. Code in `trajs/` (`spline_gen.py`, `follow_env.py`, `train_follow.py`); runs in `trajs/train_dir/`.
+**Status:** designed with the user 2026-10-25; 10M steps. Started locally (8 Sample Factory workers, ~2.6k FPS in the smoke test); the first local launch died at ~1M steps on a Dubins NaN (turn radius with n_max <= 1.25 g near the stall, fixed: a 1.05 g floor and degenerate draws redrawn), the relaunch was stopped by the user for lack of memory: moved to UHEM, worktree `~/fighter-rl-traj1` @ `4f375f3`, job 547401 on `a100q` (`trajs/slurm_follow.sh`, 64 workers, ~13.5k FPS), **finished 2026-10-25 04:28 after 13 min, 10.49M steps; results below.** Run dir copied to the local `trajs/train_dir/follow_v1/`. Code in `trajs/` (`spline_gen.py`, `follow_env.py`, `train_follow.py`); runs in `trajs/train_dir/`.
 
 **Why:** in the trajectory + alpha idea a meta policy plans trajectories and the low-level RL policy follows the given spline with a given alpha. Before any meta policy, the low-level has to be able to follow a spline at all. The representation study (`trajs/README.md`) left Dubins and maneuver-plane primitives as the candidates (every output flyable by construction); a rule-based follower on AMLB's flight layer (`trajs/fly.py --rule random`) flies their random plans with a mean cross-track error of ~60-510 ft depending on the episode.
 
@@ -2760,3 +2760,41 @@ Disproved if head-on kills stay above ~20%, if collisions do not fall, if mutual
 Disproved if the reward per step stays below ~0.6 or the crash share stays high (the policy then learns to survive, not to follow), or if it only learns to fly straight (the zero-action level).
 
 **Risks:** (a) the plan restarting on the aircraft every 5 s caps the cost of drifting; (b) no altitude / survival term: crashing only loses the future follow reward; (c) 10M steps may be short (Stage 1.1 needed ~15-30M for the dogfight task).
+
+**Results (training metrics, stochastic policy, per episode):**
+
+| | 0M | 2.4M | 5.0M | 7.3M | 9.7M |
+|---|---|---|---|---|---|
+| follow reward per step | 0.50 | 0.75 | 0.85 | 0.884 | 0.886 |
+| cross-track mean (ft) | 579 | 246 | 155 | 128 | 127 |
+| cross-track max (ft) | 2376 | 1623 | 1115 | 916 | 823 |
+| crash | 100% | 2% | 0% | 0% | 0% |
+| episode length (steps) | 639 | 2667 | 2700 | 2700 | 2700 |
+
+The first ~2.5M steps learn to stay airborne, 2.5-7M the following; flat after ~7M (0.884 -> 0.886). Healthy optimisation: KL mean 0.004 / max 0.03, clip fraction 5%, value loss 0.014, action std 0.99 -> 0.79 (`ent_coef` 0, no collapse). The action means leave [-1, 1] (min -1.63, max 1.15): the raw-action overshoot penalty is ~-45 per episode at the end (-89 at 2.4M), the policy saturates some channel.
+
+Deterministic `final_policy.pt` (`trajs/watch_follow.py`, 5 episodes, seeds 0-4): every episode the full 180 s, reward per step 0.90-0.94, cross-track mean 82-116 ft, max 442-716 ft.
+
+**Verdict:** (a), (b), (c) confirmed: 0.886 > 0.85, 127 ft < 200 ft, 0% crashes. Caveat: the plan restarts on the aircraft every 5 s, so drift accumulates for at most 5 s; how well it follows a long plan is not measured here.
+
+### Traj 1.1: time-parameterised plans (`trajs/configs/follow_v2.yaml`)
+
+**Status:** designed with the user 2026-10-25 after watching Traj 1; UHEM `a100q`, 10M steps (submission below).
+
+**Why:** Traj 1's policy follows the path geometrically but flies slowly: deterministic, 3 episodes, mean 195-218 KCAS from a 364-392 KCAS start, minimum 102-114 KCAS (near the stall), throttle mean -0.24 to -0.39, 3,000 ft lost. The plans were built at the aircraft's current speed and the reward was purely geometric (cross-track), so a slower aircraft got shorter, tighter, easier plans and lagging behind cost nothing.
+
+**Changes (against Traj 1):**
+1. Every plan has a plan speed V_plan = our speed x U(0.9, 1.1), clipped to 550-950 ft/s TAS (550 ft/s ~ 260 KCAS at 15,000 ft); the path is built at V_plan. The reference point t s into the plan is V_plan * t along the path.
+2. The 3 waypoints are the reference points 1, 2, 3 s ahead in time (same 6 numbers each, observation still 327).
+3. Reward `exp(-(d / 500 ft)^2) * max(0, cos theta)` with d = the distance to the reference point at this time (lagging costs like straying).
+4. New metrics: `metrics/track_error_*` (to the reference), `metrics/kcas_mean`, `metrics/plan_speed_fps_mean`, `metrics/speed_over_plan_speed`; `metrics/cross_track_mean_ft` kept as a diagnostic.
+
+Reference points under the new reward: zero actions 0.47 per step (dive and crash); Traj 1's final policy 0.49-0.60 per step, tracking error 362-465 ft (cross-track still 85-106 ft), speed / plan speed 0.70-0.77, ~200 KCAS.
+
+**Hypothesis:** with the time-indexed reference the policy holds the plan speed instead of slowing down, at a following quality close to Traj 1's:
+- (a) `metrics/speed_over_plan_speed` within 0.95-1.05 at the end and `metrics/kcas_mean` no lower than ~10% under the episode's start speed (Traj 1 final: 0.70-0.77, ~200 KCAS);
+- (b) `metrics/follow_reward_per_step` above 0.80 and `metrics/track_error_mean_ft` below 250 ft (harder than Traj 1's cross-track: the along-track lag counts too);
+- (c) crashes below 5%.
+Disproved if the speed ratio stays well below 1 (the policy still trades lag for easy geometry) or the reward stays near Traj 1's policy's 0.5-0.6.
+
+**Risks:** (a) speed changes are slow for a jet (a 10% plan speed jump at ~750 ft/s is ~75 ft/s, several seconds of afterburner), so part of the along-track error is not removable within a 5 s plan; (b) climbing plans at a fixed plan speed need energy the aircraft may not have (load_ratio checks the turn load only, not the climb power); (c) the 550 ft/s floor may be above what the aircraft can hold at low speed starts.

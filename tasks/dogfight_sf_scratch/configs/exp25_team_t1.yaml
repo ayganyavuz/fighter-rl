@@ -1,0 +1,90 @@
+name: exp25_team_t1
+reward_weights:
+  survival_reward: 0.0
+  g_limit_penalty: 1.0
+  action_penalty: 1.0
+  offensive_reward: 1.0
+  delta_energy_reward: 0.1
+  distance_reward: 0.0  # Exp 17: no closing reward after Stage 1.1
+  wez_reward: 1.0
+  crash_penalty: 3.0  # Exp 19: x3 (+-300 / -300)
+  out_of_bounds_penalty: 1.0
+  victory_reward: 3.0  # Exp 19: x3 (+-300 / -300)
+  defeat_penalty: 3.0  # Exp 19: x3 (+-300 / -300)
+  danger_penalty: 1.0
+  collision_penalty: 4.0  # Exp 24.1: -400, worse than a timeout or a defeat (-300) (Exp 19-24: 3.0)
+  proximity_penalty: 1.0
+  roll_penalty: 5.0  # Exp 17: raised from 1.0
+  low_altitude_penalty: 1.0
+  time_penalty: 2.962963  # Exp 24.1: -0.0741 per step, -200 over a full 180 s episode (2700 steps); with the truncation penalty a timeout costs -300, a defeat (Exp 19-24: 1.0)
+  energy_trend_penalty: 1.0
+  recovery_reward: 1.0
+  truncation_penalty: 1.0  # Exp 24.1: -100 when the episode runs out of time
+offensive_gate_outer_ft: 30000.0
+offensive_gate_span_ft: 24000.0
+activation_fn: relu
+net_arch:
+  pi: [256, 128, 64]
+  vf: [256, 256, 128]
+lr: 0.0003
+n_steps: 1024
+n_epochs: 5
+batch_size: 16384
+gamma: 0.99
+clip_reward: 10.0
+temporal_stack_lags: [100, 50, 2, 1, 0]
+ent_coef: 0.003  # Exp 15 ran 0.001; Exp 17 raises it (see EXPERIMENTS.md, Exp 17 third change)
+dummy_opponent: false
+opponent_behavior: straight  # ignored in league mode
+ic_mode: mixed
+league: true
+league_snapshot_freq: 5000000
+symmetric_wez: true
+action_bound_penalty: 0.1  # Exp 17: -0.1 * sum max(0,|raw|-1)^2 on aileron / elevator / rudder
+engagement_rules: v2  # Exp 19: nose-based ATA, 500-3000 ft / 3 deg kill cone, graded WEZ reward and danger
+obs_version: v3  # Exp 19: nose-based ATA / AA + tanh(ATA / 8 deg) features
+tracking_steps_to_win: 5  # Exp 19: 5 consecutive kill-cone steps (Exp 17: 16)
+opp_lock_deg: 0  # Exp 24.3: no opponent lock, every shot counts; the presented area (kill_rule area) makes a head-on shot slow instead (Exp 24 / 24.2: 5, Exp 20-23: 45)
+kill_rule: area  # Exp 24.3: the kill counter adds the target's presented area along the line of sight / 50.7 m^2 per step in the cone (-1 outside, 5 to win): planform 5 steps, side 10, nose-on ~50; WEZ reward x the same fraction, danger penalty x our own (presented_area.py)
+proximity_all_aspects: true  # Exp 20: the 200-500 ft proximity penalty (0 -> -10 per step) also when we are behind the opponent
+collision_risk: cpa  # Exp 21: closest-point-of-approach warning (onset 5 s, 200 -> 800 ft) in any geometry, replaces the mutual head-on TTC term
+collision_radius_ft: 200  # Exp 24.2: a 200 ft safety margin in training (closest approach within the step, -400) (Exp 24 / 24.1: 50)
+eval_collision_radius_ft: 50  # Exp 24.2: every evaluation (early-exit gates, final bot evaluation) at the realistic 50 ft
+proximity_inner_ft: 200  # Exp 24.2: proximity band back to 500 -> 200 ft (Exp 21; Exp 24 / 24.1: 350 -> 50)
+proximity_outer_ft: 500
+cpa_full_ft: 200  # Exp 24.2: CPA warning full at a 200 ft miss, 0 at 800 ft (Exp 21; Exp 24 / 24.1: 50 / 650)
+cpa_zero_ft: 800
+bot_wez: true  # Exp 24: every bot has the kill rule too (a bot hold of the 3 deg cone for 5 steps is our defeat); Exp 23 and earlier: bots never scored outside league mode
+scripted_behaviors: [straight, weaving, defensive, aggressive, jinking, break_extend, pure_pursuit, lead_pursuit]  # Exp 24: + the pure / lead pursuit attackers (pursuit_bot.py; lead pursuit beyond 10,000 ft, pure inside, tuned (pursuit_bot.TUNED))
+scripted_weights: [1, 1, 1, 1, 1, 1, 6, 6]  # Exp 24.1: 1/3 pure_pursuit, 1/3 lead_pursuit, 1/3 the six old bots (1/18 each), normalised
+num_vec_envs: 128  # x 3 agent slots: 128 * 1024 * 3 = 393216 samples per update = 24 x 16384 (Exp 22)
+total_timesteps: 50000000  # agent samples (valid slots only), fixed budget per curriculum stage (Exp 25)
+init_from_checkpoint: tasks/dogfight_sf_scratch/eval_pool/targets/e24_3_s14_50M.pt
+reset_log_std: null  # start from the loaded policy as is
+team:
+  scenarios: {"2v1": 0.4000, "3v1": 0.4000, "1v1": 0.2000}
+  red_anchor_paths:  # Exp 25: anchors that do not yield (E24.3@50M itself, E24.2, E22@100, E21)
+    - tasks/dogfight_sf_scratch/eval_pool/targets/e24_3_s14_50M.pt
+    - tasks/dogfight_sf_scratch/eval_pool/targets/e24_2_s14_final.pt
+    - tasks/dogfight_sf_scratch/eval_pool/targets/e22_100M.pt
+    - tasks/dogfight_sf_scratch/eval_pool/targets/e21_s14.pt
+  red_mix: {league: 0.50, anchors: 0.35, bots: 0.15}  # own snapshots / anchors / bots (scripted_behaviors, 1/3 pure, 1/3 lead pursuit)
+  team_kill_share: 50.0  # to each other living blue on every blue kill
+  team_death_share: -50.0  # to each other living blue on every blue loss
+  team_win_bonus: 100.0  # to the living blues when the red team is gone, unless a red crashed
+  episode_time_s: 450.0
+  retarget_s: [10.0, 20.0]
+  target_mix: [0.5, 0.25, 0.25]  # nearest / most threatening / random
+  time_penalty_ratio: true  # Exp 25: time penalty x (living blues / living reds) every step
+  ic_mix: {formation: 0.4, pairs: 0.4, energy: 0.2}  # Exp 25: team formations / mixed 1v1 pairings / one team higher or faster
+  ic_noise: {alt_frac: 0.25, vc_frac: 0.25, yaw_deg: 15.0}  # Exp 25: per aircraft, every start
+notes: >
+  Exp 25 (team curriculum) stage T1: team training from the Exp 24.3 Stage 1.4 50M snapshot (the best
+  Exp 24.3 checkpoint, Eval X3b) through T1 (2v1 / 3v1 80%, 1v1 20%) -> T2 (2v2 / 3v2 / 3v3 60%, 2v1 / 3v1 30%,
+  1v1 10%) -> T3 (1v2 / 2v3 / 1v3 50%, 2v2 / 3v2 / 3v3 30%, 2v1 / 3v1 15%, 1v1 5%) -> T4 (3v3 50%, the eight others
+  equally 50%), each stage warm-started from the previous one's final_policy.pt, fixed budgets 50 / 50 / 50 / 100M.
+  Within a group the scenarios share equally, 3v3 at half weight in T2 / T3. Rules are Exp 24.3's (presented-area
+  kill counter, no lock, 200 ft swept collision in training, 50 ft in evaluation, timeout = defeat) ported to the
+  team env; time penalty x (living blues / living reds); starts: 40% formations, 40% mixed pairings, 20% energy
+  advantage, per-aircraft noise +-25% altitude / speed, +-15 deg heading. Red teams: 50% own snapshots, 35% anchors
+  (E24.3@50M, E24.2, E22@100, E21), 15% bots (the Exp 24.1 bot mix). Team rewards as Exp 22.

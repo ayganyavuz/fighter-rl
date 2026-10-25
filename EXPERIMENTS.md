@@ -2817,7 +2817,7 @@ Deterministic `final_policy.pt` (5 episodes, seeds 0-4): every episode the full 
 
 ### Traj 1.2: plan speed independent of ours, faster (`trajs/configs/follow_v3.yaml`)
 
-**Status:** designed with the user 2026-10-25 ("let's raise the speed"); UHEM `a100q`, 10M steps (submission below).
+**Status:** designed with the user 2026-10-25 ("let's raise the speed"); submitted the same day on UHEM `a100q`: worktree `~/fighter-rl-traj1_2` @ `fadcd8e`, job 547461 (`trajs/slurm_follow.sh`, CONFIG=follow_v3, 64 workers), **finished 2026-10-25 after ~13 min, 10.49M steps; results below.** Run dir copied to the local `trajs/train_dir/follow_v3/`.
 
 **Why:** Traj 1.1's policy keeps the plan speed within a plan but slows down across plans: V_plan followed its own speed, so the mean plan speed sat on the 550 ft/s floor (~270 KCAS). A first version of this change (V_plan independent, but the reference restarting at our speed every plan) still let Traj 1.1's policy score 0.88-0.90 per step at ~250 KCAS: with a 16 ft/s^2 ramp from our own speed the lag over a 5 s plan is at most ~200 ft. Hence the carried-over reference speed below.
 
@@ -2836,3 +2836,41 @@ Reference points under the new rules: zero actions 0.42 per step (crash); Traj 1
 Disproved if the speed ratio stays below ~0.9 (the policy cannot or will not hold the commanded speed) or the following quality falls well below Traj 1.1's (0.81 / 192 ft).
 
 **Risks:** (a) at 700-1000 ft/s the turn radius grows with V^2: the same random parameters give wider, less curved plans; (b) holding 1000 ft/s in a climb may exceed the jet's excess power (load_ratio checks the turn load only); (c) the 0.5 g ramp may be too slow or too fast for the F-16 in some states.
+
+**Results (training metrics, stochastic policy, per episode):**
+
+| | 0M | 2.9M | 4.5M | 6.0M | 7.6M | 10.2M |
+|---|---|---|---|---|---|---|
+| follow reward per step | 0.46 | 0.52 | 0.56 | 0.59 | 0.62 | 0.667 |
+| tracking error mean (ft) | 635 | 503 | 454 | 411 | 373 | 323 |
+| cross-track mean (ft) | 560 | 361 | 348 | 322 | 292 | 242 |
+| speed / reference speed | 1.08 | 0.94 | 0.96 | 0.97 | 0.97 | 0.972 |
+| KCAS mean | 478 | 402 | 407 | 407 | 410 | 397 |
+| crash | 100% | 0% | 0% | 0% | 0% | 0% |
+| overshoot penalty / episode | -29 | -85 | -69 | -61 | -55 | -46 |
+
+Deterministic `final_policy.pt` (5 episodes, seeds 0-4): every episode the full 180 s, reward per step 0.69-0.75, tracking error mean 257-308 ft (max 1376-1808), cross-track 194-271 ft, speed / reference speed 0.96-1.01, mean 375-397 KCAS. Mean plan speed 851 ft/s (the U(700, 1000) mean), independent of the policy as intended.
+
+**Verdict:** (a) confirmed: ~400 KCAS (>= 330), speed / reference speed 0.97 (Traj 1: ~200 KCAS, Traj 1.1: ~270); the slowing-down exploit is gone. (c) confirmed (0% crashes). (b) not met in 10M steps: 0.667 < 0.80 and 323 ft > 250 ft, but the curve has not flattened (+0.03 reward / -40 ft per ~1.5M steps throughout); the task at 700-1000 ft/s with a reference that does not forgive lag is clearly harder than Traj 1.1's (0.68 at 2.9M there, 0.52 here). Next: continue the same run to 20-30M steps.
+
+### Traj 1.3: one continuous trajectory per episode (`trajs/configs/follow_v4.yaml`)
+
+**Status:** designed with the user 2026-10-25 after watching Traj 1.2; UHEM `a100q`, 20M steps (submission below).
+
+**Why:** the user saw Traj 1.2's policy drift and wait: every 5 s the new plan started on the aircraft, which wiped its error (the risk noted in Traj 1). Confirmed: on one continuous trajectory (below) Traj 1.2's final loses it completely (3 episodes: 26,000-47,000 ft tracking error, all three crash; with the lost rule below it is lost in every episode, 0.20-0.35 reward per step).
+
+**Changes (against Traj 1.2):**
+1. One trajectory per episode: it starts on the aircraft; whenever the reference gets within 8,000 ft of its end a new random segment (Dubins / primitives, flyable, altitude band, range to the opponent) is appended at the end of the last one (same point and direction), never restarted on the aircraft.
+2. Plan speed per segment U(700, 1000) ft/s; the reference speed is continuous over the episode (starts at ours, 16 ft/s^2 towards the current segment's plan speed); a segment is built at the larger of the reference speed and its plan speed.
+3. An episode ends when the aircraft is more than 3,000 ft from the reference (`outcome/lost`): the reward is ~0 beyond ~1,500 ft and the waypoint inputs saturate at 5,000 ft, so a lost trajectory would leave no signal to come back; losing the future reward is the penalty.
+4. 20M steps (harder than Traj 1.2, which had not converged at 10M).
+
+Reference points: zero actions 0.08 per step (lost in ~10 s; 0.42 with the 5 s reset); Traj 1.2's final, lost in every episode.
+
+**Hypothesis:** without a reset to wait for, PPO learns to stay on the trajectory for the whole episode:
+- (a) `outcome/lost` below 10% and `outcome/truncation` (the full 180 s) above 85% at the end;
+- (b) `metrics/track_error_mean_ft` below 400 ft and `metrics/follow_reward_per_step` above 0.6 (Traj 1.2 reached 0.667 / 323 ft with the reset helping);
+- (c) `metrics/speed_over_ref_speed` within 0.95-1.05, KCAS at least 330.
+Disproved if most episodes still end lost at 20M (the task needs a curriculum, e.g. slower plans or a wider lost limit first).
+
+**Risks:** (a) an untrained policy is lost within ~10 s, so early episodes are short and the learning signal comes from their first seconds only; (b) a segment appended at the end may start in a state the aircraft cannot match (e.g. a sharp turn right after another), since flyability is checked per segment at its own start, not across the joint; (c) 3,000 ft may be too strict or too lax.

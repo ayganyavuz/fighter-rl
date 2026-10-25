@@ -98,7 +98,7 @@ class TeamDogfightEnv(SelfPlayDogfightEnv):
     def __init__(self, n_blue=2, n_red=2, red_pool_dir="", red_anchor_paths=(), red_mix=None,
                  team_kill_share=50.0, team_death_share=-50.0, team_win_bonus=100.0, episode_time_s=450.0,
                  retarget_s=(10.0, 20.0), target_mix=(0.5, 0.25, 0.25), compat_1v1=False, time_penalty_ratio=False,
-                 ic_mix=None, ic_noise=None, energy_advantage=None, **kwargs):
+                 ic_mix=None, ic_noise=None, energy_advantage=None, red_deterministic=False, **kwargs):
         if kwargs.get("engagement_rules", "v1") != "v2":
             raise ValueError("TeamDogfightEnv needs engagement_rules v2")
         if kwargs.get("noise_cfg") is not None or kwargs.get("noise_override") is not None:
@@ -125,6 +125,7 @@ class TeamDogfightEnv(SelfPlayDogfightEnv):
         self.retarget_s = tuple(retarget_s)
         self.target_mix = tuple(target_mix)
         self.time_penalty_ratio = bool(time_penalty_ratio)
+        self.red_deterministic = bool(red_deterministic)  # eval_team.py: red policies act deterministically
         # start kinds (Exp 25): None = the ic_mode formations only (Exp 22)
         mix = dict(ic_mix or {"formation": 1.0})
         if set(mix) - set(self.IC_KINDS) or any(v < 0 for v in mix.values()) or sum(mix.values()) <= 0:
@@ -439,7 +440,7 @@ class TeamDogfightEnv(SelfPlayDogfightEnv):
                 self.scripted_controls(self.fdms[r], self.fdms[threat], behavior, state, d[threat])
                 continue
             obs = self._get_obs(r)
-            action, _ = self._red_policy.predict(obs, deterministic=False)
+            action, _ = self._red_policy.predict(obs, deterministic=self.red_deterministic)
             f = self.fdms[r]
             f["fcs/aileron-cmd-norm"] = float(action[0])
             f["fcs/elevator-cmd-norm"] = float(action[1])

@@ -172,6 +172,11 @@ class TeamDogfightSFEnv(gym.Env):
             out[f"team/vs_{kind}_{key}"] = float(outcome == key)
         for k in self._env.RED_KINDS:
             out[f"team/red_{k}_share"] = float(kind == k)
+        ic = getattr(self._env, "_active_ic_kind", None)  # Exp 25: formation / pairs / energy starts
+        if ic:
+            for key in ("win", "loss", "draw"):
+                out[f"team/ic_{ic}_{key}"] = float(outcome == key)
+        out["team/mutual_kills"] = float(st.get("mutual_kills", 0))
         return out
 
     def close(self):

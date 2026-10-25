@@ -20,6 +20,19 @@ friends in the extra slots (observation v3). Rules (engagement_rules v2 only):
   own SCRIPTED_BEHAVIORS behavior, reacting to its nearest living blue);
 - the episode ends when a team is gone (living blues terminated) or after episode_time_s (truncated).
 
+Exp 25 additions (all off by default, so Exp 22 behaves as before):
+- kill_rule "area": every (shooter, enemy) counter adds the enemy's presented-area fraction, the WEZ reward is
+  scaled by the target's, each enemy's danger term by our own area towards it; with the opponent lock at or below
+  the kill cone a red completing its kill in the step a blue kills it is a tie for that pair (mutual_kill, no
+  victory / defeat reward), as in 1v1;
+- collision_radius_ft (a number): the swept closest-approach test of the 1v1 env for every pair of aircraft;
+- time_penalty_ratio: the per-step time penalty x (living blues / living reds); truncation_penalty on a timeout;
+- ic_mix {formation, pairs, energy}: team formations (the ic_mode layouts), mixed pairings (each blue paired
+  with a random red, every pair in its own 1v1 geometry, the pairs overlaid) or a formation start with an
+  altitude / speed advantage for one team; ic_noise (alt_frac, vc_frac, yaw_deg) per aircraft in every mode;
+- bots: the red aircraft draw from scripted_behaviors / scripted_weights (the pursuit bots fly their own AMLB
+  flight layer against their nearest living blue).
+
 compat_1v1=True (N = M = 1 only) keeps the 1v1 env's reset, initial conditions and opponent driving (same
 random draws), so the reward code of this class can be compared step by step with SelfPlayDogfightEnv
 (test_team_env_matches_1v1). The team reward code is used in both modes.
@@ -32,6 +45,7 @@ import numpy as np
 
 from tasks.dogfight_sf_scratch.base_env import BaseEnv
 from tasks.dogfight_sf_scratch.dogfight import SelfPlayDogfightEnv, _load_opponent_policy
+from tasks.dogfight_sf_scratch.pursuit_bot import make_pursuit_bot
 from tasks.dogfight_sf_scratch.observation import (ObservationBuilder, geometry, make_legacy_builder, obs_dim, read_state,
                                                    relative_ned, team_input_columns)
 from tasks.dogfight_sf_scratch.sensors import ControlNoiseModel, SensorModel
@@ -77,10 +91,14 @@ def formation_slots(n, formation, wing_ft):
 
 class TeamDogfightEnv(SelfPlayDogfightEnv):
     RED_KINDS = ("league", "anchors", "bots")
+    IC_KINDS = ("formation", "pairs", "energy")
+    PAIR_NEUTRAL_FT, PAIR_CLOSE_FT = 14600.0, 7300.0  # the 1v1 starts: 2 x / 1 x offset_deg (0.02 deg latitude)
+    MIN_START_SEP_FT = 1500.0
 
     def __init__(self, n_blue=2, n_red=2, red_pool_dir="", red_anchor_paths=(), red_mix=None,
                  team_kill_share=50.0, team_death_share=-50.0, team_win_bonus=100.0, episode_time_s=450.0,
-                 retarget_s=(10.0, 20.0), target_mix=(0.5, 0.25, 0.25), compat_1v1=False, **kwargs):
+                 retarget_s=(10.0, 20.0), target_mix=(0.5, 0.25, 0.25), compat_1v1=False, time_penalty_ratio=False,
+                 ic_mix=None, ic_noise=None, energy_advantage=None, **kwargs):
         if kwargs.get("engagement_rules", "v1") != "v2":
             raise ValueError("TeamDogfightEnv needs engagement_rules v2")
         if kwargs.get("noise_cfg") is not None or kwargs.get("noise_override") is not None:
@@ -106,12 +124,19 @@ class TeamDogfightEnv(SelfPlayDogfightEnv):
         self.episode_time_s = float(episode_time_s)
         self.retarget_s = tuple(retarget_s)
         self.target_mix = tuple(target_mix)
+        self.time_penalty_ratio = bool(time_penalty_ratio)
+        # start kinds (Exp 25): None = the ic_mode formations only (Exp 22)
+        mix = dict(ic_mix or {"formation": 1.0})
+        if set(mix) - set(self.IC_KINDS) or any(v < 0 for v in mix.values()) or sum(mix.values()) <= 0:
+            raise ValueError(f"ic_mix: weights >= 0 over {self.IC_KINDS}, got {mix}")
+        self.ic_mix = np.array([mix.get(k, 0.0) for k in self.IC_KINDS], dtype=float) / sum(mix.values())
+        # per-aircraft start noise: altitude and speed x U(1 -+ frac), heading + U(-+ deg); None = Exp 22's draws
+        self.ic_noise = None if ic_noise is None else {"alt_frac": 0.25, "vc_frac": 0.25, "yaw_deg": 15.0, **ic_noise}
+        self.energy_advantage = {"alt_ft": (4000.0, 8000.0), "vc_frac": (0.15, 0.30), **(energy_advantage or {})}
         kwargs.setdefault("symmetric_wez", True)
         # the parent's league machinery (pool listing; in compat mode also the opponent's sampling and
         # driving) needs league_pool_dir set even when only anchors are used
         super().__init__(league_pool_dir=red_pool_dir or "_anchors_only_", **kwargs)
-        if self.kill_rule != "steps":
-            raise NotImplementedError("TeamDogfightEnv keeps its own per-pair kill counters: only kill_rule 'steps'")
         if not red_pool_dir:
             self.league_pool_dir = ""
         self.blue = [f"agent_{i + 1}" for i in range(self.n_blue)]
@@ -145,6 +170,7 @@ class TeamDogfightEnv(SelfPlayDogfightEnv):
         self._red_policy = None
         self._red_kind = None
         self._red_bots = {}
+        self._prev_pos = {}
         self.team_stats = {}
 
     @staticmethod
@@ -160,12 +186,93 @@ class TeamDogfightEnv(SelfPlayDogfightEnv):
     def _get_initial_conditions(self):
         if self.compat_1v1:
             return super()._get_initial_conditions()
+        kind = self.IC_KINDS[np.random.choice(len(self.IC_KINDS), p=self.ic_mix)]
+        self._active_ic_kind = kind
+        ics = self._pair_ics() if kind == "pairs" else self._formation_ics()
+        if kind == "pairs":
+            self._active_ic_mode = "pairs"
+        if self.ic_noise is not None:
+            n = self.ic_noise
+            for ic in ics.values():
+                ic["alt"] = max(4000.0, ic["alt"] * np.random.uniform(1.0 - n["alt_frac"], 1.0 + n["alt_frac"]))
+                ic["vc"] *= np.random.uniform(1.0 - n["vc_frac"], 1.0 + n["vc_frac"])
+                ic["yaw"] += np.random.uniform(-n["yaw_deg"], n["yaw_deg"])
+        if kind == "energy":
+            # one team clearly higher, faster or both (Exp 25): after the noise, the team's mean is moved to the
+            # other team's mean plus the advantage (its aircraft keep their spread)
+            team = str(np.random.choice(("blue", "red")))
+            what = str(np.random.choice(("alt", "vc", "both")))
+            adv = self.blue if team == "blue" else self.red
+            oth = self.red if team == "blue" else self.blue
+            mean = lambda key, group: float(np.mean([ics[a][key] for a in group]))
+            if what != "vc":
+                shift = mean("alt", oth) - mean("alt", adv) + np.random.uniform(*self.energy_advantage["alt_ft"])
+                for a in adv:
+                    ics[a]["alt"] = max(4000.0, ics[a]["alt"] + shift)
+            if what != "alt":
+                k = mean("vc", oth) / mean("vc", adv) * (1.0 + np.random.uniform(*self.energy_advantage["vc_frac"]))
+                for a in adv:
+                    ics[a]["vc"] *= k
+            self._active_ic_mode = f"energy_{team}"
+        return ics
+
+    def _pair_ics(self):
+        """Mixed pairings (Exp 25): every blue gets a random red (each red used at least once while there are
+        blues for it, a red left over pairs with a random blue); every pair starts in its own 1v1 geometry
+        (IC_MIXED_MODES / IC_MIXED_WEIGHTS, the 1v1 offsets), the pairs overlaid within +-15000 ft, every two
+        aircraft at least MIN_START_SEP_FT apart."""
+        lat0, lon0 = 37.6190, -122.3749
+        cos_lat = np.cos(np.radians(lat0))
+        shared_alt, shared_vc = np.random.uniform(10000.0, 20000.0), np.random.uniform(350.0, 450.0)
+        for _ in range(100):
+            reds = list(np.random.permutation(self.red))
+            pairs = [(b, reds[i % len(reds)]) for i, b in enumerate(np.random.permutation(self.blue))]
+            pairs += [(str(np.random.choice(self.blue)), r) for r in reds[len(self.blue):]]
+            pos, yaw = {}, {}  # north / east (ft), heading (deg)
+            for b, r in pairs:
+                mode = str(np.random.choice(self.IC_MIXED_MODES, p=self.IC_MIXED_WEIGHTS))
+                if mode == "neutral":
+                    fwd, right, rel_yaw = self.PAIR_NEUTRAL_FT, 0.0, 180.0
+                elif mode == "offensive":
+                    fwd, right, rel_yaw = self.PAIR_CLOSE_FT, 0.0, 0.0
+                elif mode == "defensive":
+                    fwd, right, rel_yaw = -self.PAIR_CLOSE_FT, 0.0, 0.0
+                else:  # random: the red anywhere 5000-30000 ft away, any heading
+                    rng, brg = np.random.uniform(5000.0, 30000.0), np.random.uniform(0.0, 2.0 * np.pi)
+                    fwd, right, rel_yaw = rng * np.cos(brg), rng * np.sin(brg), np.random.uniform(0.0, 360.0)
+                if b in pos and r in pos:
+                    continue
+                if r in pos:  # place the blue from its red: invert the pair geometry
+                    yaw[b] = yaw[r] - rel_yaw
+                    c, s_ = np.cos(np.radians(yaw[b])), np.sin(np.radians(yaw[b]))
+                    pos[b] = pos[r] - np.array([fwd * c - right * s_, fwd * s_ + right * c])
+                    continue
+                if b not in pos:
+                    pos[b] = np.random.uniform(-15000.0, 15000.0, size=2)
+                    yaw[b] = np.random.uniform(0.0, 360.0)
+                c, s_ = np.cos(np.radians(yaw[b])), np.sin(np.radians(yaw[b]))
+                pos[r] = pos[b] + np.array([fwd * c - right * s_, fwd * s_ + right * c])
+                yaw[r] = yaw[b] + rel_yaw
+            pts = np.array([pos[a] for a in self.sim_agents])
+            gaps = np.linalg.norm(pts[:, None] - pts[None], axis=-1) + np.eye(len(pts)) * 1e9
+            if gaps.min() >= self.MIN_START_SEP_FT:
+                break
+        lo, hi = 1.0 - self.IC_ENERGY_SPREAD, 1.0 + self.IC_ENERGY_SPREAD
+        return {a: {"alt": shared_alt * (1.0 if self.ic_noise is not None else np.random.uniform(lo, hi)),
+                    "vc": shared_vc * (1.0 if self.ic_noise is not None else np.random.uniform(lo, hi)),
+                    "pitch": 0.0, "roll": 0.0, "yaw": float(yaw[a] % 360.0),
+                    "lat": lat0 + pos[a][0] / FT_PER_DEG, "long": lon0 + pos[a][1] / (FT_PER_DEG * cos_lat)}
+                for a in self.sim_agents}
+
+    def _formation_ics(self):
         mode = self.ic_mode
         if mode == "mixed":
             mode = np.random.choice(self.IC_MIXED_MODES, p=self.IC_MIXED_WEIGHTS)
         self._active_ic_mode = mode
         lat0, lon0 = 37.6190, -122.3749
         lo, hi = 1.0 - self.IC_ENERGY_SPREAD, 1.0 + self.IC_ENERGY_SPREAD
+        if self.ic_noise is not None:  # the per-aircraft noise replaces the team-level energy spread
+            lo = hi = 1.0
         shared_alt, shared_vc = np.random.uniform(10000.0, 20000.0), np.random.uniform(350.0, 450.0)
         ics = {}
         if mode == "random":
@@ -212,7 +319,8 @@ class TeamDogfightEnv(SelfPlayDogfightEnv):
         self._targets, self._retarget_at = {}, {}
         self.team_stats = {"blue_kills": 0, "red_kills": 0, "blue_lost": 0, "red_lost": 0, "friendly_collisions": 0,
                            "enemy_collisions": 0, "crashes": 0,
-                           "red_crashes": 0}
+                           "red_crashes": 0, "mutual_kills": 0}
+        self._prev_pos = {}
         self._update_targets()
 
     def _sample_red_policy(self):
@@ -227,8 +335,10 @@ class TeamDogfightEnv(SelfPlayDogfightEnv):
         self._red_policy, self._red_policy_path, self._red_bots = None, None, {}
         if kind == "bots":
             for r in self.red:
-                behavior = str(np.random.choice(self.SCRIPTED_BEHAVIORS))
-                self._red_bots[r] = (behavior, self.new_scripted_state(self.fdms[r]["position/h-sl-ft"]))
+                behavior = str(np.random.choice(self.scripted_behaviors, p=self.scripted_probs))
+                state = (make_pursuit_bot(behavior, self.crash_alt_ft) if behavior in self.PURSUIT_BEHAVIORS
+                         else self.new_scripted_state(self.fdms[r]["position/h-sl-ft"]))
+                self._red_bots[r] = (behavior, state)
             return
         path = str(np.random.choice(paths if kind == "league" else self.red_anchor_paths))
         # league snapshots are the run's own (team-trained, snap_0 seeded zeroed); anchors are 1v1 policies
@@ -320,6 +430,12 @@ class TeamDogfightEnv(SelfPlayDogfightEnv):
                 d = {b: np.linalg.norm(self._ecef(b) - own) for b in blues}
                 threat = min(blues, key=d.get)
                 behavior, state = self._red_bots[r]
+                if behavior in self.PURSUIT_BEHAVIORS:  # AMLB's flight layer, as the 1v1 _drive_scripted_opponent
+                    cmd = state.step(self.fdms[r], self.fdms[threat])
+                    f = self.fdms[r]
+                    f["fcs/aileron-cmd-norm"], f["fcs/elevator-cmd-norm"] = cmd["aileron"], cmd["elevator"]
+                    f["fcs/rudder-cmd-norm"], f["fcs/throttle-cmd-norm[0]"] = cmd["rudder"], cmd["throttle"]
+                    continue
                 self.scripted_controls(self.fdms[r], self.fdms[threat], behavior, state, d[threat])
                 continue
             obs = self._get_obs(r)
@@ -374,6 +490,22 @@ class TeamDogfightEnv(SelfPlayDogfightEnv):
         def dist(a, b):
             return np.linalg.norm(pos[a] - pos[b])
 
+        def collides(a, b):
+            """collision_radius_ft None: < 200 ft at the step end (Exp 22); a number: the closest approach of the
+            pair within the step (positions linearly interpolated), as the 1v1 env."""
+            rel = pos[a] - pos[b]
+            if self.collision_radius_ft is None:
+                return np.linalg.norm(rel) < 200.0
+            if a not in self._prev_pos or b not in self._prev_pos:
+                return np.linalg.norm(rel) < self.collision_radius_ft
+            prev = self._prev_pos[a] - self._prev_pos[b]
+            step = rel - prev
+            t = np.clip(-np.dot(prev, step) / max(np.dot(step, step), 1e-9), 0.0, 1.0)
+            return float(np.linalg.norm(prev + step * t)) < self.collision_radius_ft
+
+        n_red_alive = sum(1 for a in living if self.team[a] == "red")
+        ratio = sum(1 for a in living if self.team[a] == "blue") / max(n_red_alive, 1)
+
         self._update_targets()
         dt = self.substeps / self.sim_rate_hz
         died, kills, collided = set(), [], set()
@@ -395,6 +527,11 @@ class TeamDogfightEnv(SelfPlayDogfightEnv):
             self._step_cache[agent_id] = {"ata_rad": g["ata_vel"], "aa_rad": g["aa_vel"], "ata_n_rad": g["ata_n"],
                                           "opp_ata_n_rad": g["opp_ata_n"], "dist_ft": current_dist}
             step_reward = self._shaping_reward(agent_id, g, actions, current_dist, distance_delta)
+            if self.time_penalty_ratio:
+                # Exp 25: waiting costs more while we outnumber them (living blues / living reds, this step)
+                time_p = self.reward_components[agent_id]["time_penalty"]
+                step_reward += (ratio - 1.0) * time_p
+                self.reward_components[agent_id]["time_penalty"] = ratio * time_p
 
             # WEZ reward against the target; danger from the most threatening enemy; a kill counter per enemy
             enemies = [e for e in living if self.team[e] == "red"]
@@ -411,9 +548,11 @@ class TeamDogfightEnv(SelfPlayDogfightEnv):
                 ge, d_e = geo[e]
                 if ge["in_rng"]:
                     opp_deg_e = opp_ata_deg_w if e == tgt else (np.pi - ge["aa_rad"]) * 180.0 / np.pi
-                    danger_p = min(danger_p, self.v2_danger(opp_deg_e) * self.reward_weights.get("danger_penalty", 0.0))
+                    danger_p = min(danger_p, self.v2_danger(opp_deg_e) * self.reward_weights.get("danger_penalty", 0.0)
+                                   * ge["area_own"])
             if g["in_rng"]:
-                wez_reward = self.v2_wez_reward(ata_deg_w, opp_ata_deg_w, self.opp_lock_deg, self.opp_ramp_end_deg) * self.reward_weights["wez_reward"]
+                wez_reward = self.v2_wez_reward(ata_deg_w, opp_ata_deg_w, self.opp_lock_deg, self.opp_ramp_end_deg) \
+                    * self.reward_weights["wez_reward"] * g["area_opp"]
             step_reward += danger_p + wez_reward
             self.reward_components[agent_id]["danger_penalty"] = danger_p
             for e in enemies:
@@ -421,7 +560,8 @@ class TeamDogfightEnv(SelfPlayDogfightEnv):
                 a_deg = ata_deg_w if e == tgt else ge["ata_rad"] * 180.0 / np.pi
                 o_deg = opp_ata_deg_w if e == tgt else (np.pi - ge["aa_rad"]) * 180.0 / np.pi
                 ok = ge["in_rng"] and a_deg < self.KILL_CONE_DEG and o_deg >= self.opp_lock_deg
-                self._kill_ctr[(agent_id, e)] = self._kill_ctr[(agent_id, e)] + 1 if ok else max(0, self._kill_ctr[(agent_id, e)] - 1)
+                self._kill_ctr[(agent_id, e)] = (self._kill_ctr[(agent_id, e)] + ge["area_opp"] if ok
+                                                 else max(0, self._kill_ctr[(agent_id, e)] - 1))
             self.tracking_time[agent_id] = self._kill_ctr[(agent_id, tgt)]
             self.reward_components[agent_id]["wez_reward"] = wez_reward
 
@@ -433,7 +573,7 @@ class TeamDogfightEnv(SelfPlayDogfightEnv):
             others = [o for o in living if o != agent_id]
             d_other = {o: (current_dist if o == tgt else dist(agent_id, o)) for o in others}
             nearest_enemy = min(geo[e][1] for e in enemies)
-            hit = [o for o in others if d_other[o] < 200.0]
+            hit = [o for o in others if collides(agent_id, o)]
             if current_alt < 1000.0:
                 crash_p = -100.0 * self.reward_weights["crash_penalty"]
                 step_reward += crash_p
@@ -483,12 +623,20 @@ class TeamDogfightEnv(SelfPlayDogfightEnv):
 
             if fdm.get_sim_time() > self.episode_time_s:
                 truncations[agent_id] = True
+                if not terminations[agent_id]:  # Exp 24.1's timeout price (weight 0 in Exp 22)
+                    trunc_p = -100.0 * self.reward_weights.get("truncation_penalty", 0.0)
+                    step_reward += trunc_p
+                    self.reward_components[agent_id]["truncation_penalty"] = trunc_p
             rewards[agent_id] += step_reward
 
-        # the red team's kills (the 1v1 symmetric_wez rule, against every living blue), after the blues so a
-        # same-step mutual kill resolves as the blue's (as in 1v1)
+        # the red team's kills (the 1v1 symmetric_wez rule, against every living blue), after the blues. With the
+        # opponent lock at or below the kill cone (Exp 25) a red shot down this step still completes its kill in
+        # the same step: on the blue that shot it, a tie for that pair (both lost, its victory reward taken back,
+        # no defeat penalty), as the 1v1 mutual_kill; otherwise (lock > cone, Exp 22) the blue's kill comes first.
+        mutual_possible = self.opp_lock_deg <= self.KILL_CONE_DEG
+        shot_down = {e: s for s, e in kills}
         for r in self.red:
-            if r not in self._alive or r in died:
+            if r not in self._alive or (r in died and not (mutual_possible and r in shot_down)):
                 continue
             for b in self.blue:
                 if b not in self._alive or b in died or terminations.get(b) or truncations.get(b):
@@ -497,8 +645,19 @@ class TeamDogfightEnv(SelfPlayDogfightEnv):
                 gr = self._pair_geometry(r, b, d_rb)
                 ok = (self.WEZ_MIN_FT <= d_rb < self.WEZ_MAX_FT and np.degrees(gr["ata_n"]) < self.KILL_CONE_DEG
                       and np.degrees(gr["opp_ata_n"]) >= self.opp_lock_deg)
-                self._kill_ctr[(r, b)] = self._kill_ctr[(r, b)] + 1 if ok else max(0, self._kill_ctr[(r, b)] - 1)
-                if self._kill_ctr[(r, b)] >= self.tracking_steps_to_win:
+                self._kill_ctr[(r, b)] = (self._kill_ctr[(r, b)] + gr["area_opp"] if ok
+                                          else max(0, self._kill_ctr[(r, b)] - 1))
+                if self._kill_ctr[(r, b)] >= self.tracking_steps_to_win and shot_down.get(r) == b:
+                    vic = 100.0 * self.reward_weights["victory_reward"]
+                    rewards[b] -= vic
+                    self.reward_components[b]["victory_reward"] -= vic
+                    self.reward_components[b]["mutual_kill"] = 1.0
+                    kills.remove((b, r))
+                    terminations[b] = True
+                    died.add(b)
+                    self.team_stats["mutual_kills"] += 1
+                    self._kill_ctr[(r, b)] = 0
+                elif self._kill_ctr[(r, b)] >= self.tracking_steps_to_win:
                     defeat_p = -100.0 * self.reward_weights["defeat_penalty"]
                     rewards[b] += defeat_p
                     self.reward_components[b]["defeat_penalty"] = defeat_p
@@ -517,9 +676,10 @@ class TeamDogfightEnv(SelfPlayDogfightEnv):
                     if b in self._alive and b not in died and not terminations.get(b) and not truncations.get(b):
                         self.reward_components[b]["opponent_crash"] = 1.0
             for r2 in reds[i + 1:]:
-                if dist(r, r2) < 200.0:
+                if collides(r, r2):
                     died |= {r, r2}
                     collided.add(tuple(sorted((r, r2))))
+        self._prev_pos = pos
         for a, b in collided:
             self.team_stats["friendly_collisions" if self.team[a] == self.team[b] else "enemy_collisions"] += 1
 

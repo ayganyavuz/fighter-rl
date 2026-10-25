@@ -249,7 +249,8 @@ class DogfightExperimentConfig:
                         raise ValueError(f"pool_gate.{key} must be in [0, 1]")
         if self.team is not None:
             allowed = {"scenarios", "red_anchor_paths", "red_mix", "team_kill_share", "team_death_share",
-                       "team_win_bonus", "episode_time_s", "retarget_s", "target_mix"}
+                       "team_win_bonus", "episode_time_s", "retarget_s", "target_mix",
+                       "time_penalty_ratio", "ic_mix", "ic_noise", "energy_advantage"}  # the last four: Exp 25
             unknown = set(self.team) - allowed
             if unknown:
                 raise ValueError(f"team: unknown keys {sorted(unknown)}")

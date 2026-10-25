@@ -3,7 +3,7 @@ only for following the plan.
 
 Observation = SelfPlayDogfightEnv's (v3 / temporal stack of the experiment config, 308 for Exp 24.3's) followed by
 FOLLOW_DIM = 1 + 6 * N_AHEAD inputs: alpha, then spline_gen.Course.waypoints (the time-indexed reference points
-1..N_AHEAD s ahead). Every REPLAN_S a new random plan at a plan speed starts from the aircraft's current state
+1..N_AHEAD s ahead). Every REPLAN_S a new random plan with its own plan speed starts from the aircraft's current state
 (spline_gen.Course.replan), as the meta policy will plan.
 
 Reward per step: exp(-(d / SIGMA_FT)^2) * max(0, cos theta), d = distance to the plan's reference point at this
@@ -82,6 +82,7 @@ class FollowSFEnv(gym.Env):
             np.random.seed(seed)
         obs, _ = self._env.reset(seed=seed, options=options)
         me, opp = self._states()
+        self.course.plan = None  # a new episode: the reference starts at our speed
         self.course.replan(me, opp)
         self._k, self._k_plan = 0, 0
         self._ep = {"reward": 0.0, "err": 0.0, "err_max": 0.0, "xtrack": 0.0, "penalty": 0.0, "plans": 1,
@@ -108,7 +109,7 @@ class FollowSFEnv(gym.Env):
         ep["xtrack"] += xtrack
         ep["penalty"] += penalty
         ep["kcas"] += me["kcas"]
-        ep["speed_ratio"] += speed / self.course.plan["v_plan"]
+        ep["speed_ratio"] += speed / self.course.ref_speed(self._plan_time())
         term, trunc = bool(terms.get(AGENT, False)), bool(truncs.get(AGENT, False))
         info = {}
         if term or trunc:
@@ -119,12 +120,12 @@ class FollowSFEnv(gym.Env):
                 "metrics/cross_track_mean_ft": ep["xtrack"] / self._k,
                 "metrics/follow_reward_per_step": ep["reward"] / self._k, "metrics/plans": float(ep["plans"]),
                 "metrics/kcas_mean": ep["kcas"] / self._k, "metrics/plan_speed_fps_mean": ep["v_plan"] / ep["plans"],
-                "metrics/speed_over_plan_speed": ep["speed_ratio"] / self._k,
+                "metrics/speed_over_ref_speed": ep["speed_ratio"] / self._k,
                 "outcome/crash": float(term and alt_low), "outcome/out_of_bounds": float(term and not alt_low),
                 "outcome/truncation": float(trunc and not term),
             }
         elif self._k % self.replan_steps == 0:
-            self.course.replan(me, opp)
+            self.course.replan(me, opp, t_prev=self._plan_time())
             self._k_plan = self._k
             ep["plans"] += 1
             ep["v_plan"] += self.course.plan["v_plan"]

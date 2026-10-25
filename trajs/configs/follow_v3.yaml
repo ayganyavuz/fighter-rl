@@ -1,0 +1,67 @@
+name: follow_v3
+# Waypoint following (trajs/follow_env.py): Exp 24.3's model, PPO recipe and observation (v3, lags) + alpha + the
+# next 3 waypoints. The env's own rewards are ignored (weights all 0, kept only because the env needs the keys);
+# the reward is follow_env's waypoint-following term. Opponent / kill settings are overridden there too.
+reward_weights:
+  survival_reward: 0.0
+  g_limit_penalty: 0.0
+  action_penalty: 0.0
+  offensive_reward: 0.0
+  delta_energy_reward: 0.0
+  distance_reward: 0.0
+  wez_reward: 0.0
+  crash_penalty: 0.0
+  out_of_bounds_penalty: 0.0
+  victory_reward: 0.0
+  defeat_penalty: 0.0
+  danger_penalty: 0.0
+  collision_penalty: 0.0
+  proximity_penalty: 0.0
+  roll_penalty: 0.0
+  low_altitude_penalty: 0.0
+  time_penalty: 0.0
+  energy_trend_penalty: 0.0
+  recovery_reward: 0.0
+  truncation_penalty: 0.0
+offensive_gate_outer_ft: 30000.0
+offensive_gate_span_ft: 24000.0
+activation_fn: relu
+net_arch:
+  pi: [256, 128, 64]
+  vf: [256, 256, 128]
+lr: 0.0003
+n_steps: 1024
+n_epochs: 5
+batch_size: 16384
+gamma: 0.99
+num_vec_envs: 256
+clip_reward: 10.0
+temporal_stack_lags: [100, 50, 2, 1, 0]
+ent_coef: 0.0  # as Stage 1.1 (from scratch)
+total_timesteps: 10000000
+dummy_opponent: true
+opponent_behavior: straight
+league_snapshot_freq: 1000000  # periodic .pt snapshots (no league)
+action_bound_penalty: 0.1  # Exp 17: -0.1 * sum max(0,|raw|-1)^2 on aileron / elevator / rudder
+ic_mode: mixed  # Exp 19: random 55 / offensive 10 / neutral 15 / defensive 20 % (Exp 17 Stages 1.1-1.2: random only)
+engagement_rules: v2  # Exp 19: nose-based ATA, 500-3000 ft / 3 deg kill cone, graded WEZ reward and danger
+obs_version: v3  # Exp 19: nose-based ATA / AA + tanh(ATA / 8 deg) features
+tracking_steps_to_win: 5  # Exp 19: 5 consecutive kill-cone steps (Exp 17: 16)
+opp_lock_deg: 0  # Exp 24.3: no opponent lock, every shot counts; the presented area (kill_rule area) makes a head-on shot slow instead (Exp 24 / 24.2: 5, Exp 20-23: 45)
+kill_rule: area  # Exp 24.3: the kill counter adds the target's presented area along the line of sight / 50.7 m^2 per step in the cone (-1 outside, 5 to win): planform 5 steps, side 10, nose-on ~50; WEZ reward x the same fraction, danger penalty x our own (presented_area.py)
+proximity_all_aspects: true  # Exp 20: the 200-500 ft proximity penalty (0 -> -10 per step) also when we are behind the opponent
+collision_risk: cpa  # Exp 21: closest-point-of-approach warning (onset 5 s, 200 -> 800 ft) in any geometry, replaces the mutual head-on TTC term
+collision_radius_ft: 200  # Exp 24.2: a 200 ft safety margin in training (closest approach within the step, -400) (Exp 24 / 24.1: 50)
+eval_collision_radius_ft: 50  # Exp 24.2: every evaluation (early-exit gates, final bot evaluation) at the realistic 50 ft
+proximity_inner_ft: 200  # Exp 24.2: proximity band back to 500 -> 200 ft (Exp 21; Exp 24 / 24.1: 350 -> 50)
+proximity_outer_ft: 500
+cpa_full_ft: 200  # Exp 24.2: CPA warning full at a 200 ft miss, 0 at 800 ft (Exp 21; Exp 24 / 24.1: 50 / 650)
+cpa_zero_ft: 800
+bot_wez: true  # Exp 24: every bot has the kill rule too (a bot hold of the 3 deg cone for 5 steps is our defeat); Exp 23 and earlier: bots never scored outside league mode
+notes: >
+  Traj 1.2 (EXPERIMENTS.md): Traj 1.1 (follow_v2) with the plan speed drawn independently of our speed,
+  V_plan ~ U(700, 1000) ft/s TAS (~340-490 KCAS at 15,000 ft); the reference starts on us and its speed, carried over
+  from plan to plan (our speed only at the episode start), moves towards V_plan at 16 ft/s^2 (~0.5 g) at most; the
+  path is built at the largest of our speed, the reference's and V_plan. Traj 1.1's policy
+  still slowed down across plans because V_plan followed its own speed. Same model / PPO / observation (327) /
+  reward, from scratch, 10M steps.

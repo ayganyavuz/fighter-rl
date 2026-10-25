@@ -63,4 +63,4 @@ notes: >
   (our speed x U(0.9, 1.1), clipped to 550-950 ft/s TAS), the waypoints are the reference points 1-3 s ahead in
   time and the reward exp(-(d/500 ft)^2) * max(0, cos theta) uses the distance to the reference point at this
   time (Traj 1's policy learnt to fly slowly, ~200 KCAS, because the geometric reward made that the cheapest way).
-  Same model / PPO / observation size (327), from scratch, 10M steps.
+  Same model / PPO / observation size (327), from scratch, 10M steps. The code it ran is at 77c7108.

@@ -94,8 +94,9 @@ def main():
                 d = float(np.linalg.norm(ref - rel_ned(plan["origin"], me)))
                 rr.log("telemetri/takip_hatasi_ft", rr.Scalars(d))
                 rr.log("telemetri/kcas", rr.Scalars(float(me["kcas"])))
-                rr.log("telemetri/plan_hizi_kcas_esdeger", rr.Scalars(float(me["kcas"]) * plan["v_plan"]
-                                                                      / max(float(np.linalg.norm(me["v"])), 1e-6)))
+                # the reference's speed as KCAS at our altitude (scaled by our KCAS / TAS)
+                rr.log("telemetri/referans_hizi_kcas", rr.Scalars(float(me["kcas"]) * env.course.ref_speed(t_plan)
+                                                                  / max(float(np.linalg.norm(me["v"])), 1e-6)))
                 rr.log("telemetri/odul", rr.Scalars(reward))
                 rr.log("telemetri/nz", rr.Scalars(float(env._env.fdms[AGENT]["accelerations/Nz"])))
                 if args.speed > 0:
@@ -108,7 +109,7 @@ def main():
         print(f"episode {ep + 1}/{args.episodes}: {outcome}, odul/adim {s.get('metrics/follow_reward_per_step', 0):.3f}, "
               f"takip hatasi ort {s.get('metrics/track_error_mean_ft', 0):.0f} ft, max {s.get('metrics/track_error_max_ft', 0):.0f} ft, "
               f"enine sapma ort {s.get('metrics/cross_track_mean_ft', 0):.0f} ft, KCAS ort {s.get('metrics/kcas_mean', 0):.0f}, "
-              f"hiz/plan hizi {s.get('metrics/speed_over_plan_speed', 0):.2f}")
+              f"hiz/referans hizi {s.get('metrics/speed_over_ref_speed', s.get('metrics/speed_over_plan_speed', 0)):.2f}")
 
 
 if __name__ == "__main__":

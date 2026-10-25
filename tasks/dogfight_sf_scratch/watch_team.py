@@ -40,7 +40,12 @@ def env_kwargs(cfg):
                 symmetric_wez=cfg.symmetric_wez, ic_mode=cfg.ic_mode, temporal_stack_lags=cfg.temporal_stack_lags,
                 obs_version=cfg.obs_version, use_rudder=cfg.use_rudder, tracking_steps_to_win=cfg.tracking_steps_to_win,
                 engagement_rules=cfg.engagement_rules, opp_lock_deg=cfg.opp_lock_deg,
-                proximity_all_aspects=cfg.proximity_all_aspects, collision_risk=cfg.collision_risk)
+                proximity_all_aspects=cfg.proximity_all_aspects, collision_risk=cfg.collision_risk,
+                # Exp 24.x / 25 settings (defaults = Exp 22); collisions at the evaluation radius
+                collision_radius_ft=cfg.eval_radius_ft(), proximity_inner_ft=cfg.proximity_inner_ft,
+                proximity_outer_ft=cfg.proximity_outer_ft, cpa_full_ft=cfg.cpa_full_ft, cpa_zero_ft=cfg.cpa_zero_ft,
+                bot_wez=cfg.bot_wez, scripted_behaviors=cfg.scripted_behaviors, scripted_weights=cfg.scripted_weights,
+                kill_rule=cfg.kill_rule, kill_area_ref_m2=cfg.kill_area_ref_m2)
 
 
 def warm_start_pool(init_path, lags):
@@ -58,6 +63,9 @@ def main():
     ap.add_argument("--pool", default=None, help="league pool dir (default: only the warm-start policy)")
     ap.add_argument("--scenario", default=None, help="force a scenario, e.g. 3v2 (default: the config's mix)")
     ap.add_argument("--red-kind", default=None, choices=TeamDogfightEnv.RED_KINDS, help="force the red team kind")
+    ap.add_argument("--ic-kind", default=None, choices=TeamDogfightEnv.IC_KINDS, help="force the start kind (Exp 25)")
+    ap.add_argument("--red-anchor", default=None, help="one checkpoint flying the whole red team (team inputs zeroed, "
+                    "as the training anchors); implies --red-kind anchors")
     ap.add_argument("--episodes", type=int, default=5)
     ap.add_argument("--model-scale", type=float, default=1.0,
                     help="F-16 model size in the scene, x true size (default 1 = real 15 m; e.g. 5 to see it from far)")
@@ -76,6 +84,11 @@ def main():
         scenarios, weights = parse_scenarios({args.scenario: 1.0})
     if args.red_kind:
         team_cfg["red_mix"] = {args.red_kind: 1.0}
+    if args.red_anchor:
+        team_cfg["red_mix"], team_cfg["red_anchor_paths"] = {"anchors": 1.0}, [args.red_anchor]
+    team_cfg["red_deterministic"] = args.deterministic
+    if args.ic_kind:
+        team_cfg["ic_mix"] = {args.ic_kind: 1.0}
     lags = cfg.temporal_stack_lags or DEFAULT_LAGS
     blue_path = args.blue or cfg.init_from_checkpoint
     # the warm-start policy as training starts it (team inputs zeroed); a team-trained --blue as it is

@@ -320,7 +320,8 @@ class TeamDogfightEnv(SelfPlayDogfightEnv):
         self._targets, self._retarget_at = {}, {}
         self.team_stats = {"blue_kills": 0, "red_kills": 0, "blue_lost": 0, "red_lost": 0, "friendly_collisions": 0,
                            "enemy_collisions": 0, "crashes": 0,
-                           "red_crashes": 0, "mutual_kills": 0}
+                           "red_crashes": 0, "mutual_kills": 0,
+                           "blue_friendly_collisions": 0, "red_friendly_collisions": 0}
         self._prev_pos = {}
         self._update_targets()
 
@@ -683,6 +684,8 @@ class TeamDogfightEnv(SelfPlayDogfightEnv):
         self._prev_pos = pos
         for a, b in collided:
             self.team_stats["friendly_collisions" if self.team[a] == self.team[b] else "enemy_collisions"] += 1
+            if self.team[a] == self.team[b]:  # the two sides apart (eval_team.py): blues' own vs the reds' mistakes
+                self.team_stats[f"{self.team[a]}_friendly_collisions"] += 1
 
         # deaths, team terms, end of the episode
         for s, e in kills:

@@ -25,7 +25,7 @@ import numpy as np
 import torch
 
 from tasks.dogfight_sf_scratch.experiment_config import load_experiment_config
-from tasks.dogfight_sf_scratch.observation import DEFAULT_LAGS
+from tasks.dogfight_sf_scratch.observation import DEFAULT_LAGS, nose_ned, read_state, relative_ned
 from tasks.dogfight_sf_scratch.policy_net import load_policy
 from tasks.dogfight_sf_scratch.team_dogfight import TeamDogfightEnv, team_start_policy
 from tasks.dogfight_sf_scratch.team_env_wrapper import team_outcome
@@ -36,7 +36,8 @@ GROUPS = {"outnumbering (2v1, 3v1, 3v2)": ("2v1", "3v1", "3v2"), "even (1v1, 2v2
 START_KINDS = ("formation", "pairs", "energy")
 BOT_SETS = {"pursuit": ["pure_pursuit", "lead_pursuit"]}
 STATS = ("blue_kills", "red_kills", "blue_lost", "red_lost", "friendly_collisions", "enemy_collisions", "crashes",
-         "red_crashes", "mutual_kills")
+         "red_crashes", "mutual_kills", "blue_friendly_collisions", "red_friendly_collisions")
+LOG_STEPS = 60  # --collision-log: the last 4 s of every same-team pair before a friendly collision
 
 
 def make_env(cfg, scenario, kind, red):
@@ -74,23 +75,68 @@ def blue_policy(spec, lags):
     return _POLICIES[spec]
 
 
+def _pair_row(env, a, b, prev):
+    """One step of a blue pair: distance, closure, each nose angle to the other, targets and their distances, kill
+    counters on the targets, proximity penalties (band + CPA warning), altitudes and speeds."""
+    sa, sb = read_state(env.fdms[a]), read_state(env.fdms[b])
+    r = relative_ned(sa, sb)
+    d = float(np.linalg.norm(r))
+    na, nb = nose_ned(sa["phi"], sa["theta"], sa["psi"]), nose_ned(sb["phi"], sb["theta"], sb["psi"])
+    ang = lambda n, v: float(np.degrees(np.arccos(np.clip(n @ v / max(np.linalg.norm(v), 1e-9), -1, 1))))
+    ta, tb = env._targets.get(a), env._targets.get(b)
+
+    def tdist(x, s):
+        if x is None or x not in env.fdms:
+            return None
+        return float(np.linalg.norm(relative_ned(s, read_state(env.fdms[x]))))
+    return {"t": round(env._sim_time(), 2), "d": round(d, 1), "closure": round((prev - d) * 15.0, 1) if prev else 0.0,
+            "ata_a": round(ang(na, r), 1), "ata_b": round(ang(nb, -r), 1), "tgt_a": ta, "tgt_b": tb,
+            "tdist_a": tdist(ta, sa), "tdist_b": tdist(tb, sb),
+            "kill_a": round(float(env._kill_ctr.get((a, ta), 0.0)), 2) if ta else 0.0,
+            "kill_b": round(float(env._kill_ctr.get((b, tb), 0.0)), 2) if tb else 0.0,
+            "prox_a": round(env.reward_components.get(a, {}).get("proximity_penalty", 0.0), 2),
+            "prox_b": round(env.reward_components.get(b, {}).get("proximity_penalty", 0.0), 2),
+            "alt_a": round(sa["alt"]), "alt_b": round(sb["alt"]), "kts_a": round(sa["vc_kts"]), "kts_b": round(sb["vc_kts"])}
+
+
 def run_cell(task):
-    config, target, red, scenario, kind, n, seed = task
+    config, target, red, scenario, kind, n, seed = task[:7]
+    log = len(task) > 7 and task[7]
     torch.set_num_threads(1)
     cfg = load_experiment_config(config)
     env = make_env(cfg, scenario, kind, red)
     pol = blue_policy(target, cfg.temporal_stack_lags or DEFAULT_LAGS)
     nb, nr = env.n_blue, env.n_red
-    outcomes, sums, lens = Counter(), Counter(), []
+    outcomes, sums, lens, events = Counter(), Counter(), [], []
     for ep in range(n):
         s = zlib.crc32(f"{seed}|{scenario}|{kind}|{ep}".encode()) & 0x7FFFFFFF
         np.random.seed(s)
         torch.manual_seed(s)
         obs, _ = env.reset()
         steps = 0
+        hist = {}  # (a, b) -> recent rows
         while env.agents:
+            alive_before = set(env._alive)
+            before = {t: env.team_stats.get(f"{t}_friendly_collisions", 0) for t in ("blue", "red")}
             obs, _, _, _, _ = env.step({a: pol.predict(obs[a], deterministic=True)[0] for a in env.agents})
             steps += 1
+            if not log:
+                continue
+            for team in ("blue", "red"):
+                members = [x for x in (env.blue if team == "blue" else env.red) if x in env.fdms and x in alive_before]
+                for i, a in enumerate(members):
+                    for b in members[i + 1:]:
+                        rows = hist.setdefault((a, b), [])
+                        rows.append(_pair_row(env, a, b, rows[-1]["d"] if rows else None))
+                        del rows[:-LOG_STEPS]
+                if env.team_stats.get(f"{team}_friendly_collisions", 0) > before[team]:
+                    gone = [x for x in members if x not in env._alive]
+                    pair = min(((a, b) for i, a in enumerate(gone) for b in gone[i + 1:]),
+                               key=lambda p: hist[p][-1]["d"] if p in hist else 1e12, default=None)
+                    if pair in hist:
+                        events.append({"team": team, "episode": ep, "pair": pair, "t": round(env._sim_time(), 2),
+                                       "red_alive": sum(1 for r in env.red if r in env._alive),
+                                       "blue_alive": sum(1 for b in env.blue if b in env._alive), "rows": hist[pair]})
         st = env.team_stats
         oc = team_outcome(st, nb, nr)
         if oc == "draw" and st["blue_lost"] < nb and st["red_lost"] < nr:
@@ -99,15 +145,18 @@ def run_cell(task):
         sums.update({k: st.get(k, 0) for k in STATS})
         lens.append(steps / 15.0)
     env.close()
-    return {"target": target, "red": red, "scenario": scenario, "kind": kind, "n": n, "outcomes": dict(outcomes),
-            "sums": dict(sums), "mean_s": float(np.mean(lens))}
+    out = {"target": target, "red": red, "scenario": scenario, "kind": kind, "n": n, "outcomes": dict(outcomes),
+           "sums": dict(sums), "mean_s": float(np.mean(lens))}
+    if log:
+        out["collision_events"] = events
+    return out
 
 
 def cmd_run(args):
     targets = dict(s.split("=", 1) for s in args.targets)
     reds = dict(s.split("=", 1) if not s.startswith("bots=") else (s, s) for s in args.reds)
     scenarios = args.scenarios or SCENARIOS
-    tasks = [(args.config, tp, rp, sc, k, args.episodes, args.seed)
+    tasks = [(args.config, tp, rp, sc, k, args.episodes, args.seed, args.collision_log)
              for tp in targets.values() for rp in reds.values() for sc in scenarios for k in START_KINDS]
     labels = {v: k for k, v in targets.items()}
     rlabels = {v: k for k, v in reds.items()}
@@ -146,8 +195,8 @@ def cmd_report(args):
     print(f"# Team evaluation `{os.path.basename(args.results)}` ({d['episodes']} episodes per target / red / scenario / "
           f"start kind, paired)\n")
     print("## Win % per scenario (all red teams and start kinds pooled)\n")
-    print("| target | " + " | ".join(SCENARIOS) + " | all | loss | timeout | friendly coll. / ep | crashes / ep |")
-    print("|---" * (len(SCENARIOS) + 6) + "|")
+    print("| target | " + " | ".join(SCENARIOS) + " | all | loss | timeout | blue-blue coll. / ep | red-red coll. / ep | crashes / ep |")
+    print("|---" * (len(SCENARIOS) + 7) + "|")
     for t in targets:
         row = []
         for sc in SCENARIOS:
@@ -155,7 +204,8 @@ def cmd_report(args):
             row.append(f"{pct(oc, n, 'win'):.0f}" if n else "-")
         oc, su, n = _agg([c for c in cells if c["target_label"] == t])
         print(f"| {t} | " + " | ".join(row) + f" | **{pct(oc, n, 'win'):.1f}** | {pct(oc, n, 'loss'):.1f} | "
-              f"{pct(oc, n, 'timeout'):.1f} | {su['friendly_collisions'] / max(n, 1):.3f} | {su['crashes'] / max(n, 1):.3f} |")
+              f"{pct(oc, n, 'timeout'):.1f} | {su['blue_friendly_collisions'] / max(n, 1):.3f} | "
+              f"{su['red_friendly_collisions'] / max(n, 1):.3f} | {su['crashes'] / max(n, 1):.3f} |")
     print("\n## Win % per scenario group and red team\n")
     print("| target | group | " + " | ".join(rl) + " |")
     print("|---" * (len(rl) + 2) + "|")
@@ -199,6 +249,7 @@ def main():
     r.add_argument("--seed", type=int, default=20261026)
     r.add_argument("--procs", type=int, default=os.cpu_count())
     r.add_argument("--out", required=True)
+    r.add_argument("--collision-log", action="store_true", help="keep the last 4 s of every blue-blue collision")
     p = sub.add_parser("report")
     p.add_argument("--results", required=True)
     args = ap.parse_args()

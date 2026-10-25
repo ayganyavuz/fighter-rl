@@ -1,0 +1,20 @@
+{
+ "config": "exp21_stage1_4_stage4",
+ "engagement_rules": "v2",
+ "ic_episodes": {
+  "han": 160,
+  "random": 120,
+  "neutral": 40,
+  "offensive": 40,
+  "defensive": 40
+ },
+ "seed_base": 20261017,
+ "targets": {
+  "E22@100": "tasks/dogfight_sf_scratch/eval_pool/targets/e22_100M.pt",
+  "E24.2": "tasks/dogfight_sf_scratch/eval_pool/targets/e24_2_s14_final.pt"
+ },
+ "variants": [
+  "aml_b"
+ ],
+ "collision_radius_ft": 50.0
+}

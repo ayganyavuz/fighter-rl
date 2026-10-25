@@ -1,0 +1,26 @@
+{
+ "config": "exp21_stage1_4_stage4",
+ "engagement_rules": "v2",
+ "ic_episodes": {
+  "han": 40,
+  "random": 30,
+  "neutral": 10,
+  "offensive": 10,
+  "defensive": 10
+ },
+ "seed_base": 20261017,
+ "targets": {
+  "E22@100": "tasks/dogfight_sf_scratch/eval_pool/targets/e22_100M.pt",
+  "E24.2": "tasks/dogfight_sf_scratch/eval_pool/targets/e24_2_s14_final.pt"
+ },
+ "variants": [
+  "han_111",
+  "han_110",
+  "han_101",
+  "han_100",
+  "han_011",
+  "han_010",
+  "han_001",
+  "han_000"
+ ]
+}

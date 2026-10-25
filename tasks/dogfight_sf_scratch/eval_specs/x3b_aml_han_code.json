@@ -1,0 +1,15 @@
+{
+ "config": "exp21_stage1_4_stage4",
+ "engagement_rules": "han_code",
+ "ic_episodes": {
+  "han_full": 400
+ },
+ "seed_base": 20261017,
+ "targets": {
+  "E24.3@50M": "tasks/dogfight_sf_scratch/eval_pool/targets/e24_3_s14_50M.pt"
+ },
+ "variants": [
+  "aml_b"
+ ],
+ "chunks": 8
+}

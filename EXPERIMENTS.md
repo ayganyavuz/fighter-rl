@@ -2739,3 +2739,24 @@ Disproved if head-on kills stay above ~20%, if collisions do not fall, if mutual
 **Risks:** (a) a straight, non-manoeuvring target seen from dead astern shows only its tail (5.0 m^2): 50 steps (3.3 s) of tracking inside 3 deg, 23 steps from 10 deg above, 13 from 20 deg, 10 from 30 deg; Stage 1.1 against `straight` (100% gate) may be much slower, and the policy may learn high / low offset attacks rather than a dead-six shot (in reality a dead-six gun shot on a non-manoeuvring target is easy because of the long tracking time, which the counter rewards only up to its -1 leak); (b) the tie at 0 makes a head-on trade cheaper than a timeout (-300) or a defeat: watch `outcome/mutual_kill`; (c) a side-on shot now takes 10 steps instead of 5, so kills in general get slower and timeouts may rise (time pressure of Exp 24.1 kept); (d) the area fraction is a new input to the shaping only, not to the observation (the policy has to infer it from the attitudes and the relative geometry already observed).
 
 **Evaluation plan:** the Eval X2 set under both rule sets: the X1 / X2 protocols with the old configs (Han v2 / v2 + 50 ft / v1 / han_code, AMLB v2 + 50 ft / han_code, the 8 bots at 50 ft) and the same with `exp24_3_stage1_4_stage4` (area rule); paired head-to-heads against E24.2 and E22@100 under the area rule with the kill-geometry and presented-area log of Eval X2 (scratch `kill_geom2.py`, to be moved into the repo); `outcome/mutual_kill`, timeouts and collisions over Stage 1.4.
+
+### Traj 1: waypoint-following PPO (`trajs/configs/follow_v1.yaml`), first step of the trajectory + alpha idea
+
+**Status:** designed with the user 2026-10-25; 10M steps. Started locally (8 Sample Factory workers, ~2.6k FPS in the smoke test); the first local launch died at ~1M steps on a Dubins NaN (turn radius with n_max <= 1.25 g near the stall, fixed: a 1.05 g floor and degenerate draws redrawn), the relaunch was stopped by the user for lack of memory: moved to UHEM (`trajs/slurm_follow.sh`, 64 workers), submission pending. Code in `trajs/` (`spline_gen.py`, `follow_env.py`, `train_follow.py`); runs in `trajs/train_dir/`.
+
+**Why:** in the trajectory + alpha idea a meta policy plans trajectories and the low-level RL policy follows the given spline with a given alpha. Before any meta policy, the low-level has to be able to follow a spline at all. The representation study (`trajs/README.md`) left Dubins and maneuver-plane primitives as the candidates (every output flyable by construction); a rule-based follower on AMLB's flight layer (`trajs/fly.py --rule random`) flies their random plans with a mean cross-track error of ~60-510 ft depending on the episode.
+
+**Setup:**
+- Model and PPO recipe = Exp 24.3's (pi [256,128,64], vf [256,256,128], ReLU, 4-dim action, n_steps 1024 x 256 envs, batch 16384, 5 epochs, lr 3e-4, gamma 0.99, ent_coef 0 as Stage 1.1, raw-action overshoot penalty 0.1), from scratch.
+- Observation = Exp 24.3's v3 observation (308) + alpha (fixed at 1 in this run, the slot only) + the next 3 waypoints (each: position relative to us in body axes / 5000 ft, and the path direction there in body axes) = 327. Waypoints 1 s of flight apart along the plan.
+- Plans: every 5 s a new random flyable plan (Dubins or primitives, 50/50) from the aircraft's current state (as the meta policy will plan), inside 6,000-35,000 ft and ending within 60,000 ft of the opponent.
+- Reward only `exp(-(d / 500 ft)^2) * max(0, cos theta)` per step (d cross-track distance, theta velocity vs path direction), in [0, 1]. The dogfight rewards are all off; the straight dummy opponent only keeps the target block of the observation real (never shoots, no WEZ win, 1 ft collision radius). Episodes end on a crash, out of bounds or at 180 s.
+- Reference: zero actions score 0.42 per step (the plan restarts on the aircraft every 5 s); the smoke test's random initial policy ~0.50-0.53 per step, ~80% crashes.
+
+**Hypothesis:** the 327-dim observation carries enough of the plan for PPO to learn to follow it within 10M steps:
+- (a) `metrics/follow_reward_per_step` above 0.85 at the end (zero actions 0.42);
+- (b) `metrics/cross_track_mean_ft` below 200 ft (better than the rule-based follower's ~60-510 ft on its own, longer plans; indicative only);
+- (c) `outcome/crash` below 5% of the episodes.
+Disproved if the reward per step stays below ~0.6 or the crash share stays high (the policy then learns to survive, not to follow), or if it only learns to fly straight (the zero-action level).
+
+**Risks:** (a) the plan restarting on the aircraft every 5 s caps the cost of drifting; (b) no altitude / survival term: crashing only loses the future follow reward; (c) 10M steps may be short (Stage 1.1 needed ~15-30M for the dogfight task).

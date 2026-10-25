@@ -3,9 +3,9 @@
     PATH=$PWD/.venv/bin:$PATH .venv/bin/python -m trajs.watch_follow trajs/train_dir/<run>/final_policy.pt \
         [--config trajs/configs/follow_v1.yaml] [--episodes 3] [--speed 2] [--seed 0] [--stochastic] [--no-viewer]
 
-Blue = the policy, red = the straight dummy. The current plan is drawn coloured by reps.load_ratio, the next 3
-waypoints the policy sees as orange points, the reference point (where the plan wants us now) white, the last few
-plans in grey. Per episode: outcome, follow reward per step, tracking error to the reference, cross-track error,
+Blue = the policy, red = the straight dummy. The episode's trajectory is drawn coloured by reps.load_ratio (redrawn
+whenever a segment is appended), the next 3 waypoints the policy sees as orange points, the reference point (where
+the trajectory wants us now) white. Per episode: outcome, follow reward per step, tracking error to the reference, cross-track error,
 mean KCAS and speed / plan speed (the training metrics).
 """
 
@@ -21,8 +21,6 @@ from tasks.dogfight_sf_scratch.watch import BLUE, GLB_TO_M, LAT_TO_M, RED, REPO_
 from trajs.follow_env import AGENT, FollowSFEnv, env_kwargs_from_config
 from trajs.gallery import color_runs, enu
 from trajs.spline_gen import rel_ned
-
-HISTORY = 6
 
 
 def main():
@@ -52,7 +50,7 @@ def main():
     for ep in range(args.episodes):
         env = FollowSFEnv(env_kwargs_from_config(cfg), seed=args.seed + ep, action_bound_penalty=0.0)
         obs, _ = env.reset()
-        origin, trails, history, plan_id, info = None, {"mavi": [], "kirmizi": []}, [], None, {}
+        origin, trails, n_segments, info = None, {"mavi": [], "kirmizi": []}, 0, {}
         while True:
             action = policy.predict(obs, deterministic=not args.stochastic)[0]
             obs, reward, term, trunc, info = env.step(action)
@@ -73,29 +71,27 @@ def main():
                     trails[name].append(xyz[name])
                     if len(trails[name]) > 2:
                         rr.log(f"radar/{name}/rota", rr.LineStrips3D([trails[name]], colors=[color]))
-                plan = env.course.plan
+                course = env.course
                 me = read_fdm(env._env.fdms[AGENT])
-                xyz0 = xyz["mavi"] - enu(rel_ned(plan["origin"], me))[0]
-                if plan_id is not id(plan):
-                    plan_id = id(plan)
-                    strips, colors = color_runs(plan["raw"], plan["ratio"])
-                    rr.log("radar/plan/yol", rr.LineStrips3D([xyz0 + s for s in strips], colors=colors,
-                                                             radii=rr.Radius.ui_points(2.5), labels=[plan["rep"]] * len(strips)))
-                    history = (history + [xyz0 + enu(plan["raw"])])[-HISTORY:]
-                    rr.log("radar/plan/gecmis", rr.LineStrips3D(history, colors=[[150, 150, 150, 90]],
-                                                                radii=rr.Radius.ui_points(0.7)))
-                t_plan = env._plan_time()
-                wp = env.course.waypoint_indices(t_plan)
-                rr.log("radar/plan/waypoint", rr.Points3D(xyz0 + enu(plan["pts"][wp]), colors=[[255, 160, 0]],
-                                                          radii=rr.Radius.ui_points(6.0)))
-                ref, _ = env.course.reference(t_plan)
+                xyz0 = xyz["mavi"] - enu(rel_ned(course.origin, me))[0]  # the trajectory frame's origin in the scene
+                if n_segments != len(course.segments):  # a segment was appended: redraw the trajectory
+                    n_segments = len(course.segments)
+                    strips, colors = [], []
+                    for seg in course.segments:
+                        st, co = color_runs(seg["raw"], seg["ratio"])
+                        strips += [xyz0 + x for x in st]
+                        colors += co
+                    rr.log("radar/plan/yol", rr.LineStrips3D(strips, colors=colors, radii=rr.Radius.ui_points(2.5)))
+                rr.log("radar/plan/waypoint", rr.Points3D(xyz0 + enu(course.pts[course.waypoint_indices()]),
+                                                          colors=[[255, 160, 0]], radii=rr.Radius.ui_points(6.0)))
+                ref, _ = course.reference()
                 rr.log("radar/plan/referans", rr.Points3D(xyz0 + enu(ref), colors=[[255, 255, 255]],
                                                           radii=rr.Radius.ui_points(8.0), labels=["referans"]))
-                d = float(np.linalg.norm(ref - rel_ned(plan["origin"], me)))
+                d = float(np.linalg.norm(ref - rel_ned(course.origin, me)))
                 rr.log("telemetri/takip_hatasi_ft", rr.Scalars(d))
                 rr.log("telemetri/kcas", rr.Scalars(float(me["kcas"])))
                 # the reference's speed as KCAS at our altitude (scaled by our KCAS / TAS)
-                rr.log("telemetri/referans_hizi_kcas", rr.Scalars(float(me["kcas"]) * env.course.ref_speed(t_plan)
+                rr.log("telemetri/referans_hizi_kcas", rr.Scalars(float(me["kcas"]) * course.ref_speed
                                                                   / max(float(np.linalg.norm(me["v"])), 1e-6)))
                 rr.log("telemetri/odul", rr.Scalars(reward))
                 rr.log("telemetri/nz", rr.Scalars(float(env._env.fdms[AGENT]["accelerations/Nz"])))
@@ -104,7 +100,7 @@ def main():
             if term or trunc:
                 break
         s = info.get("episode_extra_stats", {})
-        outcome = next((k.split("/")[1] for k in ("outcome/crash", "outcome/out_of_bounds", "outcome/truncation")
+        outcome = next((k.split("/")[1] for k in ("outcome/crash", "outcome/lost", "outcome/out_of_bounds", "outcome/truncation")
                         if s.get(k)), "?")
         print(f"episode {ep + 1}/{args.episodes}: {outcome}, odul/adim {s.get('metrics/follow_reward_per_step', 0):.3f}, "
               f"takip hatasi ort {s.get('metrics/track_error_mean_ft', 0):.0f} ft, max {s.get('metrics/track_error_max_ft', 0):.0f} ft, "

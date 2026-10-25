@@ -64,4 +64,4 @@ notes: >
   from plan to plan (our speed only at the episode start), moves towards V_plan at 16 ft/s^2 (~0.5 g) at most; the
   path is built at the largest of our speed, the reference's and V_plan. Traj 1.1's policy
   still slowed down across plans because V_plan followed its own speed. Same model / PPO / observation (327) /
-  reward, from scratch, 10M steps.
+  reward, from scratch, 10M steps. The code it ran is at fadcd8e.

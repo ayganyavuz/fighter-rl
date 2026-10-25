@@ -61,7 +61,7 @@ def main():
 
     sf_argv = build_sf_argv(cfg, args, experiment, args.train_dir, "")
     sf_argv = [f"--env={FOLLOW_ENV_NAME}" if a == f"--env={ENV_NAME}" else a for a in sf_argv]
-    follow = {k: getattr(follow_env, k) for k in ("REPLAN_S", "SIGMA_FT", "ALPHA", "FOLLOW_DIM")}
+    follow = {k: getattr(follow_env, k) for k in ("SIGMA_FT", "LOST_FT", "ALPHA", "FOLLOW_DIM")}
     write_run_metadata(os.path.join(run_dir, "dogfight_run"), config_to_dict(cfg),
                        extra={"trainer": "sample_factory", "env": "trajs.follow_env", "follow": follow,
                               "sf_argv": sf_argv, "cli": vars(args)})

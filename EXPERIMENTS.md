@@ -2579,6 +2579,42 @@ Only deliberate difference in han_code: the aircraft (JSBSim F-16 with its FBW i
 
 **Human play** (`play.py`, mouse aim, real-time, against E22@100): from head-on starts 1 win in 36 episodes (30 losses, mostly by kill, 5 draws); the replays show the policy holding its nose on the human through the merge and killing when the human breaks away (human ATA 50-126 deg, the policy's 1-3 deg at 1.6-2.9k ft): it plays the 45 deg lock. From offensive starts with the lock off, 2 human wins in 5 finished episodes.
 
+### Exp 23 / 23.1 / 23.2: Stage 5 noise training of the v2 line from E22@100 (2026-10-19 .. 25)
+
+**Status:** finished; noise is set aside for now (back to it after the E24.3 self-play work). Configs `exp23_stage5_e22` (Exp 23; `exp23_stage5_e21` is the E21 arm), `exp23_1_stage5_e22_gate`, `exp23_2_stage5_e22_weighted`; 100M steps each (UHEM `cpu2dq`, 1 h 43 min for 23.2), single seed per run. Evaluation: `eval_specs/exp23*_han_v2_noise.json` (Han tree, opponent lock off, 300 s with the 180 s outcome recorded, 100 paired starts x 8 variants, noise clean / 1/2 / 1x / 2x), `exp23*_bots_noise.json` (six scripted bots), the lock-on bridge and han_code; tables and plots in `eval_results/exp23_1_six/`, `exp23_2_six/`.
+
+**Hypothesis:** training the E22@100 policy under sensor / control noise, wind and delay (Exp 14.2's schedule) makes it robust to noise without losing the clean level; and the late-training decline (peak 30-50M, then worse against external opponents) is caused by the league pool: (23.1) snapshots that cannot beat the Han tree dilute it, a timeout costs nothing; (23.2) every pool member should be drawn by how well it plays and the bots should shoot back. Disproved if the 100M model is below the clean E22@100 at every noise level, or the decline stays.
+
+**Changes:** Exp 23 = noise training only. Exp 23.1 = + `truncation_penalty` (-100 on a timeout) + the pool gate (each 5M snapshot is played against the Han tree in the clean env and joins the pool only at >= 60%; seed opponents at >= 50%). Exp 23.2 = + opponents drawn with weight max(Han win - 0.5, 0.02), no admission bars, the pure / lead pursuit bots with `bot_wez` at a 20% bot share; seeds e21_s14, e22_150M, e19_s14 (the 294-dim e17b seeds crashed the first launch: a seed's first layer must match the learner's 308 inputs, now tested).
+
+**Results (Han + scripted bots, 300 s, win % clean / 1/2 / 1x / 2x):**
+
+| model | clean | 1/2 | 1x | 2x |
+|---|---|---|---|---|
+| E22@100 (no noise training) | 84.9 | 83.0 | 83.9 | 75.6 |
+| Exp 23 final | 79.3 | 74.2 | 75.1 | 73.9 |
+| Exp 23.1 @50M / final | 87.3 / 77.9 | 86.4 / 78.6 | 88.3 / 76.1 | 82.1 / 77.9 |
+| Exp 23.2 @60M / final | 83.5 / 80.8 | 76.6 / 80.2 | 80.4 / 81.9 | 80.0 / 80.5 |
+
+han_code (180 s, clean / 1x / 2x): E22@100 93.2 / 89.5 / 68.9; Exp 23 82.8 / 69.9 / 61.8; 23.1 final 85.6 / 79.8 / 65.1; 23.2 final 89.9 / 88.5 / 73.8.
+
+**Findings:** (a) plain noise training (Exp 23) did not beat the clean model at any level. (b) The gate and the weighting shrink the late decline (clean total 87.3 -> 77.9 in 23.1, 83.5 -> 80.8 in 23.2) and the 23.2 final is flat over the noise levels (80-82) and above E22@100 at 2x (+5), but its peak is lower and later than 23.1's. (c) The clean loss against E22@100 sits almost entirely in the **defensive starts** (Han 300 s, clean: E22@100 90%, 23.1 85 -> 75 -> 0 at 30 / 50 / 100M, 23.2 35 -> 15 -> 10 -> 0 at 30 / 50 / 60 / 100M; the other start sets are at or above E22@100): without them the 23.2 final is above E22@100 at every level (total 300 s 83.8 / 83.2 / 85.4 / 83.2 vs 82.6 / 82.6 / 82.2 / 74.2). In training the defensive win rate is 7-12% throughout, so the skill is forgotten, not learnt. (d) A cell has only 100 distinct starts (the 8 Han variants share them and play pairwise alike), so the standard error is ~4-5 points: dips such as 1/2 below 1x are not established; a repeat needs ~400 starts.
+
+**Random starts only (Han + scripted bots, 300 s, 390 episodes per cell; Han alone 240, in brackets; win % clean / 1/2 / 1x / 2x):**
+
+| model | total | Han only |
+|---|---|---|
+| E22@100 | 79.5 / 81.5 / 78.5 / 76.2 | 66.7 / 70.0 / 65.0 / 61.2 |
+| Exp 23 final | 76.4 / 70.3 / 78.5 / 77.9 | 61.7 / 51.7 / 65.0 / 65.0 |
+| Exp 23.1 @50M | 80.0 / 87.2 / 86.2 / 84.4 | 67.5 / 79.2 / 77.5 / 74.6 |
+| Exp 23.1 final | 75.6 / 74.1 / 75.4 / 79.2 | 60.4 / 57.9 / 60.0 / 66.2 |
+| Exp 23.2 @60M | 85.6 / 76.9 / 85.4 / 84.1 | 78.3 / 63.3 / 76.7 / 74.6 |
+| Exp 23.2 final | 80.8 / 79.2 / 81.3 / 84.6 | 68.8 / 66.7 / 69.6 / 75.8 |
+
+In the random starts there is no defensive loss: the 23.2 final is at E22@100's level clean and +8 at 2x (total), timeouts 0.3 / 3.1 / 0.0 / 8.7%; the late decline is smaller than in 23.1 (23.1: @50M -> final -4 to -10 points, 23.2: @60M -> final -5 clean, 0 at 2x). The 1/2 dip shows again for several models (23.2 @50M and @60M, Exp 23) and stays unexplained with 240 Han episodes per cell.
+
+**Verdict:** partly confirmed. The pool gate / weighting address the decline in part (the final is much closer to the peak) and give noise-robust finals, none beats the best clean checkpoint, and the defensive forgetting is open. Next: the defensive starts (more of them, winnable opponents there), a KL anchor, checkpoint selection by a held-out score; noise training resumes after the E24.3 self-play work.
+
 ### Exp 24: head-on shots back (5 deg lock), 50 ft collision, bots that shoot back (pure / lead pursuit), v2 chain from scratch
 
 **Status:** submitted 2026-10-22 on UHEM `cpu2dq`: worktree `~/fighter-rl-exp24` @ `88231c7`, jobs 544315 (Stage 1.1, `cpu2dq`, 64 workers; gate met at 15.5M steps, 15 min) -> 544337 (Stage 1.2) -> 544338 (Stage 1.4, `afterok`), `slurm_stage.sh` (sync, wandb offline). Stages 1.2 / 1.4 run on **`a100q`** (64 cores, the A100 unused, billed 2x CPU-hours) with `NUM_WORKERS=64`, 5 h / 6 h limits: when Stage 1.1 ended its `cpu2dq` node went to another user's 24 h job within 12 s, and Slurm estimated Stage 1.2's `cpu2dq` start at 2026-10-23 21:40 (~43 h, every `cpu2dq` node busy). Before that move they were resubmitted on `cpu2dq` with `NUM_WORKERS=128` (544318 / 544319; first submitted as 544316 / 544317 with 64), cancelled before they started. The 128-worker reasoning: in Stage 1.1 the 64 workers each sat at ~55% CPU (idle while the learner updates) and the node's load was ~73 of 128 cores; `num_vec_envs` stays 256 (2 envs per worker), so the samples per update and the science are unchanged, only the rollout phase is shorter (estimated up to ~1.35x overall). Stage 1.1 ran at ~19.5k FPS (Exp 21's: ~20k), run dirs `tasks/dogfight_sf_scratch/train_dir/exp24_stage1_*` in that worktree. At submission the partition had no idle node (58 allocated, 25 draining, 3 down), so Stage 1.1 waits for resources. Local smoke test before the launch: Stage 1.1, 0.8M steps at ~4.4k FPS on 8 workers, bot evaluation and `final_policy.pt` written. Configs `tasks/dogfight_sf_scratch/configs/exp24_stage1_{1_straight,2_mixed,4_stage4}.yaml` = the Exp 21 chain configs (Stage 1.1 -> 1.2 -> 1.4, Stage 1.3 skipped, warm starts through each stage's `final_policy.pt`) with the changes below. Designed with the user on 2026-10-21 / 22. Run like Exp 21 (`slurm_stage.sh` per stage, `afterok` chain).

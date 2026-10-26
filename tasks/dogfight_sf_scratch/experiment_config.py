@@ -9,6 +9,11 @@ from tasks.dogfight_sf_scratch.noise_config import NoiseConfig
 
 CONFIG_DIR = Path(__file__).parent / "configs"
 
+# pfsp_gate.DEFAULTS (test_pfsp_gate checks they agree), here so that loading a config does not import the gate
+PFSP_DEFAULTS = dict(mix_bot=0.5, bot_base=0.7, bot_floor=0.02, bot_episodes=100, power=2.0, floor=0.02, episodes=60,
+                     smoothing=0.5, prior=0.5, max_share=0.25)
+PFSP_KEYS = tuple(PFSP_DEFAULTS) + ("workers",)
+
 ACTIVATIONS = {
     "tanh": torch.nn.Tanh,
     "relu": torch.nn.ReLU,
@@ -151,6 +156,17 @@ class DogfightExperimentConfig:
     # opponents in the pool are then drawn with weight max(win - base, floor) instead of uniformly, pool_weights.py).
     # None = every snapshot joins.
     pool_gate: dict | None = None
+    # PFSP league (pfsp_gate.py, Exp 24.4, SELFPLAY_DESIGN.md): the pool is drawn with 0.5 * P_bot (a member's own win rate
+    # against the pursuit bots and the six old bots, measured once when it joins) + 0.5 * P_PFSP (how hard it is for the
+    # learner now: the newest snapshot plays every member each league_snapshot_freq steps). Nobody is rejected. Keys (all
+    # optional, defaults in pfsp_gate.DEFAULTS): mix_bot, bot_base, bot_floor, bot_episodes, power, floor, episodes, smoothing,
+    # prior, max_share, workers (processes of the background evaluation, default --eval-procs). Excludes pool_gate.
+    pfsp: dict | None = None
+    # Switching (dogfight.py, Exp 24.4): with probability `prob` an episode is a switching episode, its opponent changes at
+    # random times (segments of bot_s seconds [lo, hi] for the six old scripted bots, other_s for the pursuit bots and the pool
+    # snapshots); every new opponent is a fresh draw from the usual distribution (scripted_prob, the pool weights). Needs
+    # league and no noise. None = one opponent per episode.
+    switching: dict | None = None
     # Team training (Exp 22, TEAM_TRAINING_DESIGN.md): N blue learners (shared policy, Sample Factory
     # multi-agent, team_env_wrapper.TeamDogfightSFEnv) against M red aircraft flown by the league.
     # Keys: scenarios ({"2v1": weight, ...}, drawn per episode) plus TeamDogfightEnv arguments
@@ -247,6 +263,30 @@ class DogfightExperimentConfig:
                 if key in self.pool_gate or key == "min_win":
                     if not 0.0 <= float(self.pool_gate.get(key, -1)) <= 1.0:
                         raise ValueError(f"pool_gate.{key} must be in [0, 1]")
+        if self.pfsp is not None:
+            unknown = set(self.pfsp) - set(PFSP_KEYS)
+            if unknown:
+                raise ValueError(f"pfsp: unknown keys {sorted(unknown)}")
+            if not self.league or self.team is not None or self.pool_gate is not None:
+                raise ValueError("pfsp needs league mode, no team and no pool_gate")
+            p = {**PFSP_DEFAULTS, **self.pfsp}
+            if not (0.0 <= p["mix_bot"] <= 1.0 and 0.0 <= p["bot_base"] < 1.0 and 0.0 <= p["prior"] <= 1.0
+                    and 0.0 < p["smoothing"] <= 1.0 and 0.0 < p["max_share"] <= 1.0):
+                raise ValueError("pfsp: mix_bot, prior in [0, 1], bot_base in [0, 1), smoothing, max_share in (0, 1]")
+            if min(p["bot_floor"], p["floor"], p["power"]) <= 0.0 or min(p["bot_episodes"], p["episodes"]) < 1:
+                raise ValueError("pfsp: bot_floor, floor, power > 0 and bot_episodes, episodes >= 1")
+        if self.switching is not None:
+            unknown = set(self.switching) - {"prob", "bot_s", "other_s"}
+            if unknown:
+                raise ValueError(f"switching: unknown keys {sorted(unknown)}")
+            if not self.league or self.noise is not None or self.team is not None:
+                raise ValueError("switching needs league mode, no noise and no team")
+            if not 0.0 < float(self.switching.get("prob", -1.0)) <= 1.0:
+                raise ValueError("switching.prob must be in (0, 1]")
+            for key in ("bot_s", "other_s"):
+                lo_hi = self.switching.get(key, (5.0, 20.0) if key == "bot_s" else (30.0, 80.0))
+                if len(lo_hi) != 2 or not 0.0 < lo_hi[0] <= lo_hi[1]:
+                    raise ValueError(f"switching.{key} must be [lo, hi] seconds with 0 < lo <= hi")
         if self.team is not None:
             allowed = {"scenarios", "red_anchor_paths", "red_mix", "team_kill_share", "team_death_share",
                        "team_win_bonus", "episode_time_s", "retarget_s", "target_mix",
@@ -290,7 +330,7 @@ def load_experiment_config(name_or_path: str, eval_only: bool = False) -> Dogfig
     raw["activation_fn"] = ACTIVATIONS[raw["activation_fn"]]
     if eval_only:
         for key in ("init_from_checkpoint", "league", "symmetric_wez", "reset_log_std", "league_extra_seeds", "team",
-                    "noise", "pool_gate"):
+                    "noise", "pool_gate", "pfsp", "switching"):
             raw.pop(key, None)
     return DogfightExperimentConfig(**raw)
 

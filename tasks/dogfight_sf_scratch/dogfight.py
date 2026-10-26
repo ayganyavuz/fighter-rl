@@ -322,6 +322,9 @@ class SelfPlayDogfightEnv(BaseEnv):
         scripted_weights=None,
         kill_rule="steps",
         kill_area_ref_m2=None,
+        switch_prob=0.0,
+        switch_bot_s=(5.0, 20.0),
+        switch_other_s=(30.0, 80.0),
     ):
         # Action channels: (aileron, elevator, throttle, rudder). use_rudder=False restores the
         # original 3-dim interface (no rudder command; Exp 16 and earlier runs).
@@ -437,6 +440,11 @@ class SelfPlayDogfightEnv(BaseEnv):
         # env instances) -- see _load_opponent_policy. Per-episode handle + obs
         # stack live on the instance.
         self._opp_policy = None
+        self._opp_path = None  # the pool file the frozen opponent was loaded from (None: a bot, or no pool)
+        # Exp 24.4 switching (see _schedule_switch): sim time of the next change of opponent, None = no switching this episode
+        self._switch_next_t = None
+        self._switch_count = 0
+        self._start_opponent = "pool"
         self._opponent_crashed = False
         # Consecutive-WEZ counter for the frozen opponent (symmetric_wez); the
         # learner's own counter lives in self.tracking_time. agent_2 is outside
@@ -571,6 +579,19 @@ class SelfPlayDogfightEnv(BaseEnv):
         self.scripted_prob = (
             self._noise_cfg.scripted_prob if self._noise_cfg is not None else scripted_prob
         )
+        # Exp 24.4 switching (league only): with probability switch_prob an episode is a switching episode, its opponent
+        # changes at random times (segments of switch_bot_s seconds [lo, hi] for the six old scripted bots, switch_other_s for
+        # the pursuit bots and the pool snapshots), every new one a fresh draw from the usual distribution. 0 = never (and
+        # then no random number is drawn for it: the episodes are those of the env before it existed).
+        self.switch_prob = float(switch_prob)
+        self.switch_bot_s, self.switch_other_s = tuple(map(float, switch_bot_s)), tuple(map(float, switch_other_s))
+        if not 0.0 <= self.switch_prob <= 1.0:
+            raise ValueError("switch_prob must be in [0, 1]")
+        if self.switch_prob > 0.0 and (not self.league or self._noise_active):
+            raise ValueError("switching needs league mode and no noise")
+        for lo_hi in (self.switch_bot_s, self.switch_other_s):
+            if len(lo_hi) != 2 or not 0.0 < lo_hi[0] <= lo_hi[1]:
+                raise ValueError("switch_bot_s / switch_other_s must be [lo, hi] with 0 < lo <= hi (seconds)")
         self._sensor_models = {agent: StateSensorModel() for agent in self.sim_agents}
         self._ctrl_models = {agent: ControlNoiseModel(self.action_dim) for agent in self.sim_agents}
         self._noise_plan = None
@@ -747,15 +768,15 @@ class SelfPlayDogfightEnv(BaseEnv):
 
         # League: pick this episode's frozen opponent from the pool.
         # _dummy_alt_target is unused here (the opponent flies itself).
+        self._opp_path = None
         if self.league and not self._is_mixed_league_scripted:
-            if self._pre_decided:
-                path = self._pending_opp_path
-                self._opp_policy = _load_opponent_policy(path) if path is not None else None
-            else:
-                self._opp_policy = self._sample_opponent_policy()
+            self._opp_path = self._pending_opp_path if self._pre_decided else self._sample_opponent_path()
+            self._opp_policy = _load_opponent_policy(self._opp_path) if self._opp_path is not None else None
             self._set_opponent_builder()
             self._opponent_crashed = False
             self._opp_tracking_time = 0
+        self._start_opponent = "bot" if self._is_mixed_league_scripted else "pool"
+        self._schedule_switch()
 
         # Stage 5: per-episode sensor / control noise parameters (identity when no
         # plan: models stay inactive and cost one attribute check per call).
@@ -794,14 +815,81 @@ class SelfPlayDogfightEnv(BaseEnv):
             return pool_weights.choose(paths, self._pool_weights_path)
         return str(np.random.choice(paths))
 
+    def _sample_opponent_path(self):
+        """Draw a pool file (uniformly, or by the weights file), None if the pool is somehow empty."""
+        paths = self._list_opponent_paths()
+        return self._pick_opponent(paths) if paths else None
+
     def _sample_opponent_policy(self):
         """Sample this episode's frozen opponent uniformly from the pool dir and
         return its policy net (from the process-shared cache), or None if the pool
         is somehow empty."""
-        paths = self._list_opponent_paths()
-        if not paths:
-            return None
-        return _load_opponent_policy(self._pick_opponent(paths))
+        path = self._sample_opponent_path()
+        return None if path is None else _load_opponent_policy(path)
+
+    # ------------------------------------------------------------------ Exp 24.4: switching
+    SWITCH_REDRAWS = 10  # draws to get an opponent other than the one flying now
+
+    def _segment_end(self, now):
+        """Sim time at which the current opponent's segment ends: a bot of the six old ones flies switch_bot_s seconds, the
+        pursuit bots and the pool snapshots switch_other_s."""
+        old_bot = self._is_mixed_league_scripted and self._active_opponent_behavior in self.SCRIPTED_BEHAVIORS
+        return now + float(np.random.uniform(*(self.switch_bot_s if old_bot else self.switch_other_s)))
+
+    def _schedule_switch(self):
+        """End of _task_reset: with probability switch_prob this is a switching episode, the first segment is scheduled."""
+        self._switch_next_t = None
+        self._switch_count = 0
+        if self.switch_prob <= 0.0 or not self.league or np.random.random() >= self.switch_prob:
+            return
+        if self._is_mixed_league_scripted:  # a bot first: the opponent-side observation builder starts clean (_warm_opponent_obs)
+            self._obs_builders["agent_2"] = self._default_builder()
+        self._switch_next_t = self._segment_end(self.fdms["agent_1"].get_sim_time())
+
+    def _opponent_key(self):
+        return ("bot", self._active_opponent_behavior) if self._is_mixed_league_scripted else ("pool", self._opp_path)
+
+    def _switch_opponent(self):
+        """A segment of a switching episode is over: a fresh draw from the usual distribution (a bot with probability
+        scripted_prob, else a pool file by the pool weights), not the opponent flying now. Policy to policy only the policy
+        changes, the opponent-side observation builder keeps its history; to a bot, the bot's state is built from the opponent's
+        present altitude; bot to policy, the builder has been following the fight (_warm_opponent_obs). The WEZ counters, the
+        positions and the clock go on."""
+        current = self._opponent_key()
+        for _ in range(self.SWITCH_REDRAWS):
+            scripted = bool(np.random.random() < self.scripted_prob)
+            if scripted:
+                behavior, path = str(np.random.choice(self.scripted_behaviors, p=self.scripted_probs)), None
+            else:
+                behavior, path = None, self._sample_opponent_path()
+            if (("bot", behavior) if scripted else ("pool", path)) != current:
+                break
+        if not scripted and path is None:  # an empty pool: nothing to switch to
+            return
+        if scripted:
+            self._is_mixed_league_scripted = True
+            self._active_opponent_behavior = behavior
+            self._dummy_alt_target = self.fdms["agent_2"]["position/h-sl-ft"]
+            self._scripted_state = self.new_scripted_state(self._dummy_alt_target)
+            self._aml_bot = make_pursuit_bot(behavior, self.crash_alt_ft) if behavior in self.PURSUIT_BEHAVIORS else None
+            self._opp_policy, self._opp_path = None, None
+        else:
+            policy = _load_opponent_policy(path)
+            builder = self._obs_builders["agent_2"]
+            old_layout = builder.dim if getattr(builder, "legacy", False) else None  # a pre-v2 builder's width, else v2 / v3
+            self._is_mixed_league_scripted = False
+            self._aml_bot = None
+            self._opp_policy, self._opp_path = policy, path
+            if getattr(policy, "legacy_obs_dim", None) != old_layout:  # another observation layout: a fresh builder
+                self._set_opponent_builder()
+        self._switch_count += 1
+        self._switch_next_t = self._segment_end(self.fdms["agent_1"].get_sim_time())
+
+    def _warm_opponent_obs(self):
+        """A bot segment of a switching episode: agent_2's observation builder keeps following the fight, so a policy segment
+        after it starts with the real history instead of an empty one."""
+        self._fill_opponent_geometry()
+        self._get_obs("agent_2")
 
     def _read_noise_progress(self):
         """Global training progress (env steps), written by NoiseProgressCallback."""
@@ -861,8 +949,12 @@ class SelfPlayDogfightEnv(BaseEnv):
         # terminates. Writing controls then would keep agent_2 alive and the
         # episode would never end.
         if actions:
+            if self._switch_next_t is not None and self.fdms["agent_1"].get_sim_time() >= self._switch_next_t:
+                self._switch_opponent()
             if self.dummy_opponent or getattr(self, "_is_mixed_league_scripted", False):
                 self._drive_scripted_opponent()
+                if self._switch_next_t is not None:
+                    self._warm_opponent_obs()
             elif self.league:
                 self._drive_league_opponent()
         return super().step(actions)
@@ -1141,6 +1233,11 @@ class SelfPlayDogfightEnv(BaseEnv):
         }
         if self.dummy_opponent:
             summary["opponent_behavior"] = str(self._active_opponent_behavior)
+        if self.league:  # who the episode started against (a switching episode may end against another)
+            summary["start_opponent"] = self._start_opponent
+        if self.switch_prob > 0.0:
+            summary["switching"] = float(self._switch_next_t is not None)
+            summary["opp_switches"] = float(self._switch_count)
         summary.update(self._noise_summary(agent_id))
         self._episode_log[agent_id] = self._new_episode_log()
         return {"episode_summary": summary}

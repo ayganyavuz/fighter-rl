@@ -1,0 +1,84 @@
+name: exp24_4a_stage1_4_pfsp
+reward_weights:
+  survival_reward: 0.0
+  g_limit_penalty: 1.0
+  action_penalty: 1.0
+  offensive_reward: 1.0
+  delta_energy_reward: 0.1
+  distance_reward: 0.0  # Exp 17: no closing reward after Stage 1.1
+  wez_reward: 1.0
+  crash_penalty: 3.0  # Exp 19: x3 (+-300 / -300)
+  out_of_bounds_penalty: 1.0
+  victory_reward: 3.0  # Exp 19: x3 (+-300 / -300)
+  defeat_penalty: 3.0  # Exp 19: x3 (+-300 / -300)
+  danger_penalty: 1.0
+  collision_penalty: 4.0  # Exp 24.1: -400, worse than a timeout or a defeat (-300) (Exp 19-24: 3.0)
+  proximity_penalty: 1.0
+  roll_penalty: 5.0  # Exp 17: raised from 1.0
+  low_altitude_penalty: 1.0
+  time_penalty: 2.962963  # Exp 24.1: -0.0741 per step, -200 over a full 180 s episode (2700 steps); with the truncation penalty a timeout costs -300, a defeat (Exp 19-24: 1.0)
+  energy_trend_penalty: 1.0
+  recovery_reward: 1.0
+  truncation_penalty: 1.0  # Exp 24.1: -100 when the episode runs out of time
+offensive_gate_outer_ft: 30000.0
+offensive_gate_span_ft: 24000.0
+activation_fn: relu
+net_arch:
+  pi: [256, 128, 64]
+  vf: [256, 256, 128]
+lr: 0.0003
+n_steps: 1024
+n_epochs: 5
+batch_size: 16384
+gamma: 0.99
+num_vec_envs: 256
+clip_reward: 10.0
+temporal_stack_lags: [100, 50, 2, 1, 0]
+ent_coef: 0.003  # Exp 15 ran 0.001; Exp 17 raises it (see EXPERIMENTS.md, Exp 17 third change)
+total_timesteps: 100000000
+dummy_opponent: false
+opponent_behavior: straight  # ignored in league mode
+ic_mode: mixed
+init_from_checkpoint: tasks/dogfight_sf_scratch/train_dir/exp24_3_stage1_2_mixed/final_policy.pt
+league: true
+league_snapshot_freq: 5000000
+symmetric_wez: true
+reset_log_std: 0.5
+action_bound_penalty: 0.1  # Exp 17: -0.1 * sum max(0,|raw|-1)^2 on aileron / elevator / rudder
+engagement_rules: v2  # Exp 19: nose-based ATA, 500-3000 ft / 3 deg kill cone, graded WEZ reward and danger
+obs_version: v3  # Exp 19: nose-based ATA / AA + tanh(ATA / 8 deg) features
+tracking_steps_to_win: 5  # Exp 19: 5 consecutive kill-cone steps (Exp 17: 16)
+opp_lock_deg: 0  # Exp 24.3: no opponent lock, every shot counts; the presented area (kill_rule area) makes a head-on shot slow instead (Exp 24 / 24.2: 5, Exp 20-23: 45)
+kill_rule: area  # Exp 24.3: the kill counter adds the target's presented area along the line of sight / 50.7 m^2 per step in the cone (-1 outside, 5 to win): planform 5 steps, side 10, nose-on ~50; WEZ reward x the same fraction, danger penalty x our own (presented_area.py)
+proximity_all_aspects: true  # Exp 20: the 200-500 ft proximity penalty (0 -> -10 per step) also when we are behind the opponent
+collision_risk: cpa  # Exp 21: closest-point-of-approach warning (onset 5 s, 200 -> 800 ft) in any geometry, replaces the mutual head-on TTC term
+collision_radius_ft: 200  # Exp 24.2: a 200 ft safety margin in training (closest approach within the step, -400) (Exp 24 / 24.1: 50)
+eval_collision_radius_ft: 50  # Exp 24.2: every evaluation (early-exit gates, final bot evaluation) at the realistic 50 ft
+proximity_inner_ft: 200  # Exp 24.2: proximity band back to 500 -> 200 ft (Exp 21; Exp 24 / 24.1: 350 -> 50)
+proximity_outer_ft: 500
+cpa_full_ft: 200  # Exp 24.2: CPA warning full at a 200 ft miss, 0 at 800 ft (Exp 21; Exp 24 / 24.1: 50 / 650)
+cpa_zero_ft: 800
+bot_wez: true  # Exp 24: every bot has the kill rule too (a bot hold of the 3 deg cone for 5 steps is our defeat); Exp 23 and earlier: bots never scored outside league mode
+scripted_behaviors: [straight, weaving, defensive, aggressive, jinking, break_extend, pure_pursuit, lead_pursuit]  # Exp 24: + the pure / lead pursuit attackers (pursuit_bot.py; lead pursuit beyond 10,000 ft, pure inside, tuned (pursuit_bot.TUNED))
+scripted_weights: [1, 1, 1, 1, 1, 1, 6, 6]  # Exp 24.1: 1/3 pure_pursuit, 1/3 lead_pursuit, 1/3 the six old bots (1/18 each), normalised
+scripted_prob: 0.15  # Exp 24.1: 15% of the league episodes against a bot (Exp 24: the env default 5%)
+pfsp:  # Exp 24.4 (pfsp_gate.py): the pool is drawn with 0.5 * P_bot + 0.5 * P_PFSP, nobody is rejected; the bot layer (scripted_prob 0.15, 5 / 5 / 5) is separate and as in Exp 24.3
+  mix_bot: 0.5  # share of P_bot (how strong a member is) in the draw, the rest is P_PFSP (how hard it is for the learner now)
+  bot_base: 0.7  # P_bot weight = max(mean win rate against pure pursuit / lead pursuit / the six old bots - 0.7, bot_floor), measured once when a member joins
+  bot_floor: 0.02
+  bot_episodes: 100  # per bot group (the six old bots 17 each), paired starts in the training start-set mix
+  power: 2.0  # P_PFSP weight = max((1 - p)^2, floor), p = the learner's win rate against the member (a timeout or a collision is no win)
+  floor: 0.02
+  episodes: 60  # per member, every league_snapshot_freq steps: the newest snapshot plays the whole pool (deterministic, paired starts)
+  smoothing: 0.5  # p = 0.5 * new measurement + 0.5 * old p; a member joins with p = prior
+  prior: 0.5
+  max_share: 0.25  # no member above 25% of the pool draws (a pool of fewer than 4 cannot meet that and is uniform)
+notes: >
+  Exp 24.4a = Exp 24.3's Stage 1.4 (same rewards, rules, snapshots every 5M steps, 15% bots: 5% six old bots, 5% pure, 5%
+  lead pursuit) with the league pool drawn by PFSP instead of uniformly (pfsp block, pfsp_gate.py); the pool is Stage 1.4's: the learner's own start policy (the Stage 1.2 final) alone at first, then
+  its snapshots, no other opponent. The self-play design document at the repo root has the design and the reasons.
+  Compare with Exp 24.3's Stage 1.4. Run chain: exp24_3_stage1_1 -> 1_2 -> this. Hypothesis: weighting the pool towards
+  strong members (P_bot) and towards the ones the learner cannot beat now (P_PFSP), with the fixed bot layer as a reference,
+  stops the drift into passivity of Exp 24.3's Stage 1.4 (timeouts 5.9% -> 19.4%, mostly defensive starts) and its weakness
+  against opponents that do not give way. Disproved if the timeout rate still rises, or the pursuit bots and the defensive
+  starts are no better than in Stage 1.4.

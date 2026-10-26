@@ -38,6 +38,7 @@ from tasks.dogfight_sf_scratch.bot_eval import BotEvalObserver, EarlyExitObserve
 from tasks.dogfight_sf_scratch.league import LeagueSnapshotObserver, NoiseProgressObserver, export_latest_checkpoint
 from tasks.dogfight_sf_scratch.noise_wiring import progress_path, seed_legacy_opponents, write_progress
 from tasks.dogfight_sf_scratch.model import register_dogfight_model
+from tasks.dogfight_sf_scratch.pfsp_gate import PfspGate
 from tasks.dogfight_sf_scratch.pool_gate import PoolGate
 from tasks.dogfight_sf_scratch.pool_weights import weights_path
 from tasks.run_metadata import write_run_metadata
@@ -78,10 +79,14 @@ def env_kwargs_from_config(cfg, pool_dir):
         kill_rule=cfg.kill_rule,
         kill_area_ref_m2=cfg.kill_area_ref_m2,
         **({} if cfg.scripted_prob is None else {"scripted_prob": cfg.scripted_prob}),
+        # Exp 24.4: episodes whose opponent changes during the episode (None = one opponent per episode, as before)
+        **({} if cfg.switching is None else {
+            "switch_prob": cfg.switching["prob"],
+            **{f"switch_{key}": tuple(cfg.switching[key]) for key in ("bot_s", "other_s") if key in cfg.switching}}),
         # Stage 5: noise plan per episode from the ramp position (None = no noise, identical to before)
         noise_cfg=cfg.noise,
         noise_progress_path=progress_path(pool_dir) if cfg.noise is not None else "",
-        pool_weights_path=weights_path(pool_dir) if (cfg.pool_gate or {}).get("weighting") else "",
+        pool_weights_path=weights_path(pool_dir) if ((cfg.pool_gate or {}).get("weighting") or cfg.pfsp is not None) else "",
     )
 
 
@@ -234,6 +239,10 @@ def main():
                         cfg.pool_gate.get("workers", args.eval_procs), cfg.pool_gate.get("ic_episodes"), log=print,
                         seed_min_win=cfg.pool_gate.get("seed_min_win"), weighting=cfg.pool_gate.get("weighting"),
                         weights_file=weights_path(pool_dir))
+    elif cfg.pfsp is not None:  # pfsp_gate.py: the pool is drawn with 0.5 P_bot + 0.5 P_PFSP, nobody is rejected
+        gate = PfspGate(run_dir, args.experiment_yaml, pool_dir, weights_path(pool_dir),
+                        cfg.pfsp.get("workers", args.eval_procs),
+                        params={k: v for k, v in cfg.pfsp.items() if k != "workers"}, log=print)
 
     if cfg.league:
         # Seed the pool with the warm-start policy as-is (reset_log_std only

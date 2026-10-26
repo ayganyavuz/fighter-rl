@@ -63,3 +63,50 @@ def effective_size(p):
     """1 / sum(p^2): how many equally likely opponents the distribution is worth."""
     p = np.asarray(p, dtype=float)
     return float(1.0 / np.sum(p ** 2))
+
+
+# ---------------------------------------------------------------------------------------------------------------------
+# Exp 24.4 (pfsp_gate.PfspGate): the pool is drawn with 0.5 * P_bot + 0.5 * P_PFSP, capped per member. The gate does this
+# arithmetic and writes the final probabilities in the file format above, so the env workers need nothing new.
+# ---------------------------------------------------------------------------------------------------------------------
+def pfsp_weight(p, power=2.0, floor=0.02):
+    """AlphaStar's f_hard: (1 - p)^power for p, the learner's win rate against the opponent, never below `floor`."""
+    return max((1.0 - float(p)) ** float(power), floor)
+
+
+def normalised(weights):
+    """{name: weight} -> {name: probability}; uniform when every weight is 0."""
+    total = sum(weights.values())
+    if total <= 0:
+        return {name: 1.0 / len(weights) for name in weights}
+    return {name: w / total for name, w in weights.items()}
+
+
+def mixture(parts):
+    """[(share, {name: probability}), ...] -> {name: probability}, the share-weighted sum (the shares add up to 1)."""
+    return {name: sum(share * probs[name] for share, probs in parts) for name in parts[0][1]}
+
+
+def share_cap(n, max_share):
+    """The cap a pool of n members really gets: max_share, but never below 1 / n (a cap of 25% cannot be met by fewer than 4
+    members; the pool is then uniform)."""
+    return max(float(max_share), 1.0 / n)
+
+
+def cap_shares(probs, max_share):
+    """Clip every probability to share_cap and give the excess to the others in proportion to what they have, until nobody
+    is over: one member cannot take the pool (e.g. a snapshot that always runs away and so is never beaten)."""
+    names = list(probs)
+    p = np.array([probs[name] for name in names], dtype=float)
+    cap = share_cap(len(p), max_share)
+    for _ in range(len(p)):
+        over = p > cap + 1e-12
+        if not over.any():
+            break
+        excess = float((p[over] - cap).sum())
+        p[over] = cap
+        room = ~over & (p < cap - 1e-12)
+        if not room.any():
+            break
+        p[room] += excess * (p[room] / p[room].sum() if p[room].sum() > 0 else 1.0 / room.sum())
+    return {name: float(v) for name, v in zip(names, p)}

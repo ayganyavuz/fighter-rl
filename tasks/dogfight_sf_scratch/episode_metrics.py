@@ -80,6 +80,22 @@ def flatten_episode_summary(summary):
         for oc in ("crash", "out_of_bounds", "collision", "truncation", "opponent_crash", "defeated", "mutual_kill"):
             out[f"outcome/ic_{ic_mode}_{oc}"] = float(outcome == oc)
 
+    # League runs: win / outcome rates by who the episode started against (bot or pool snapshot), and, when switching is
+    # configured (Exp 24.4), switching vs single-opponent episodes plus the number of changes of opponent.
+    start = summary.get("start_opponent")
+    if start:
+        out[f"winrate/start_{start}"] = float(victory)
+        for oc in ("crash", "collision", "truncation", "opponent_crash", "defeated"):
+            out[f"outcome/start_{start}_{oc}"] = float(outcome == oc)
+    switching = summary.get("switching")
+    if switching is not None:
+        tag = "switch_on" if switching else "switch_off"
+        out[f"winrate/{tag}"] = float(victory)
+        for oc in ("crash", "collision", "truncation", "opponent_crash", "defeated"):
+            out[f"outcome/{tag}_{oc}"] = float(outcome == oc)
+        if switching:
+            out["metrics/opp_switches"] = float(summary.get("opp_switches", 0.0))
+
     # Stage 5 noise runs only (the env adds these keys when a noise plan exists):
     # win / outcome rates per episode mode (clean / learner_noisy / both_noisy /
     # scripted_noisy / scripted_clean) and per opponent pool group x mode, plus the

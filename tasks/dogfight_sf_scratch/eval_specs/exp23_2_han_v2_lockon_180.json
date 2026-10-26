@@ -1,0 +1,29 @@
+{
+ "config": "exp21_stage1_4_stage4",
+ "engagement_rules": "v2",
+ "collision_radius_ft": 50.0,
+ "ic_episodes": {
+  "han": 40,
+  "random": 30,
+  "neutral": 10,
+  "offensive": 10,
+  "defensive": 10
+ },
+ "seed_base": 20261017,
+ "targets": {
+  "E22-W@30": "tasks/dogfight_sf_scratch/train_dir/exp23_2_stage5_e22_weighted/opponent_pool/snap_000030408704.pt",
+  "E22-W@50": "tasks/dogfight_sf_scratch/train_dir/exp23_2_stage5_e22_weighted/opponent_pool/snap_000050331648.pt",
+  "E22-W@60": "tasks/dogfight_sf_scratch/train_dir/exp23_2_stage5_e22_weighted/opponent_pool/snap_000060293120.pt",
+  "E22-W@100": "tasks/dogfight_sf_scratch/train_dir/exp23_2_stage5_e22_weighted/final_policy.pt"
+ },
+ "variants": [
+  "han_111",
+  "han_110",
+  "han_101",
+  "han_100",
+  "han_011",
+  "han_010",
+  "han_001",
+  "han_000"
+ ]
+}

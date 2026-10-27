@@ -2973,3 +2973,68 @@ Disproved if the team win rate does not rise over T0 in the trained groups, if t
 **Risks:** (a) the ratio makes outnumbering phases expensive to drag out (3v1: 3x time penalty, a full 450 s 3v1 would cost ~-1500), which may push reckless commits; (b) outnumbered scenarios (T3) are hard and may teach disengaging rather than fighting; (c) each stage's league starts from its warm start, so the red league is weak early in every stage; (d) no `eval_team.py` yet: progress is read from training metrics until it exists (to be written while T1 runs).
 
 **Evaluation plan:** `eval_team.py` (deterministic blue, fixed red teams: anchors and pursuit bots, every scenario, paired starts per start kind) for T0 and each stage's final; 1v1 head to head and bot evaluation of the T4 final under the area rule (Eval X3 protocols).
+
+### Exp 24.4: a PFSP league pool and opponent switching replace Stage 1.4's uniform self-play (`exp24_4{a,b,c}`); Exp 24.5 = a stronger dose of a and b
+
+**Status:** designed with the user 2026-10-25/26 (`SELFPLAY_DESIGN.md` has the design, the reasons and a comparison with AlphaStar's PFSP); the three runs finished on UHEM `cpu2dq` on 2026-10-26: jobs 548293 (a) / 548294 (b) / 548296 (c), 1 h 36 min each, 100M steps, all `COMPLETED`; checkpoint selection (Eval X3 style, job 548782) the same evening. Code `3e0d033`, design file `b1ac26b`. Run dirs copied to `tasks/dogfight_sf_scratch/train_dir/exp24_4{a,b,c}_*`, evaluation in `eval_results/exp24_4_ckpt_select.{json,md}`. Exp 24.5 (a larger dose of a and b) designed 2026-10-27, configs `exp24_5{a,b}_*.yaml`, **not launched when this was written**.
+
+**Why:** Exp 24.3's Stage 1.4 (a uniform draw from its own snapshots, 15% bots) was best at 50M and then drifted into passivity (timeouts 5.9% at 25M -> 19.4% at 75M, almost all from defensive starts; its final is among its worst checkpoints) and was weak against opponents that do not yield. Two changes to the league, tested alone and together against that Stage 1.4.
+
+**Configs** (`configs/exp24_4{a_stage1_4_pfsp,b_stage1_4_switch,c_stage1_4_pfsp_switch}.yaml`): the Exp 24.3 Stage 1.4 config (Stage 1.2 final start, 100M steps, snapshots every 5M, `scripted_prob` 0.15 = 5% six old bots + 5% pure + 5% lead pursuit, no noise) plus their own blocks, nothing else (a test checks it). **No anchors**: the pool starts with the learner's own start policy alone.
+1. **a, PFSP** (`pfsp` block, `pfsp_gate.py`, `pfsp_eval.py`): the pool is drawn with 0.5 P_bot + 0.5 P_PFSP, each normalised first, capped at 25% per member (`max(25%, 1/n)` for fewer than 4 members, i.e. uniform at first). P_bot = max(mean win rate of the member against pure pursuit / lead pursuit / the six old bots - 0.7, 0.02), measured once when it joins (100 paired episodes per group). P_PFSP = max((1 - p)^2, 0.02), p = the newest snapshot's win rate against the member (victory + the opponent's crash; a timeout or a collision is no win), 60 episodes per member every 5M steps in the background, paired starts in the training start-set mix (random .55 / offensive .10 / neutral .15 / defensive .20), p blended 0.5 new + 0.5 old, a member joins at p = 0.5. Nobody is rejected.
+2. **b, switching** (`switching` block, `dogfight.py`): 50% of the episodes change the opponent during the episode; segments U(5, 20) s for the six old bots, U(30, 80) s for the pursuit bots and snapshots; every new opponent is a fresh draw from the usual distribution (here the pool uniformly, bots 15%), never the one flying now. Policy to policy only the policy changes (the opponent-side observation history is kept), a bot starts from the opponent's present altitude, a bot segment keeps the observation builder following the fight. With switching off the env is step for step the one before (checked against git HEAD over 6 episodes).
+3. **c**: a's pool and weights, b's switching (each segment's opponent drawn with the PFSP probabilities).
+New training metrics: `winrate/start_bot|pool`, `winrate/switch_on|off` (+ `outcome/...`), `metrics/opp_switches`. Tests `test_pfsp_gate.py`, `test_switching.py`.
+
+**Hypothesis (before the runs):**
+- (a) weighting the pool towards strong members and towards the ones the learner cannot beat now, with the fixed bot layer as a reference, stops the passivity drift (the timeouts stop rising) and the weakness against opponents that do not yield; disproved if the timeout rate still rises or the pursuit bots / defensive starts are no better than in Stage 1.4;
+- (b) an opponent that changes during the episode keeps the learner from tuning to one opponent's habits, so it holds up better against opponents that do not yield and in defensive starts; disproved if timeouts / collisions against the pursuit bots or the defensive starts are no better than in Stage 1.4;
+- (c) the two together do what each does alone and more; disproved if c is no better than the better of a and b.
+
+**Training (stochastic policy, against the run's own league, 10M windows; timeout %):**
+
+| | 20-30M | 40-50M | 70-80M | 90-100M |
+|---|---|---|---|---|
+| Stage 1.4 (Exp 24.3) | 5.9 (25M) | 15.6 (45M) | 19.4 (75M) | - |
+| a | 5.0 | 19.5 | 26.4 | 21.7 |
+| b | 4.2 | 8.1 | 16.3 | 16.9 |
+| c | 6.4 | 10.9 | 15.2 | 23.0 |
+
+Defensive starts at 70-80M (win / timeout %): a 14.9 / 56.3, b 11.8 / 54.1, c 15.9 / 43.9 (Stage 1.4 at 75M: ~10 / 50). Collisions: a 1.5-2.7% after 20M, c 1.4-2.4%, b 3.7-5.6% in the last 30M; episodes that start against a bot, last 10M: win a 87.2 / b 74.3 / c 76.2%, collisions a 3.9 / b 12.7 / c 3.7%. Mean episode length 47-75 s (growing). Switching: 0.5-1.0 opponent changes per switching episode (b 0.51 -> 0.78, c 0.50 -> 0.99 over the run), because the episodes are as short as the first 30-80 s segment; switching and single-opponent episodes end alike (b, last 10M: win 66.4 vs 64.1%, timeouts 16.1 vs 16.9%). **PFSP gate (a, c):** all 20 records `ok`, a round takes 49-146 s (the training round ~4.8 min, so no lag); the final draw is nearly flat: effective pool size 19.1 of 20, shares 3.1-7.3% (a) / 3.6-6.9% (c) against 5% uniform, p 0.27-0.78, the 25% cap never bound. The snapshots' scores against the lead pursuit bot fall from 0.86-0.97 to 0.64-0.82 after ~50M (a; 0.87 at 95M) / ~30M (c).
+Final bot evaluation (deterministic, 40 episodes per bot, win %): six old bots 95-100 in all three; pure / lead pursuit a 100 / 80, b 85 / 82.5, c 92.5 / 67.5.
+
+**Checkpoint selection (Eval X3 style, `slurm_eval_exp24_4.sh`, `eval_ckpt_select.py`):** every snapshot and the final of a, b, c (60) + the Stage 1.2 final as a reference, against the Stage 1.2 final, E22@100 and the two pursuit bots, area rule, 50 ft, 25 paired episodes per (opponent, start set), seed 20261017. **E24.2 and the Exp 24.3 references were not in `eval_pool/targets` on the cluster and are missing from this table**, so the direct comparison with Stage 1.4's snapshots is indirect (below). Snapshots 30M..final pooled (15 per run; mean +- SE across the snapshots, which are correlated, so the SE is optimistic):
+
+| | win vs E22@100, equal starts % | pursuit-bot timeouts % |
+|---|---|---|
+| a | 63.1 +- 2.6 | 14.3 +- 1.9 |
+| b | **71.9 +- 1.7** | 11.4 +- 1.7 |
+| c | 35.7 +- 1.0 | 13.5 +- 0.8 |
+
+b - a +8.8 (SE 3.1), b - c +36.1 (SE 1.9), a - c +27.3 (SE 2.8) in the win against E22@100; the timeout differences are within noise (|z| <= 1.1). Early snapshots (5-25M) are alike (52-62% against E22@100, 94-96% against the bots). The bot timeouts start to rise at ~45-55M in a, ~65M in b, ~30-35M in c.
+
+Candidates (equal starts: win % against the Stage 1.2 final; W / L / C / T % against E22@100; of 200 against the pursuit bots W / L / C / T):
+
+| snapshot | vs Stage 1.2 | vs E22@100 | pursuit bots |
+|---|---|---|---|
+| b@60M | 96 | 74 / 12 / 0 / 14 | 189 / 4 / 1 / 6 |
+| b@50M | 100 | 72 / 12 / 0 / 16 | 187 / 4 / 2 / 7 |
+| a@30M | 98 | 80 / 8 / 0 / 12 | 192 / 4 / 0 / 4 |
+| c@25M | 100 | 78 / 12 / 0 / 10 | 193 / 1 / 1 / 5 |
+| b@final | 94 | 82 / 10 / 2 / 6 | 162 / 2 / 0 / 36 |
+| a@final | 98 | 68 / 6 / 0 / 26 | 181 / 0 / 0 / 19 |
+| c@final | 94 | 36 / 36 / 2 / 26 | 168 / 2 / 1 / 29 |
+| Stage 1.2 final | - | 30 / 64 / 2 / 4 | 189 / 10 / 0 / 1 |
+
+Indirect anchor from the Exp 24.3 head-to-head against E22@100 (200 paired episodes per start set, other seeds): E24.3@50M won 130-32 from neutral and 160-16 from random starts, i.e. ~72.5% wins / 12% losses from equal starts, and 184 of 200 against the pursuit bots (E24.3 final 161 of 200, 37 timeouts): b@50M (72 / 12; 187) is at its level, no snapshot is clearly above it.
+
+**Verdict (preliminary: one seed per arm, 50 episodes per equal-start cell, E24.2 / Exp 24.3 references missing):**
+- (a) **not supported**: timeouts above Stage 1.4's at the comparable points (26.4% at 70-80M against 19.4% at 75M), pooled win against E22@100 below b's. But the draw was nearly flat (effective size 19.1 of 20), so PFSP itself was barely tested; the result cannot say that a sharp PFSP does not help.
+- (b) **partly supported**: the latest drift (bot timeouts from ~65M), the best and steadiest result against E22@100 (late snapshots 82-84%), timeouts below Stage 1.4's at 45M and 75M (8.1 / 16.3 against 15.6 / 19.4); but the late snapshots are passive against the pursuit bots (final 162 of 200, 36 timeouts, Stage 1.4's final 161 / 37), the defensive-start passivity is unchanged, and the dose was weak (0.5-1.0 changes per switching episode); bot-start collisions rose to 12.7% in the last 10M.
+- (c) **not supported**: the worst against E22@100 from 30M on (35.7% pooled, 36% timeouts); the tilt of PFSP towards the recent hard snapshots may push the learner into passivity (a, with the same PFSP, is also below b).
+- None removes the passivity drift of defensive starts (win 0-4% against E22@100 in all three, timeouts 16-32% against the Stage 1.2 final in the late a and b snapshots).
+
+**Next (Exp 24.5, `exp24_5{a,b}_*.yaml`, same chain, 100M steps):** a larger dose of the two ideas, each differing from its Exp 24.4 sibling in its own keys only (a test checks it):
+- **24.5a** = 24.4a with `power` 4 and P_bot's share 0.2 (`mix_bot`), on 24.4a's final pool: effective size 15.5 of 20, shares 2.3-11.5%; hypothesis: if tilting the league towards the snapshots the learner cannot beat matters, the sharper draw shows it (better than 24.4a: PFSP helps; towards 24.4c: the tilt makes the learner passive; within noise: PFSP does not matter at this pool size);
+- **24.5b** = 24.4b with 75% switching episodes and segments of 20-40 s for the pursuit bots and snapshots: ~1.4-2.0 changes per switching episode (24.4b 0.6), ~3.4x the changes per episode; hypothesis: delays the drift further, E22@100 win >= 72%, final snapshot's pursuit-bot timeouts < 36 of 200; disproved if not better than 24.4b or worse.
+Open: E24.2 and the Exp 24.3 references for a direct X3 comparison with Stage 1.4; head-to-head between the candidates (b@50M, b@60M, a@30M, c@25M); a second seed of the arms that matter.

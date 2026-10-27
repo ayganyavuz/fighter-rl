@@ -378,6 +378,30 @@ def test_the_configs_validate():
         raise AssertionError(f"accepted {bad}")
 
 
+def test_the_second_round_changes_only_its_dose():
+    """Exp 24.5a = 24.4a with a sharper draw (power 4, P_bot's share 0.2), 24.5b = 24.4b with more switching (75%, 20-40 s): nothing else."""
+    a4, a5 = _raw("exp24_4a_stage1_4_pfsp"), _raw("exp24_5a_stage1_4_pfsp_sharp")
+    b4, b5 = _raw("exp24_4b_stage1_4_switch"), _raw("exp24_5b_stage1_4_switch_strong")
+    diff = lambda x, y: {k for k in set(x) | set(y) if x.get(k) != y.get(k)}
+    assert diff(a4, a5) == {"name", "notes", "pfsp"} and diff(a4["pfsp"], a5["pfsp"]) == {"power", "mix_bot"}
+    assert (a5["pfsp"]["power"], a5["pfsp"]["mix_bot"]) == (4.0, 0.2)
+    assert diff(b4, b5) == {"name", "notes", "switching"} and b5["switching"] == {"prob": 0.75, "bot_s": [5, 20], "other_s": [20, 40]}
+    for raw in (a5, b5):
+        raw.update(init_from_checkpoint=f"{T}/e22_100M.pt")
+        raw["activation_fn"] = __import__("torch").nn.ReLU
+        DogfightExperimentConfig(**raw)
+    with tempfile.TemporaryDirectory() as tmp:  # the sharper draw really is sharper on the same pool, and still a distribution
+        members = {f"m{i}.pt": {"bot": 0.9, "p": 0.3 + 0.025 * i} for i in range(20)}
+        spread = {}
+        for name, params in (("24.4a", {}), ("24.5a", a5["pfsp"])):
+            gate, _, _ = _gate(tmp, lambda t, o: 0.5, **{k: v for k, v in params.items() if k != "workers"})
+            gate.members = members
+            probs, _ = gate.weights()
+            spread[name] = max(probs.values()) / min(probs.values())
+            assert abs(sum(probs.values()) - 1.0) < 1e-9
+        assert spread["24.5a"] > 2 * spread["24.4a"], spread
+
+
 def test_real_evaluation_end_to_end():
     """The real pfsp_eval subprocess on three tiny matchups: the command, the spec, the results and their parsing."""
     with tempfile.TemporaryDirectory() as tmp:

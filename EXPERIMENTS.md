@@ -2976,7 +2976,7 @@ Disproved if the team win rate does not rise over T0 in the trained groups, if t
 
 ### Exp 24.4: a PFSP league pool and opponent switching replace Stage 1.4's uniform self-play (`exp24_4{a,b,c}`); Exp 24.5 = a stronger dose of a and b
 
-**Status:** designed with the user 2026-10-25/26 (`SELFPLAY_DESIGN.md` has the design, the reasons and a comparison with AlphaStar's PFSP); the three runs finished on UHEM `cpu2dq` on 2026-10-26: jobs 548293 (a) / 548294 (b) / 548296 (c), 1 h 36 min each, 100M steps, all `COMPLETED`; checkpoint selection (Eval X3 style, job 548782) the same evening. Code `3e0d033`, design file `b1ac26b`. Run dirs copied to `tasks/dogfight_sf_scratch/train_dir/exp24_4{a,b,c}_*`, evaluation in `eval_results/exp24_4_ckpt_select.{json,md}`. Exp 24.5 (a larger dose of a and b) designed 2026-10-27, configs `exp24_5{a,b}_*.yaml`, **not launched when this was written**.
+**Status:** designed with the user 2026-10-25/26 (`SELFPLAY_DESIGN.md` has the design, the reasons and a comparison with AlphaStar's PFSP); the three runs finished on UHEM `cpu2dq` on 2026-10-26: jobs 548293 (a) / 548294 (b) / 548296 (c), 1 h 36 min each, 100M steps, all `COMPLETED`; checkpoint selection (Eval X3 style, job 548782) the same evening. Code `3e0d033`, design file `b1ac26b`. Run dirs copied to `tasks/dogfight_sf_scratch/train_dir/exp24_4{a,b,c}_*`, evaluation in `eval_results/exp24_4_ckpt_select.{json,md}`. Exp 24.5 (a larger dose of a and b) designed 2026-10-27, configs `exp24_5{a,b}_*.yaml`, trained and evaluated: see Exp 24.5 below.
 
 **Why:** Exp 24.3's Stage 1.4 (a uniform draw from its own snapshots, 15% bots) was best at 50M and then drifted into passivity (timeouts 5.9% at 25M -> 19.4% at 75M, almost all from defensive starts; its final is among its worst checkpoints) and was weak against opponents that do not yield. Two changes to the league, tested alone and together against that Stage 1.4.
 
@@ -3038,3 +3038,38 @@ Indirect anchor from the Exp 24.3 head-to-head against E22@100 (200 paired episo
 - **24.5a** = 24.4a with `power` 4 and P_bot's share 0.2 (`mix_bot`), on 24.4a's final pool: effective size 15.5 of 20, shares 2.3-11.5%; hypothesis: if tilting the league towards the snapshots the learner cannot beat matters, the sharper draw shows it (better than 24.4a: PFSP helps; towards 24.4c: the tilt makes the learner passive; within noise: PFSP does not matter at this pool size);
 - **24.5b** = 24.4b with 75% switching episodes and segments of 20-40 s for the pursuit bots and snapshots: ~1.4-2.0 changes per switching episode (24.4b 0.6), ~3.4x the changes per episode; hypothesis: delays the drift further, E22@100 win >= 72%, final snapshot's pursuit-bot timeouts < 36 of 200; disproved if not better than 24.4b or worse.
 Open: E24.2 and the Exp 24.3 references for a direct X3 comparison with Stage 1.4; head-to-head between the candidates (b@50M, b@60M, a@30M, c@25M); a second seed of the arms that matter.
+
+### Exp 24.5: a larger dose of Exp 24.4a (sharper PFSP) and 24.4b (more switching) (`exp24_5{a,b}`)
+
+**Status:** designed with the user 2026-10-27, trained on UHEM (same chain, 100M steps, `cpu2dq`), checkpoint selection (Eval X3 style, `RUNS=... OUT_NAME=exp24_5_ckpt_select`) 2026-11-02; results in `eval_results/exp24_5_ckpt_select.json` and, merged with Exp 24.4 into one table, `eval_results/exp24_4_5_ckpt_select.md` (`eval_ckpt_select.py` takes several files). Run dirs in `train_dir/exp24_5{a,b}_*`.
+
+**Changes** (each from its Exp 24.4 sibling in its own keys only; a test checks it): **24.5a** = 24.4a with `power` 4 and P_bot's share (`mix_bot`) 0.2 (final pool of 24.4a: effective size 19.1 -> 15.5 of 20); **24.5b** = 24.4b with 75% switching episodes and U(20, 40) s segments for the pursuit bots and snapshots (expected 1.4-2.0 changes per switching episode, 24.4b 0.6).
+
+**Hypothesis (before the runs):** (a) if tilting the league towards the snapshots the learner cannot beat matters, the sharper draw shows it: better than 24.4a = PFSP helps, towards 24.4c = the tilt makes the learner passive, within noise = it does not matter at this pool size; (b) a stronger dose delays the passivity drift further and keeps the win against E22@100 at or above 72% with the final snapshot's pursuit-bot timeouts below 24.4b's 36 of 200; disproved if not better or worse.
+
+**Training (stochastic, own league; 10M windows):**
+
+| | 24.4a | 24.5a | 24.4b | 24.5b |
+|---|---|---|---|---|
+| timeout %, 70-80M | 26.4 | 17.9 | 16.3 | 12.3 |
+| timeout %, 90-100M | 21.7 | 20.5 | 16.9 | 10.6 |
+| defensive starts win / timeout %, 70-80M | 14.9 / 56.3 | 13.2 / 44.6 | 11.8 / 54.1 | 21.9 / 43.0 |
+| defensive starts defeat %, 70-80M | 26.1 | 39.5 | 29.4 | 29.0 |
+| collisions %, 90-100M | 1.5 | 2.1 | 5.6 | 3.0 |
+| win %, 90-100M | 64.0 | 65.1 | 65.4 | 74.4 |
+
+24.5a: final draw effective size 14.4 of 20, shares 2.6-14.3% (24.4a 3.1-7.3%), the most drawn members the recent hard snapshots (p 0.37-0.45); rounds 91 s. 24.5b: 1.0-1.45 changes per switching episode (24.4b 0.5-0.78), episodes 42-56 s. Final bot evaluation (40 per bot, win %): pure / lead 24.5a 98 / 78, 24.5b 85 / 75 (24.4a 100 / 80, 24.4b 85 / 82.5).
+
+**Checkpoint selection (snapshots 30M..final, 15 per run, mean +- SE across the snapshots; E24.2 and the Exp 24.3 references still missing):**
+
+| | win vs E22@100, equal starts % | timeout vs E22@100 % | pursuit bots win % | pursuit-bot timeout % | first snapshot with bot timeouts >= 15% |
+|---|---|---|---|---|---|
+| 24.4a | 63.1 +- 2.6 | 23.3 | 85.2 | 14.3 | 55M |
+| 24.5a | 58.5 +- 2.6 | 21.1 | 87.7 | 10.9 | 90M |
+| 24.4b | **71.9 +- 1.7** | 16.9 | 87.2 | 11.4 | 75M |
+| 24.5b | 61.7 +- 1.7 | 19.9 | 88.4 | 10.9 | 95M |
+| 24.4c | 35.7 +- 1.0 | 35.5 | 85.0 | 13.5 | 35M |
+
+New - old, win against E22@100: **24.5b - 24.4b -10.1 (SE 2.4, z -4.3)**, 24.5a - 24.4a -4.5 (z -1.2); 24.5b - 24.5a +3.2 (z +1.0), so the 24.4b - 24.4a gap (+8.8) is not reproduced by the second pair; bot timeouts within noise (|z| <= 1.6). Late snapshots (70M..final): win against E22@100 24.4b 76.3 -> 24.5b 61.4, 24.4a 59.1 -> 24.5a 52.9; bot timeouts 17.6 -> 13.4 and 16.0 -> 13.2. Final snapshot's pursuit bots: 24.5b 155 of 200 (42 timeouts), 24.5a 182 (17). Candidates with bot timeouts <= 6% and >= 70% against E22@100: A@30M (80 / 8 / T12, bots 96%), C@25M (78), A@25M (74), B@60M (74 / 12 / T14, bots 94.5%), A@35M, B@30M, B@50M (72), B5@35M (70): the best are still 25-60M snapshots of Exp 24.4, at the level of E24.3@50M (about 72.5 / 12 against E22@100, 184 of 200 against the bots; other seeds), none clearly above. Defensive starts: win against E22@100 0-8% in every run.
+
+**Verdict:** (a) within noise, no help (58.5 against 63.1, z -1.2; the draw is still tilted towards the recent snapshots without a gain; the sharper tilt trades timeouts for defeats in defensive starts). (b) **disproved**: the drift starts later (bot timeouts >= 15% from 95M instead of 75M) and the training curves are better (timeouts 10.6% against 16.9%, defensive wins 22% against 12%), but the deterministic strength against E22@100 falls (61.7 against 71.9, z -4.3) and the final snapshot is as passive against the pursuit bots (42 timeouts of 200 against 36). The training metrics against the own league did not carry over, and the Exp 24.4b - 24.4a gap looks like seed noise rather than a dose-response. Decision (with the user): **stop the league-sampling variants** (PFSP and switching stay in the code, off); the best checkpoint of a plain run (25-60M) remains the start point. The remaining problem, passivity in defensive starts and against the pursuit bots late in the run, needs another lever: defensive-start share (`IC_MIXED_WEIGHTS`, 20%), a KL anchor to a 30-50M snapshot, automatic checkpoint selection at ~50M.

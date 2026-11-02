@@ -1,6 +1,7 @@
 """Checkpoint-selection tables (Eval X3 style) from an eval_matchups JSON: every target against each RL opponent and the bots.
 
     python -m tasks.dogfight_sf_scratch.eval_ckpt_select eval_results/x3/exp24_4_ckpt_select.json [out.md]
+    python -m tasks.dogfight_sf_scratch.eval_ckpt_select a.json b.json [...] [out.md]    (several runs of the same seed in one table)
 
 Win = victory + the opponent's crash; L = defeat + crash + out of bounds; C = collision; T = timeout (all in %).
   * Table 1, per RL opponent (every opponent that is not a bot), the equal starts (neutral and random: the ones that favour nobody,
@@ -84,12 +85,31 @@ def render(results, rl_opponents):
     return "\n".join(lines) + "\n"
 
 
+def merge(paths):
+    """One eval_matchups JSON out of several (same seed, so the tables are comparable): the targets and opponents of all, the cells
+    of the first file for a (target, opponent, start set) that is in more than one."""
+    out = dict(targets={}, opponents={}, cells=[])
+    seen = set()
+    for path in paths:
+        d = json.load(open(path, encoding="utf-8"))
+        out["targets"].update({k: v for k, v in d["targets"].items() if k not in out["targets"]})
+        out["opponents"].update({k: v for k, v in d["opponents"].items() if k not in out["opponents"]})
+        for c in d["cells"]:
+            key = (c["target_label"], c["opponent_label"], c["ic"])
+            if key not in seen:
+                seen.add(key)
+                out["cells"].append(c)
+    return out
+
+
 def main():
-    d = json.load(open(sys.argv[1], encoding="utf-8"))
+    args = sys.argv[1:]
+    out = args.pop() if len(args) > 1 and args[-1].endswith(".md") else None
+    d = merge(args)
     rl_opponents = [o for o in d["opponents"] if not o.startswith("bot_")]
     text = render(rows(collect(d["cells"]), list(d["targets"]), rl_opponents), rl_opponents)
-    if len(sys.argv) > 2:
-        open(sys.argv[2], "w", encoding="utf-8").write(text)
+    if out:
+        open(out, "w", encoding="utf-8").write(text)
     print(text)
 
 

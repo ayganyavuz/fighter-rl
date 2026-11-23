@@ -72,6 +72,10 @@ def main():
                     help="formation starts: spacing between wingmen at 3 a side, x sqrt(team size / 3) (default 1500-6000)")
     ap.add_argument("--formation", default=None, choices=("simple", "tactical"),
                     help="formation starts: tactical = flights of 2-4 in combat formations (wall, box, wedge, ...)")
+    ap.add_argument("--flight-gap-ft", type=float, nargs=2, default=None, metavar=("MIN", "MAX"),
+                    help="tactical starts: distance between flight centres (default 30000-60000)")
+    ap.add_argument("--oob-ft", type=float, default=None,
+                    help="out of bounds when the nearest enemy is farther (default 150000, as in training)")
     ap.add_argument("--ic-kind", default=None, choices=TeamDogfightEnv.IC_KINDS, help="force the start kind (Exp 25)")
     ap.add_argument("--red-anchor", default=None, help="one checkpoint flying the whole red team (team inputs zeroed, "
                     "as the training anchors); implies --red-kind anchors")
@@ -118,6 +122,10 @@ def main():
             e.formation_wing_ft = tuple(args.wing_ft)
         if args.formation:
             e.formation_style = args.formation
+        if args.flight_gap_ft:
+            e.flight_gap_ft = tuple(args.flight_gap_ft)
+        if args.oob_ft:
+            e.out_of_bounds_ft = args.oob_ft
 
     rr = None
     if not args.no_viewer:

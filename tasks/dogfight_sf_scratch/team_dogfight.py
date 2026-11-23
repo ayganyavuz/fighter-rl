@@ -132,22 +132,25 @@ def flight_slots(n):
     return name, [(f - c[0], r - c[1]) for f, r in slots]
 
 
-def tactical_slots(n):
+def tactical_slots(n, gap_ft=(30000.0, 60000.0), stagger_ft=60000.0):
     """A team of n in combat formation: split into flights (split_flights), each in a flight_slots formation, the
-    flights abreast or in trail 30000-60000 ft apart (centre to centre, 5-10 nm). Returns the (forward, right) offset of every
-    aircraft (centred on the team), its flight index and the flights' formation names."""
+    flights `gap_ft` apart (centre to centre; default 5-10 nm) abreast, in trail or staggered (abreast, each flight
+    0-stagger_ft further back, so some flights trail others). Returns the (forward, right) offset of every aircraft
+    (centred on the team), its flight index, the flights' formation names and the package layout."""
     sizes = split_flights(n)
-    package = str(np.random.choice(("abreast", "trail")))
-    gap = np.random.uniform(30000.0, 60000.0)
+    package = str(np.random.choice(("abreast", "trail", "staggered")))
+    gap = np.random.uniform(*gap_ft)
     slots, flight_of, names = [], [], []
     for k, size in enumerate(sizes):
         name, fs = flight_slots(size)
         names.append(name)
         centre = (k - (len(sizes) - 1) / 2.0) * gap
+        back = np.random.uniform(0.0, stagger_ft) if package == "staggered" and len(sizes) > 1 else 0.0
         for f, r in fs:
-            slots.append((f - centre, r) if package == "trail" else (f, r + centre))
+            slots.append((f - centre, r) if package == "trail" else (f - back, r + centre))
             flight_of.append(k)
-    return slots, flight_of, names, package
+    c = np.mean(np.array(slots), axis=0)
+    return [(f - c[0], r - c[1]) for f, r in slots], flight_of, names, package
 
 
 class TeamDogfightEnv(SelfPlayDogfightEnv):
@@ -156,7 +159,7 @@ class TeamDogfightEnv(SelfPlayDogfightEnv):
     PAIR_NEUTRAL_FT, PAIR_CLOSE_FT = 14600.0, 7300.0  # the 1v1 starts: 2 x / 1 x offset_deg (0.02 deg latitude)
     MIN_START_SEP_FT = 1500.0  # at 3 a side; x sqrt(size factor) for larger teams (_min_sep_ft)
     MAX_SIDE = 10  # aircraft per side
-    MAX_START_ENEMY_FT = 140000.0  # formation starts: every aircraft's nearest enemy closer (out of bounds: 150000 ft)
+    START_ENEMY_MARGIN_FT = 10000.0  # formation starts: every aircraft's nearest enemy within out_of_bounds_ft - this
 
     def __init__(self, n_blue=2, n_red=2, red_pool_dir="", red_anchor_paths=(), red_mix=None,
                  team_kill_share=50.0, team_death_share=-50.0, team_win_bonus=100.0, episode_time_s=450.0,
@@ -197,6 +200,9 @@ class TeamDogfightEnv(SelfPlayDogfightEnv):
         # tactical_slots); self.flights then holds each aircraft's flight label
         self.formation_style = "simple"
         self.flights = {}
+        self.flight_gap_ft = (30000.0, 60000.0)  # tactical starts: flight centre to centre
+        self.flight_stagger_ft = 60000.0  # tactical "staggered" package: each flight up to this far back
+        self.out_of_bounds_ft = 150000.0  # an aircraft whose nearest enemy is farther is out of the fight
         # start kinds (Exp 25): None = the ic_mode formations only (Exp 22)
         mix = dict(ic_mix or {"formation": 1.0})
         if set(mix) - set(self.IC_KINDS) or any(v < 0 for v in mix.values()) or sum(mix.values()) <= 0:
@@ -263,7 +269,7 @@ class TeamDogfightEnv(SelfPlayDogfightEnv):
         ics = self._pair_ics() if kind == "pairs" else self._formation_ics()
         for _ in range(50):  # redraw until every two are apart and every aircraft's nearest enemy is in bounds
             if kind == "pairs" or (self._min_start_gap(ics) >= self._min_sep_ft()
-                                   and self._max_nearest_enemy(ics) <= self.MAX_START_ENEMY_FT):
+                                   and self._max_nearest_enemy(ics) <= self.out_of_bounds_ft - self.START_ENEMY_MARGIN_FT):
                 break
             ics = self._formation_ics()
         if kind == "pairs":
@@ -403,7 +409,7 @@ class TeamDogfightEnv(SelfPlayDogfightEnv):
             formation = str(np.random.choice(("vic", "abreast")))
             wing = np.random.uniform(*self.formation_wing_ft) * np.sqrt(self._size_factor())
             if self.formation_style == "tactical":
-                slots, flight_of, names, package = tactical_slots(len(members))
+                slots, flight_of, names, package = tactical_slots(len(members), self.flight_gap_ft, self.flight_stagger_ft)
                 letters = "ABCD" if team == "blue" else "WXYZ"
                 self.flights.update({a: f"{letters[k]} {names[k]}" for a, k in zip(members, flight_of)})
             else:
@@ -706,7 +712,7 @@ class TeamDogfightEnv(SelfPlayDogfightEnv):
                 for o in hit:
                     died.add(o)
                     collided.add(tuple(sorted((agent_id, o))))
-            elif nearest_enemy > 150000.0:
+            elif nearest_enemy > self.out_of_bounds_ft:
                 out_of_bounds_p = -50.0 * self.reward_weights["out_of_bounds_penalty"]
                 step_reward += out_of_bounds_p
                 terminations[agent_id] = True

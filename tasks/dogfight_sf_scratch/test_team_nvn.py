@@ -37,7 +37,7 @@ def test_starts_apart():
                     ics = env._get_initial_conditions()
                     assert set(ics) == set(env.sim_agents)
                     gap = env._min_start_gap(ics)
-                    assert gap >= 1400.0, (nb, nr, kind, mode, seed, gap)
+                    assert gap >= 0.93 * env._min_sep_ft(), (nb, nr, kind, mode, seed, gap)
 
 
 def test_10v10_episode():

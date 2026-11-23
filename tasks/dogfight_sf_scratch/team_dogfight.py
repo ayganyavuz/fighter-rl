@@ -93,7 +93,7 @@ class TeamDogfightEnv(SelfPlayDogfightEnv):
     RED_KINDS = ("league", "anchors", "bots")
     IC_KINDS = ("formation", "pairs", "energy")
     PAIR_NEUTRAL_FT, PAIR_CLOSE_FT = 14600.0, 7300.0  # the 1v1 starts: 2 x / 1 x offset_deg (0.02 deg latitude)
-    MIN_START_SEP_FT = 1500.0
+    MIN_START_SEP_FT = 1500.0  # at 3 a side; x sqrt(size factor) for larger teams (_min_sep_ft)
     MAX_SIDE = 10  # aircraft per side
 
     def __init__(self, n_blue=2, n_red=2, red_pool_dir="", red_anchor_paths=(), red_mix=None,
@@ -194,7 +194,7 @@ class TeamDogfightEnv(SelfPlayDogfightEnv):
         self._active_ic_kind = kind
         ics = self._pair_ics() if kind == "pairs" else self._formation_ics()
         for _ in range(50):  # large formations (up to 10 a side) can overlap: redraw until every two are apart
-            if kind == "pairs" or self._min_start_gap(ics) >= self.MIN_START_SEP_FT:
+            if kind == "pairs" or self._min_start_gap(ics) >= self._min_sep_ft():
                 break
             ics = self._formation_ics()
         if kind == "pairs":
@@ -223,6 +223,15 @@ class TeamDogfightEnv(SelfPlayDogfightEnv):
                     ics[a]["vc"] *= k
             self._active_ic_mode = f"energy_{team}"
         return ics
+
+    def _size_factor(self):
+        """Team size relative to 3 a side (>= 1): large teams start sparser (pairing box x f, formation wing spacing,
+        random box and minimum separation x sqrt f; formations grow sublinearly so the nearest enemy stays well inside
+        the 150000 ft out-of-bounds limit)."""
+        return max(self.n_blue, self.n_red, 3) / 3.0
+
+    def _min_sep_ft(self):
+        return self.MIN_START_SEP_FT * np.sqrt(self._size_factor())
 
     @staticmethod
     def _min_start_gap(ics):
@@ -265,8 +274,8 @@ class TeamDogfightEnv(SelfPlayDogfightEnv):
                     c, s_ = np.cos(np.radians(yaw[b])), np.sin(np.radians(yaw[b]))
                     pos[b] = pos[r] - np.array([fwd * c - right * s_, fwd * s_ + right * c])
                     continue
-                if b not in pos:  # overlaid within +-15000 ft at 3 a side, the box growing with sqrt(team size)
-                    half = 15000.0 * np.sqrt(max(self.n_blue, self.n_red, 3) / 3.0)
+                if b not in pos:  # overlaid within +-15000 ft at 3 a side, the box growing linearly with the team size
+                    half = 15000.0 * self._size_factor()
                     pos[b] = np.random.uniform(-half, half, size=2)
                     yaw[b] = np.random.uniform(0.0, 360.0)
                 c, s_ = np.cos(np.radians(yaw[b])), np.sin(np.radians(yaw[b]))
@@ -274,7 +283,7 @@ class TeamDogfightEnv(SelfPlayDogfightEnv):
                 yaw[r] = yaw[b] + rel_yaw
             pts = np.array([pos[a] for a in self.sim_agents])
             gaps = np.linalg.norm(pts[:, None] - pts[None], axis=-1) + np.eye(len(pts)) * 1e9
-            if gaps.min() >= self.MIN_START_SEP_FT:
+            if gaps.min() >= self._min_sep_ft():
                 break
         lo, hi = 1.0 - self.IC_ENERGY_SPREAD, 1.0 + self.IC_ENERGY_SPREAD
         return {a: {"alt": shared_alt * (1.0 if self.ic_noise is not None else np.random.uniform(lo, hi)),
@@ -298,11 +307,12 @@ class TeamDogfightEnv(SelfPlayDogfightEnv):
             for a in self.sim_agents:
                 ics[a] = {"alt": shared_alt * np.random.uniform(lo, hi), "vc": shared_vc * np.random.uniform(lo, hi),
                           "pitch": 0.0, "roll": 0.0, "yaw": np.random.uniform(0.0, 360.0)}
-                # positions in the +-0.1 deg box, redrawn while closer than MIN_START_SEP_FT to an earlier one
+                # positions in the +-0.1 deg box (x sqrt size factor), redrawn while too close to an earlier one
+                box = 0.10 * np.sqrt(self._size_factor())
                 for _ in range(100):
-                    lat, lon = lat0 + np.random.uniform(-0.10, 0.10), lon0 + np.random.uniform(-0.10, 0.10)
+                    lat, lon = lat0 + np.random.uniform(-box, box), lon0 + np.random.uniform(-box, box)
                     if all(np.hypot((lat - o["lat"]) * FT_PER_DEG, (lon - o["long"]) * FT_PER_DEG * np.cos(np.radians(lat0)))
-                           >= self.MIN_START_SEP_FT for o in ics.values() if "lat" in o):
+                           >= self._min_sep_ft() for o in ics.values() if "lat" in o):
                         break
                 ics[a]["lat"], ics[a]["long"] = lat, lon
             return ics
@@ -315,7 +325,7 @@ class TeamDogfightEnv(SelfPlayDogfightEnv):
         for team, north, heading in layout:
             members = self.blue if team == "blue" else self.red
             formation = str(np.random.choice(("vic", "abreast")))
-            wing = np.random.uniform(1500.0, 6000.0)
+            wing = np.random.uniform(1500.0, 6000.0) * np.sqrt(self._size_factor())
             yaw_t = heading + np.random.uniform(-15.0, 15.0)
             alt_t, vc_t = shared_alt * np.random.uniform(lo, hi), shared_vc * np.random.uniform(lo, hi)
             c, s_ = np.cos(np.radians(yaw_t)), np.sin(np.radians(yaw_t))

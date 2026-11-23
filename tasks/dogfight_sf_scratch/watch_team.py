@@ -25,7 +25,7 @@ from tasks.dogfight_sf_scratch.observation import nose_ned
 from tasks.dogfight_sf_scratch.policy_net import load_policy
 from tasks.dogfight_sf_scratch.observation import DEFAULT_LAGS
 from tasks.dogfight_sf_scratch.team_dogfight import TeamDogfightEnv, team_start_policy
-from tasks.dogfight_sf_scratch.team_env_wrapper import parse_scenarios, team_outcome
+from tasks.dogfight_sf_scratch.team_env_wrapper import MAX_SIDE, parse_scenarios, team_outcome
 from tasks.dogfight_sf_scratch.watch import GLB_TO_M, LAT_TO_M, aircraft_quat, cone_strips, read_pose
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -63,6 +63,8 @@ def main():
     ap.add_argument("--pool", default=None, help="league pool dir (default: only the warm-start policy)")
     ap.add_argument("--scenario", default=None, help="force a scenario, e.g. 3v2 (default: the config's mix)")
     ap.add_argument("--red-kind", default=None, choices=TeamDogfightEnv.RED_KINDS, help="force the red team kind")
+    ap.add_argument("--ic-mode", default=None, choices=("random", "neutral", "offensive", "defensive", "mixed"),
+                    help="the formation layout (neutral = the teams 18000-90000 ft apart, head-on)")
     ap.add_argument("--ic-kind", default=None, choices=TeamDogfightEnv.IC_KINDS, help="force the start kind (Exp 25)")
     ap.add_argument("--red-anchor", default=None, help="one checkpoint flying the whole red team (team inputs zeroed, "
                     "as the training anchors); implies --red-kind anchors")
@@ -79,9 +81,9 @@ def main():
     if cfg.team is None:
         raise SystemExit(f"{args.config} is not a team config")
     team_cfg = dict(cfg.team)
-    scenarios, weights = parse_scenarios(team_cfg.pop("scenarios"))
+    scenarios, weights = parse_scenarios(team_cfg.pop("scenarios"), MAX_SIDE, MAX_SIDE)
     if args.scenario:
-        scenarios, weights = parse_scenarios({args.scenario: 1.0})
+        scenarios, weights = parse_scenarios({args.scenario: 1.0}, MAX_SIDE, MAX_SIDE)
     if args.red_kind:
         team_cfg["red_mix"] = {args.red_kind: 1.0}
     if args.red_anchor:
@@ -95,6 +97,8 @@ def main():
     blue = load_policy(blue_path) if args.blue else team_start_policy(load_policy(blue_path), lags)
     pool = args.pool or warm_start_pool(cfg.init_from_checkpoint, lags)
     kw = env_kwargs(cfg)
+    if args.ic_mode:
+        kw["ic_mode"] = args.ic_mode
     envs = {s: TeamDogfightEnv(n_blue=s[0], n_red=s[1], red_pool_dir=pool, info_mode="episode", **team_cfg, **kw)
             for s in scenarios}
 

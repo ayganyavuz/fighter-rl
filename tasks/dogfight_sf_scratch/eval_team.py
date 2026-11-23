@@ -28,7 +28,7 @@ from tasks.dogfight_sf_scratch.experiment_config import load_experiment_config
 from tasks.dogfight_sf_scratch.observation import DEFAULT_LAGS, nose_ned, read_state, relative_ned
 from tasks.dogfight_sf_scratch.policy_net import load_policy
 from tasks.dogfight_sf_scratch.team_dogfight import TeamDogfightEnv, team_start_policy
-from tasks.dogfight_sf_scratch.team_env_wrapper import team_outcome
+from tasks.dogfight_sf_scratch.team_env_wrapper import MAX_SIDE, parse_scenarios, team_outcome
 
 SCENARIOS = ("1v1", "2v1", "3v1", "2v2", "3v2", "3v3", "1v2", "2v3", "1v3")
 GROUPS = {"outnumbering (2v1, 3v1, 3v2)": ("2v1", "3v1", "3v2"), "even (1v1, 2v2, 3v3)": ("1v1", "2v2", "3v3"),
@@ -156,6 +156,7 @@ def cmd_run(args):
     targets = dict(s.split("=", 1) for s in args.targets)
     reds = dict(s.split("=", 1) if not s.startswith("bots=") else (s, s) for s in args.reds)
     scenarios = args.scenarios or SCENARIOS
+    parse_scenarios({s: 1.0 for s in scenarios}, MAX_SIDE, MAX_SIDE)  # validates the sizes
     tasks = [(args.config, tp, rp, sc, k, args.episodes, args.seed, args.collision_log)
              for tp in targets.values() for rp in reds.values() for sc in scenarios for k in START_KINDS]
     labels = {v: k for k, v in targets.items()}
@@ -195,11 +196,13 @@ def cmd_report(args):
     print(f"# Team evaluation `{os.path.basename(args.results)}` ({d['episodes']} episodes per target / red / scenario / "
           f"start kind, paired)\n")
     print("## Win % per scenario (all red teams and start kinds pooled)\n")
-    print("| target | " + " | ".join(SCENARIOS) + " | all | loss | timeout | blue-blue coll. / ep | red-red coll. / ep | crashes / ep |")
-    print("|---" * (len(SCENARIOS) + 7) + "|")
+    scs_all = [s for s in SCENARIOS if any(c["scenario"] == s for c in cells)]
+    scs_all += sorted({c["scenario"] for c in cells} - set(scs_all), key=lambda s: tuple(int(x) for x in s.split("v")))
+    print("| target | " + " | ".join(scs_all) + " | all | loss | timeout | blue-blue coll. / ep | red-red coll. / ep | crashes / ep |")
+    print("|---" * (len(scs_all) + 7) + "|")
     for t in targets:
         row = []
-        for sc in SCENARIOS:
+        for sc in scs_all:
             oc, su, n = _agg([c for c in cells if c["target_label"] == t and c["scenario"] == sc])
             row.append(f"{pct(oc, n, 'win'):.0f}" if n else "-")
         oc, su, n = _agg([c for c in cells if c["target_label"] == t])
@@ -244,7 +247,7 @@ def main():
     r.add_argument("--config", required=True)
     r.add_argument("--targets", nargs="+", required=True, help="label=path[.pt][:zero]")
     r.add_argument("--reds", nargs="+", required=True, help="label=path.pt or bots=<set|a,b>")
-    r.add_argument("--scenarios", nargs="+", choices=SCENARIOS)
+    r.add_argument("--scenarios", nargs="+", help=f"NvM up to {MAX_SIDE}v{MAX_SIDE} (default: the nine 1-3 a side)")
     r.add_argument("--episodes", type=int, default=10, help="per (target, red, scenario, start kind)")
     r.add_argument("--seed", type=int, default=20261026)
     r.add_argument("--procs", type=int, default=os.cpu_count())

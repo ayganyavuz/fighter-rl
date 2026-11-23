@@ -24,17 +24,19 @@ import numpy as np
 from tasks.dogfight_sf_scratch.episode_metrics import flatten_episode_summary
 from tasks.dogfight_sf_scratch.team_dogfight import TeamDogfightEnv
 
-MAX_BLUE = 3
+MAX_BLUE = 3  # agent slots of the IPPO wrapper below (the learner's blues per env)
+MAX_SIDE = 10  # TeamDogfightEnv itself: up to 10 aircraft per side (evaluation, watching, the commander)
 TEAM_COUNTS = ("blue_kills", "red_kills", "blue_lost", "red_lost", "friendly_collisions", "enemy_collisions", "crashes",
                "red_crashes")
 
 
-def parse_scenarios(scenarios):
-    """{"2v1": w, ...} -> ([(2, 1), ...], normalised weights)."""
+def parse_scenarios(scenarios, max_blue=MAX_BLUE, max_red=3):
+    """{"2v1": w, ...} -> ([(2, 1), ...], normalised weights). The IPPO wrapper keeps its 3 blue slots and 3 reds
+    (Exp 22 / 25); evaluation and watching pass max_blue = max_red = MAX_SIDE."""
     keys = [tuple(int(x) for x in s.lower().split("v")) for s in scenarios]
     for nb, nr in keys:
-        if not (1 <= nb <= MAX_BLUE and 1 <= nr <= 3):
-            raise ValueError(f"scenario {nb}v{nr}: 1-{MAX_BLUE} blues and 1-3 reds")
+        if not (1 <= nb <= max_blue and 1 <= nr <= max_red):
+            raise ValueError(f"scenario {nb}v{nr}: 1-{max_blue} blues and 1-{max_red} reds")
     w = np.asarray(list(scenarios.values()), dtype=float)
     if np.any(w < 0) or w.sum() <= 0:
         raise ValueError(f"scenario weights must be >= 0 and not all 0: {scenarios}")

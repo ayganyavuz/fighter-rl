@@ -94,6 +94,7 @@ class TeamDogfightEnv(SelfPlayDogfightEnv):
     IC_KINDS = ("formation", "pairs", "energy")
     PAIR_NEUTRAL_FT, PAIR_CLOSE_FT = 14600.0, 7300.0  # the 1v1 starts: 2 x / 1 x offset_deg (0.02 deg latitude)
     MIN_START_SEP_FT = 1500.0
+    MAX_SIDE = 10  # aircraft per side
 
     def __init__(self, n_blue=2, n_red=2, red_pool_dir="", red_anchor_paths=(), red_mix=None,
                  team_kill_share=50.0, team_death_share=-50.0, team_win_bonus=100.0, episode_time_s=450.0,
@@ -110,6 +111,8 @@ class TeamDogfightEnv(SelfPlayDogfightEnv):
         if not red_pool_dir and not red_anchor_paths and not (red_mix or {}).get("bots"):
             raise ValueError("TeamDogfightEnv needs red_pool_dir, red_anchor_paths and / or bots in red_mix")
         self.n_blue, self.n_red = int(n_blue), int(n_red)
+        if not (1 <= self.n_blue <= self.MAX_SIDE and 1 <= self.n_red <= self.MAX_SIDE):
+            raise ValueError(f"TeamDogfightEnv: 1-{self.MAX_SIDE} aircraft per side, got {n_blue}v{n_red}")
         self.compat_1v1 = bool(compat_1v1)
         self.red_anchor_paths = tuple(red_anchor_paths)
         # share of the red teams per kind; a kind without opponents (empty pool, no anchors) falls back to
@@ -190,6 +193,10 @@ class TeamDogfightEnv(SelfPlayDogfightEnv):
         kind = self.IC_KINDS[np.random.choice(len(self.IC_KINDS), p=self.ic_mix)]
         self._active_ic_kind = kind
         ics = self._pair_ics() if kind == "pairs" else self._formation_ics()
+        for _ in range(50):  # large formations (up to 10 a side) can overlap: redraw until every two are apart
+            if kind == "pairs" or self._min_start_gap(ics) >= self.MIN_START_SEP_FT:
+                break
+            ics = self._formation_ics()
         if kind == "pairs":
             self._active_ic_mode = "pairs"
         if self.ic_noise is not None:
@@ -216,6 +223,16 @@ class TeamDogfightEnv(SelfPlayDogfightEnv):
                     ics[a]["vc"] *= k
             self._active_ic_mode = f"energy_{team}"
         return ics
+
+    @staticmethod
+    def _min_start_gap(ics):
+        """Smallest horizontal distance (ft) between two aircraft of an initial-condition dict."""
+        lat0 = 37.6190
+        pts = np.array([[ic["lat"] * FT_PER_DEG, ic["long"] * FT_PER_DEG * np.cos(np.radians(lat0))] for ic in ics.values()])
+        if len(pts) < 2:
+            return float("inf")
+        gaps = np.linalg.norm(pts[:, None] - pts[None], axis=-1) + np.eye(len(pts)) * 1e12
+        return float(gaps.min())
 
     def _pair_ics(self):
         """Mixed pairings (Exp 25): every blue gets a random red (each red used at least once while there are
@@ -248,8 +265,9 @@ class TeamDogfightEnv(SelfPlayDogfightEnv):
                     c, s_ = np.cos(np.radians(yaw[b])), np.sin(np.radians(yaw[b]))
                     pos[b] = pos[r] - np.array([fwd * c - right * s_, fwd * s_ + right * c])
                     continue
-                if b not in pos:
-                    pos[b] = np.random.uniform(-15000.0, 15000.0, size=2)
+                if b not in pos:  # overlaid within +-15000 ft at 3 a side, the box growing with sqrt(team size)
+                    half = 15000.0 * np.sqrt(max(self.n_blue, self.n_red, 3) / 3.0)
+                    pos[b] = np.random.uniform(-half, half, size=2)
                     yaw[b] = np.random.uniform(0.0, 360.0)
                 c, s_ = np.cos(np.radians(yaw[b])), np.sin(np.radians(yaw[b]))
                 pos[r] = pos[b] + np.array([fwd * c - right * s_, fwd * s_ + right * c])
@@ -279,8 +297,14 @@ class TeamDogfightEnv(SelfPlayDogfightEnv):
         if mode == "random":
             for a in self.sim_agents:
                 ics[a] = {"alt": shared_alt * np.random.uniform(lo, hi), "vc": shared_vc * np.random.uniform(lo, hi),
-                          "pitch": 0.0, "roll": 0.0, "yaw": np.random.uniform(0.0, 360.0),
-                          "lat": lat0 + np.random.uniform(-0.10, 0.10), "long": lon0 + np.random.uniform(-0.10, 0.10)}
+                          "pitch": 0.0, "roll": 0.0, "yaw": np.random.uniform(0.0, 360.0)}
+                # positions in the +-0.1 deg box, redrawn while closer than MIN_START_SEP_FT to an earlier one
+                for _ in range(100):
+                    lat, lon = lat0 + np.random.uniform(-0.10, 0.10), lon0 + np.random.uniform(-0.10, 0.10)
+                    if all(np.hypot((lat - o["lat"]) * FT_PER_DEG, (lon - o["long"]) * FT_PER_DEG * np.cos(np.radians(lat0)))
+                           >= self.MIN_START_SEP_FT for o in ics.values() if "lat" in o):
+                        break
+                ics[a]["lat"], ics[a]["long"] = lat, lon
             return ics
         sep = np.random.uniform(18000.0, 90000.0) if mode == "neutral" else np.random.uniform(6000.0, 18000.0)
         # (team, centre latitude offset in ft, heading): neutral head-on, offensive blue behind red, defensive red behind blue

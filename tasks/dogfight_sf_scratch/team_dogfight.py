@@ -109,48 +109,36 @@ def split_flights(n):
 
 
 def flight_slots(n):
-    """(forward, right) offsets in ft of a flight of n in a combat formation (approximate NATO / USAF spacing), and
-    its name: 2 = combat spread (abreast 4000-9000 ft) or wedge (wingman 30-60 deg aft of the leader's beam);
-    3 = vic or line abreast; 4 = wall (four abreast, 6000-12000 ft), box (two elements abreast, the second 12000-24000
-    ft in trail), offset box (the trail element shifted half a spread), fluid four (two elements 9000-12000 ft apart,
-    each wingman in wedge). Offsets are centred on the flight."""
-    s = np.random.uniform(4000.0, 9000.0)
-    a = np.radians(np.random.uniform(30.0, 60.0))
-    side = float(np.random.choice((-1.0, 1.0)))
+    """(forward, right) offsets in ft of a flight of n in combat spread (approximate modern NATO / USAF spacing), and
+    its name: every element of two flies line abreast 9000-18000 ft apart (1.5-3 nm). 2 = combat spread; 3 = line
+    abreast; 4 = wall (four abreast) or box / offset box (two combat-spread elements, the second 15000-30000 ft in
+    trail, offset half a spread in the offset box). Offsets are centred on the flight."""
+    s = np.random.uniform(9000.0, 18000.0)
     if n == 1:
         name, slots = "single", [(0.0, 0.0)]
     elif n == 2:
-        name = str(np.random.choice(("combat spread", "wedge")))
-        slots = [(0.0, 0.0), (0.0, side * s)] if name == "combat spread" else [(0.0, 0.0), (-s * np.sin(a), side * s * np.cos(a))]
+        name, slots = "combat spread", [(0.0, 0.0), (0.0, s)]
     elif n == 3:
-        name = str(np.random.choice(("vic", "line abreast")))
-        slots = ([(0.0, 0.0), (-s * np.sin(a), -s * np.cos(a)), (-s * np.sin(a), s * np.cos(a))] if name == "vic"
-                 else [(0.0, -s), (0.0, 0.0), (0.0, s)])
+        name, slots = "line abreast", [(0.0, 0.0), (0.0, s), (0.0, 2.0 * s)]
     else:
-        name = str(np.random.choice(("wall", "box", "offset box", "fluid four")))
+        name = str(np.random.choice(("wall", "box", "offset box")))
         if name == "wall":
-            w = np.random.uniform(6000.0, 12000.0)
-            slots = [(0.0, (i - 1.5) * w) for i in range(4)]
-        elif name in ("box", "offset box"):
-            t = np.random.uniform(12000.0, 24000.0)
+            slots = [(0.0, i * s) for i in range(4)]
+        else:
+            t = np.random.uniform(15000.0, 30000.0)
             off = s / 2.0 if name == "offset box" else 0.0
             slots = [(0.0, 0.0), (0.0, s), (-t, off), (-t, s + off)]
-        else:
-            e = np.random.uniform(9000.0, 12000.0)
-            back = np.random.uniform(0.0, 3000.0)
-            w = np.random.uniform(3000.0, 6000.0)
-            slots = [(0.0, 0.0), (-w * np.sin(a), -w * np.cos(a)), (-back, e), (-back - w * np.sin(a), e + w * np.cos(a))]
     c = np.mean(np.array(slots), axis=0)
     return name, [(f - c[0], r - c[1]) for f, r in slots]
 
 
 def tactical_slots(n):
     """A team of n in combat formation: split into flights (split_flights), each in a flight_slots formation, the
-    flights abreast or in trail 20000-40000 ft apart (centre to centre). Returns the (forward, right) offset of every
+    flights abreast or in trail 30000-60000 ft apart (centre to centre, 5-10 nm). Returns the (forward, right) offset of every
     aircraft (centred on the team), its flight index and the flights' formation names."""
     sizes = split_flights(n)
     package = str(np.random.choice(("abreast", "trail")))
-    gap = np.random.uniform(20000.0, 40000.0)
+    gap = np.random.uniform(30000.0, 60000.0)
     slots, flight_of, names = [], [], []
     for k, size in enumerate(sizes):
         name, fs = flight_slots(size)

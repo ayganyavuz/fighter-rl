@@ -1,0 +1,197 @@
+"""Train the commander (Exp 26) with Sample Factory (PPO, synchronous), from a commander config.
+
+    .venv-sf/bin/python -m tasks.dogfight_sf_scratch.commander.train exp26_transformer --num-workers 128 \
+        [--total-decisions N] [--run-name NAME]
+
+One Sample Factory agent per CommanderEnv (one decision = one Sample Factory env step), CommanderNet as the model.
+Every `snapshot_every` decisions the newest checkpoint is exported as commander_<decisions>.pt (CommanderNet weights,
+load_commander), the last one as commander_final.pt. Runs land in tasks/dogfight_sf_scratch/commander/train_dir/<run>/.
+"""
+
+import argparse
+import glob
+import multiprocessing
+import os
+import sys
+from dataclasses import asdict
+from datetime import datetime
+from typing import Dict, Optional
+
+import torch
+from torch import Tensor
+
+from sample_factory.algo.learning.learner import Learner
+from sample_factory.algo.runners.runner import AlgoObserver
+from sample_factory.algo.utils.action_distributions import get_action_distribution
+from sample_factory.algo.utils.context import global_model_factory
+from sample_factory.algo.utils.misc import ExperimentStatus
+from sample_factory.algo.utils.tensor_dict import TensorDict
+from sample_factory.cfg.arguments import parse_full_cfg, parse_sf_args
+from sample_factory.envs.env_utils import register_env
+from sample_factory.model.actor_critic import ActorCritic
+from sample_factory.model.model_utils import model_device
+from sample_factory.train import make_runner
+from sample_factory.utils.utils import log
+
+from tasks.dogfight_sf_scratch.commander.config import load_commander_config
+from tasks.dogfight_sf_scratch.commander.env import CommanderEnv
+from tasks.dogfight_sf_scratch.commander.model import CommanderNet, save_commander
+from tasks.run_metadata import write_run_metadata
+
+ENV_NAME = "dogfight_commander"
+TRAIN_DIR = "tasks/dogfight_sf_scratch/commander/train_dir"
+
+
+def make_env(full_env_name, sf_cfg, env_config, render_mode=None):
+    env_id = getattr(env_config, "env_id", None) if env_config is not None else None
+    seed = None if env_id is None else (sf_cfg.seed or 0) * 100_003 + env_id
+    return CommanderEnv(sf_cfg.commander_config, seed=seed)
+
+
+class CommanderActorCritic(ActorCritic):
+    def __init__(self, obs_space, action_space, cfg):
+        super().__init__(obs_space, action_space, cfg)
+        name = multiprocessing.current_process().name  # Sample Factory pins these to 1 torch thread
+        if name.startswith("learner_proc"):
+            torch.set_num_threads(cfg.commander_learner_threads)
+        elif name.startswith("inference_proc"):
+            torch.set_num_threads(cfg.commander_inference_threads)
+        ccfg = load_commander_config(cfg.commander_config)
+        self.net = CommanderNet(ccfg.model, ccfg.d_model, ccfg.n_layers, ccfg.n_heads)
+
+    def device_for_input_tensor(self, input_tensor_name: str) -> torch.device:
+        return model_device(self)
+
+    def type_for_input_tensor(self, input_tensor_name: str) -> torch.dtype:
+        return torch.float32
+
+    def forward_head(self, normalized_obs_dict: Dict[str, Tensor]) -> Tensor:
+        return normalized_obs_dict["obs"]
+
+    def forward_core(self, head_output, rnn_states):
+        return head_output, rnn_states
+
+    def forward_tail(self, core_output, values_only: bool, sample_actions: bool,
+                     action_mask: Optional[Tensor] = None) -> TensorDict:
+        logits, values = self.net(core_output)
+        result = TensorDict(values=values)
+        if values_only:
+            return result
+        self.last_action_distribution = get_action_distribution(self.action_space, logits)
+        result["action_logits"] = logits
+        self._maybe_sample_actions(sample_actions, result)
+        return result
+
+    def forward(self, normalized_obs_dict, rnn_states, values_only=False, action_mask: Optional[Tensor] = None):
+        x, new_rnn_states = self.forward_core(self.forward_head(normalized_obs_dict), rnn_states)
+        result = self.forward_tail(x, values_only, sample_actions=True)
+        result["new_rnn_states"] = new_rnn_states
+        return result
+
+
+def make_actor_critic(cfg, obs_space, action_space):
+    return CommanderActorCritic(obs_space, action_space, cfg)
+
+
+def export_checkpoint(checkpoint_path, out_path, ccfg):
+    ck = torch.load(checkpoint_path, map_location="cpu", weights_only=False)
+    net = CommanderNet(ccfg.model, ccfg.d_model, ccfg.n_layers, ccfg.n_heads)
+    net.load_state_dict({k[len("net."):]: v for k, v in ck["model"].items() if k.startswith("net.")})
+    tmp = out_path + ".tmp"
+    save_commander(net, tmp, ck["env_steps"])
+    os.replace(tmp, out_path)
+    return ck["env_steps"]
+
+
+def _ck_steps(path):
+    return int(os.path.basename(path)[:-len(".pth")].split("_")[-1])
+
+
+class SnapshotObserver(AlgoObserver):
+    """Every `every` decisions: ask the learner for a checkpoint, export it as commander_<decisions>.pt."""
+
+    def __init__(self, out_dir, every, ccfg):
+        self.out_dir, self.every, self.ccfg = out_dir, every, ccfg
+        self.next, self.pending = None, None
+
+    def on_training_step(self, runner, training_iteration_since_resume):
+        steps = runner.env_steps.get(0, 0)
+        if self.next is None:
+            self.next = (steps // self.every + 1) * self.every
+        if self.pending is not None:
+            for path in sorted(glob.glob(os.path.join(Learner.checkpoint_dir(runner.cfg, 0), "checkpoint_*.pth")),
+                               reverse=True):
+                if _ck_steps(path) >= self.pending:
+                    out = os.path.join(self.out_dir, f"commander_{_ck_steps(path):012d}.pt")
+                    export_checkpoint(path, out, self.ccfg)
+                    log.info(f"[commander] snapshot -> {out}")
+                    self.pending = None
+                break
+        elif steps >= self.next:
+            self.pending = self.next
+            while self.next <= steps:
+                self.next += self.every
+            runner.save_periodic.emit()
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("config", help="commander config name (commander/configs/<name>.yaml) or path")
+    ap.add_argument("--num-workers", type=int, default=8)
+    ap.add_argument("--worker-num-splits", type=int, default=2)
+    ap.add_argument("--total-decisions", type=int, default=None)
+    ap.add_argument("--seed", type=int, default=0)
+    ap.add_argument("--run-name", default=None)
+    ap.add_argument("--learner-threads", type=int, default=16)
+    ap.add_argument("--inference-threads", type=int, default=4)
+    ap.add_argument("--train-dir", default=TRAIN_DIR)
+    args = ap.parse_args()
+
+    ccfg = load_commander_config(args.config)
+    experiment = args.run_name or f"{ccfg.name}_{datetime.now().strftime('%Y%m%d_%H%M%S')}"
+    run_dir = os.path.join(args.train_dir, experiment)
+    snap_dir = os.path.join(run_dir, "commander_snapshots")
+    os.makedirs(snap_dir, exist_ok=True)
+    os.makedirs(os.path.join(run_dir, "commander_run"), exist_ok=True)
+    samples = ccfg.rollout * ccfg.num_vec_envs
+    if samples % ccfg.batch_size or ccfg.num_vec_envs % args.num_workers:
+        raise ValueError("rollout * num_vec_envs must divide by batch_size, num_vec_envs by --num-workers")
+    envs_per_worker = ccfg.num_vec_envs // args.num_workers
+    splits = args.worker_num_splits if envs_per_worker % args.worker_num_splits == 0 else 1
+    argv = [
+        f"--env={ENV_NAME}", f"--experiment={experiment}", f"--train_dir={args.train_dir}", "--device=cpu",
+        f"--num_workers={args.num_workers}", f"--num_envs_per_worker={envs_per_worker}",
+        f"--worker_num_splits={splits}", f"--rollout={ccfg.rollout}", f"--batch_size={ccfg.batch_size}",
+        f"--num_batches_per_epoch={samples // ccfg.batch_size}", f"--num_epochs={ccfg.n_epochs}",
+        f"--learning_rate={ccfg.lr}", f"--gamma={ccfg.gamma}", f"--gae_lambda={ccfg.gae_lambda}",
+        "--ppo_clip_ratio=0.2", "--value_loss_coeff=0.5", f"--exploration_loss_coeff={ccfg.ent_coef}",
+        "--max_grad_norm=0.5", "--normalize_input=False", "--normalize_returns=True", "--use_rnn=False",
+        "--decorrelate_envs_on_one_worker=False", "--async_rl=False",
+        f"--train_for_env_steps={args.total_decisions or ccfg.total_decisions}",
+        "--save_every_sec=900", "--keep_checkpoints=3", f"--seed={args.seed}",
+        f"--commander_config={args.config}", f"--commander_learner_threads={args.learner_threads}",
+        f"--commander_inference_threads={args.inference_threads}",
+    ]
+    write_run_metadata(os.path.join(run_dir, "commander_run"), asdict(ccfg),
+                       extra={"trainer": "sample_factory", "env": "commander.env", "sf_argv": argv, "cli": vars(args)})
+    register_env(ENV_NAME, make_env)
+    global_model_factory().register_actor_critic_factory(make_actor_critic)
+    parser, _ = parse_sf_args(argv=argv, evaluation=False)
+    parser.add_argument("--commander_config", type=str, required=True)
+    parser.add_argument("--commander_learner_threads", type=int, default=16)
+    parser.add_argument("--commander_inference_threads", type=int, default=4)
+    sf_cfg = parse_full_cfg(parser, argv=argv)
+    sf_cfg, runner = make_runner(sf_cfg)
+    runner.register_observer(SnapshotObserver(snap_dir, ccfg.snapshot_every, ccfg))
+    status = runner.init()
+    if status == ExperimentStatus.SUCCESS:
+        status = runner.run()
+    paths = glob.glob(os.path.join(Learner.checkpoint_dir(sf_cfg, 0), "checkpoint_*.pth"))
+    if paths:
+        steps = export_checkpoint(max(paths, key=_ck_steps), os.path.join(run_dir, "commander_final.pt"), ccfg)
+        print(f"final commander ({steps} decisions) -> {os.path.join(run_dir, 'commander_final.pt')}")
+    return status
+
+
+if __name__ == "__main__":
+    sys.exit(main())

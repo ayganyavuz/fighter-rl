@@ -203,6 +203,9 @@ class TeamDogfightEnv(SelfPlayDogfightEnv):
         self.flight_gap_ft = (30000.0, 60000.0)  # tactical starts: flight centre to centre
         self.flight_stagger_ft = 60000.0  # tactical "staggered" package: each flight up to this far back
         self.out_of_bounds_ft = 150000.0  # an aircraft whose nearest enemy is farther is out of the fight
+        # Exp 26 commander: {blue: red} targets set from outside; a blue whose commanded target is not a living
+        # enemy falls back to its nearest living enemy. None = the rule-based assigner for the blues too.
+        self.commander_targets = None
         # start kinds (Exp 25): None = the ic_mode formations only (Exp 22)
         mix = dict(ic_mix or {"formation": 1.0})
         if set(mix) - set(self.IC_KINDS) or any(v < 0 for v in mix.values()) or sum(mix.values()) <= 0:
@@ -501,7 +504,14 @@ class TeamDogfightEnv(SelfPlayDogfightEnv):
             if not enemies:
                 self._targets[a] = None
                 continue
-            if len(enemies) == 1:
+            if self.commander_targets is not None and self.team[a] == "blue":
+                want = self.commander_targets.get(a)
+                if want in enemies:
+                    new = want
+                else:
+                    st = {x: read_state(self.fdms[x]) for x in [a] + enemies}
+                    new = min(enemies, key=lambda e: np.linalg.norm(relative_ned(st[a], st[e])))
+            elif len(enemies) == 1:
                 new = enemies[0]
             elif cur in enemies and now < self._retarget_at.get(a, 0.0):
                 new = cur

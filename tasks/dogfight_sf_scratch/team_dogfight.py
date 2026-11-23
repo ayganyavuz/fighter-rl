@@ -129,6 +129,7 @@ class TeamDogfightEnv(SelfPlayDogfightEnv):
         self.target_mix = tuple(target_mix)
         self.time_penalty_ratio = bool(time_penalty_ratio)
         self.red_deterministic = bool(red_deterministic)  # eval_team.py: red policies act deterministically
+        self.neutral_sep_ft = (18000.0, 90000.0)  # head-on formation start: distance between the team centres (ft)
         # start kinds (Exp 25): None = the ic_mode formations only (Exp 22)
         mix = dict(ic_mix or {"formation": 1.0})
         if set(mix) - set(self.IC_KINDS) or any(v < 0 for v in mix.values()) or sum(mix.values()) <= 0:
@@ -316,7 +317,7 @@ class TeamDogfightEnv(SelfPlayDogfightEnv):
                         break
                 ics[a]["lat"], ics[a]["long"] = lat, lon
             return ics
-        sep = np.random.uniform(18000.0, 90000.0) if mode == "neutral" else np.random.uniform(6000.0, 18000.0)
+        sep = np.random.uniform(*self.neutral_sep_ft) if mode == "neutral" else np.random.uniform(6000.0, 18000.0)
         # (team, centre latitude offset in ft, heading): neutral head-on, offensive blue behind red, defensive red behind blue
         layout = {"neutral": (("blue", -sep / 2.0, 0.0), ("red", sep / 2.0, 180.0)),
                   "offensive": (("blue", -sep, 0.0), ("red", 0.0, 0.0)),

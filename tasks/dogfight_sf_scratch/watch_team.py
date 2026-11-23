@@ -65,6 +65,9 @@ def main():
     ap.add_argument("--red-kind", default=None, choices=TeamDogfightEnv.RED_KINDS, help="force the red team kind")
     ap.add_argument("--ic-mode", default=None, choices=("random", "neutral", "offensive", "defensive", "mixed"),
                     help="the formation layout (neutral = the teams 18000-90000 ft apart, head-on)")
+    ap.add_argument("--team-sep-ft", type=float, nargs=2, default=None, metavar=("MIN", "MAX"),
+                    help="head-on (neutral) formation start: distance between the team centres, e.g. 100000 120000 "
+                    "(default 18000-90000; the nearest enemy beyond 150000 ft is out of bounds)")
     ap.add_argument("--ic-kind", default=None, choices=TeamDogfightEnv.IC_KINDS, help="force the start kind (Exp 25)")
     ap.add_argument("--red-anchor", default=None, help="one checkpoint flying the whole red team (team inputs zeroed, "
                     "as the training anchors); implies --red-kind anchors")
@@ -104,6 +107,9 @@ def main():
         kw["ic_mode"] = args.ic_mode
     envs = {s: TeamDogfightEnv(n_blue=s[0], n_red=s[1], red_pool_dir=pool, info_mode="episode", **team_cfg, **kw)
             for s in scenarios}
+    if args.team_sep_ft:
+        for e in envs.values():
+            e.neutral_sep_ft = tuple(args.team_sep_ft)
 
     rr = None
     if not args.no_viewer:

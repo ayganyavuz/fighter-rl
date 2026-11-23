@@ -89,12 +89,86 @@ def formation_slots(n, formation, wing_ft):
     return slots
 
 
+def split_flights(n):
+    """A team of n split into flights of 2-4 (one flight up to 4 aircraft), as few flights as possible, a random
+    valid split: 5 -> 3+2, 6 -> 4+2 / 3+3, 9 -> 4+3+2 / 3+3+3, 10 -> 4+4+2 / 4+3+3."""
+    if n <= 4:
+        return [n]
+    k = int(np.ceil(n / 4.0))
+    splits = []
+
+    def rec(left, parts, last):
+        if len(parts) == k:
+            if left == 0:
+                splits.append(parts)
+            return
+        for p in range(min(4, last, left), 1, -1):
+            rec(left - p, parts + [p], p)
+    rec(n, [], 4)
+    return list(splits[np.random.randint(len(splits))])
+
+
+def flight_slots(n):
+    """(forward, right) offsets in ft of a flight of n in a combat formation (approximate NATO / USAF spacing), and
+    its name: 2 = combat spread (abreast 4000-9000 ft) or wedge (wingman 30-60 deg aft of the leader's beam);
+    3 = vic or line abreast; 4 = wall (four abreast, 6000-12000 ft), box (two elements abreast, the second 12000-24000
+    ft in trail), offset box (the trail element shifted half a spread), fluid four (two elements 9000-12000 ft apart,
+    each wingman in wedge). Offsets are centred on the flight."""
+    s = np.random.uniform(4000.0, 9000.0)
+    a = np.radians(np.random.uniform(30.0, 60.0))
+    side = float(np.random.choice((-1.0, 1.0)))
+    if n == 1:
+        name, slots = "single", [(0.0, 0.0)]
+    elif n == 2:
+        name = str(np.random.choice(("combat spread", "wedge")))
+        slots = [(0.0, 0.0), (0.0, side * s)] if name == "combat spread" else [(0.0, 0.0), (-s * np.sin(a), side * s * np.cos(a))]
+    elif n == 3:
+        name = str(np.random.choice(("vic", "line abreast")))
+        slots = ([(0.0, 0.0), (-s * np.sin(a), -s * np.cos(a)), (-s * np.sin(a), s * np.cos(a))] if name == "vic"
+                 else [(0.0, -s), (0.0, 0.0), (0.0, s)])
+    else:
+        name = str(np.random.choice(("wall", "box", "offset box", "fluid four")))
+        if name == "wall":
+            w = np.random.uniform(6000.0, 12000.0)
+            slots = [(0.0, (i - 1.5) * w) for i in range(4)]
+        elif name in ("box", "offset box"):
+            t = np.random.uniform(12000.0, 24000.0)
+            off = s / 2.0 if name == "offset box" else 0.0
+            slots = [(0.0, 0.0), (0.0, s), (-t, off), (-t, s + off)]
+        else:
+            e = np.random.uniform(9000.0, 12000.0)
+            back = np.random.uniform(0.0, 3000.0)
+            w = np.random.uniform(3000.0, 6000.0)
+            slots = [(0.0, 0.0), (-w * np.sin(a), -w * np.cos(a)), (-back, e), (-back - w * np.sin(a), e + w * np.cos(a))]
+    c = np.mean(np.array(slots), axis=0)
+    return name, [(f - c[0], r - c[1]) for f, r in slots]
+
+
+def tactical_slots(n):
+    """A team of n in combat formation: split into flights (split_flights), each in a flight_slots formation, the
+    flights abreast or in trail 20000-40000 ft apart (centre to centre). Returns the (forward, right) offset of every
+    aircraft (centred on the team), its flight index and the flights' formation names."""
+    sizes = split_flights(n)
+    package = str(np.random.choice(("abreast", "trail")))
+    gap = np.random.uniform(20000.0, 40000.0)
+    slots, flight_of, names = [], [], []
+    for k, size in enumerate(sizes):
+        name, fs = flight_slots(size)
+        names.append(name)
+        centre = (k - (len(sizes) - 1) / 2.0) * gap
+        for f, r in fs:
+            slots.append((f - centre, r) if package == "trail" else (f, r + centre))
+            flight_of.append(k)
+    return slots, flight_of, names, package
+
+
 class TeamDogfightEnv(SelfPlayDogfightEnv):
     RED_KINDS = ("league", "anchors", "bots")
     IC_KINDS = ("formation", "pairs", "energy")
     PAIR_NEUTRAL_FT, PAIR_CLOSE_FT = 14600.0, 7300.0  # the 1v1 starts: 2 x / 1 x offset_deg (0.02 deg latitude)
     MIN_START_SEP_FT = 1500.0  # at 3 a side; x sqrt(size factor) for larger teams (_min_sep_ft)
     MAX_SIDE = 10  # aircraft per side
+    MAX_START_ENEMY_FT = 140000.0  # formation starts: every aircraft's nearest enemy closer (out of bounds: 150000 ft)
 
     def __init__(self, n_blue=2, n_red=2, red_pool_dir="", red_anchor_paths=(), red_mix=None,
                  team_kill_share=50.0, team_death_share=-50.0, team_win_bonus=100.0, episode_time_s=450.0,
@@ -130,6 +204,11 @@ class TeamDogfightEnv(SelfPlayDogfightEnv):
         self.time_penalty_ratio = bool(time_penalty_ratio)
         self.red_deterministic = bool(red_deterministic)  # eval_team.py: red policies act deterministically
         self.neutral_sep_ft = (18000.0, 90000.0)  # head-on formation start: distance between the team centres (ft)
+        self.formation_wing_ft = (1500.0, 6000.0)  # formation starts: spacing between wingmen at 3 a side (ft)
+        # "simple" (Exp 22 / 25: one vic or line abreast per team) or "tactical" (flights of 2-4 in combat formations,
+        # tactical_slots); self.flights then holds each aircraft's flight label
+        self.formation_style = "simple"
+        self.flights = {}
         # start kinds (Exp 25): None = the ic_mode formations only (Exp 22)
         mix = dict(ic_mix or {"formation": 1.0})
         if set(mix) - set(self.IC_KINDS) or any(v < 0 for v in mix.values()) or sum(mix.values()) <= 0:
@@ -194,8 +273,9 @@ class TeamDogfightEnv(SelfPlayDogfightEnv):
         kind = self.IC_KINDS[np.random.choice(len(self.IC_KINDS), p=self.ic_mix)]
         self._active_ic_kind = kind
         ics = self._pair_ics() if kind == "pairs" else self._formation_ics()
-        for _ in range(50):  # large formations (up to 10 a side) can overlap: redraw until every two are apart
-            if kind == "pairs" or self._min_start_gap(ics) >= self._min_sep_ft():
+        for _ in range(50):  # redraw until every two are apart and every aircraft's nearest enemy is in bounds
+            if kind == "pairs" or (self._min_start_gap(ics) >= self._min_sep_ft()
+                                   and self._max_nearest_enemy(ics) <= self.MAX_START_ENEMY_FT):
                 break
             ics = self._formation_ics()
         if kind == "pairs":
@@ -243,6 +323,13 @@ class TeamDogfightEnv(SelfPlayDogfightEnv):
             return float("inf")
         gaps = np.linalg.norm(pts[:, None] - pts[None], axis=-1) + np.eye(len(pts)) * 1e12
         return float(gaps.min())
+
+    def _max_nearest_enemy(self, ics):
+        """Largest horizontal distance (ft) from an aircraft to its nearest enemy in an initial-condition dict."""
+        lat0 = 37.6190
+        xy = {a: np.array([ic["lat"] * FT_PER_DEG, ic["long"] * FT_PER_DEG * np.cos(np.radians(lat0))])
+              for a, ic in ics.items()}
+        return max(min(np.linalg.norm(xy[a] - xy[e]) for e in xy if self.team[e] != self.team[a]) for a in xy)
 
     def _pair_ics(self):
         """Mixed pairings (Exp 25): every blue gets a random red (each red used at least once while there are
@@ -326,11 +413,17 @@ class TeamDogfightEnv(SelfPlayDogfightEnv):
         for team, north, heading in layout:
             members = self.blue if team == "blue" else self.red
             formation = str(np.random.choice(("vic", "abreast")))
-            wing = np.random.uniform(1500.0, 6000.0) * np.sqrt(self._size_factor())
+            wing = np.random.uniform(*self.formation_wing_ft) * np.sqrt(self._size_factor())
+            if self.formation_style == "tactical":
+                slots, flight_of, names, package = tactical_slots(len(members))
+                letters = "ABCD" if team == "blue" else "WXYZ"
+                self.flights.update({a: f"{letters[k]} {names[k]}" for a, k in zip(members, flight_of)})
+            else:
+                slots = formation_slots(len(members), formation, wing)
             yaw_t = heading + np.random.uniform(-15.0, 15.0)
             alt_t, vc_t = shared_alt * np.random.uniform(lo, hi), shared_vc * np.random.uniform(lo, hi)
             c, s_ = np.cos(np.radians(yaw_t)), np.sin(np.radians(yaw_t))
-            for a, (fwd, right) in zip(members, formation_slots(len(members), formation, wing)):
+            for a, (fwd, right) in zip(members, slots):
                 dn, de = fwd * c - right * s_, fwd * s_ + right * c  # forward along the heading, right of it
                 ics[a] = {"alt": alt_t + np.random.uniform(-200.0, 200.0), "vc": vc_t * np.random.uniform(0.98, 1.02),
                           "pitch": 0.0, "roll": 0.0, "yaw": yaw_t + np.random.uniform(-3.0, 3.0),

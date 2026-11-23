@@ -68,6 +68,10 @@ def main():
     ap.add_argument("--team-sep-ft", type=float, nargs=2, default=None, metavar=("MIN", "MAX"),
                     help="head-on (neutral) formation start: distance between the team centres, e.g. 100000 120000 "
                     "(default 18000-90000; the nearest enemy beyond 150000 ft is out of bounds)")
+    ap.add_argument("--wing-ft", type=float, nargs=2, default=None, metavar=("MIN", "MAX"),
+                    help="formation starts: spacing between wingmen at 3 a side, x sqrt(team size / 3) (default 1500-6000)")
+    ap.add_argument("--formation", default=None, choices=("simple", "tactical"),
+                    help="formation starts: tactical = flights of 2-4 in combat formations (wall, box, wedge, ...)")
     ap.add_argument("--ic-kind", default=None, choices=TeamDogfightEnv.IC_KINDS, help="force the start kind (Exp 25)")
     ap.add_argument("--red-anchor", default=None, help="one checkpoint flying the whole red team (team inputs zeroed, "
                     "as the training anchors); implies --red-kind anchors")
@@ -107,9 +111,13 @@ def main():
         kw["ic_mode"] = args.ic_mode
     envs = {s: TeamDogfightEnv(n_blue=s[0], n_red=s[1], red_pool_dir=pool, info_mode="episode", **team_cfg, **kw)
             for s in scenarios}
-    if args.team_sep_ft:
-        for e in envs.values():
+    for e in envs.values():
+        if args.team_sep_ft:
             e.neutral_sep_ft = tuple(args.team_sep_ft)
+        if args.wing_ft:
+            e.formation_wing_ft = tuple(args.wing_ft)
+        if args.formation:
+            e.formation_style = args.formation
 
     rr = None
     if not args.no_viewer:
@@ -132,6 +140,9 @@ def main():
         else:
             red_label = {r: f"{env._red_kind}: {Path(env._red_policy_path).stem}" for r in env.red}
         label = {**{b: Path(blue_path).stem for b in env.blue}, **red_label}
+        if env.flights:  # tactical formation starts: the flight of every aircraft
+            label = {a: f"{v} | kol {env.flights[a]}" if a in env.flights else v for a, v in label.items()}
+            print("   kollar:", sorted(set(env.flights.values())))
         header = (f"bolum {ep + 1}: {scenario[0]}v{scenario[1]} | baslangic {env._active_ic_mode} | "
                   f"kirmizi {env._red_kind} ({next(iter(red_label.values()))})")
         print(header)

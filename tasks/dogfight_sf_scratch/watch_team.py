@@ -71,6 +71,9 @@ def main():
     ap.add_argument("--episodes", type=int, default=5)
     ap.add_argument("--model-scale", type=float, default=1.0,
                     help="F-16 model size in the scene, x true size (default 1 = real 15 m; e.g. 5 to see it from far)")
+    ap.add_argument("--model", default=None, help="aircraft model (default static/f16_light.glb when present, else "
+                    "static/f16.glb; make the light one with tasks.dogfight_sf_scratch.light_glb)")
+    ap.add_argument("--trail-s", type=float, default=8.0, help="length of the trails in seconds (0 = whole episode)")
     ap.add_argument("--speed", type=float, default=2.0, help="2.0 = test.py pacing, 1.0 = real time, 0 = as fast as possible")
     ap.add_argument("--seed", type=int, default=0)
     ap.add_argument("--deterministic", action="store_true")
@@ -109,6 +112,9 @@ def main():
         rr.init("F16_Dogfight_Team", spawn=True)
         rr.log("bilgi", rr.TextDocument(f"config: {args.config}\nMAVI: {blue_path}\nlig havuzu: {pool}"), static=True)
 
+    model = Path(args.model) if args.model else next(
+        (p for p in (REPO_ROOT / "static/f16_light.glb", REPO_ROOT / "static/f16.glb") if p.exists()))
+    trail_steps = int(args.trail_s * 15) if args.trail_s > 0 else None
     np.random.seed(args.seed)
     tally, clock = {}, 0
     for ep in range(args.episodes):
@@ -130,7 +136,8 @@ def main():
             # agent_4 / agent_5 behind in a following 2v1, and agent_3 changes team between scenarios)
             rr.log("radar", rr.Clear(recursive=True))
             for n in env.sim_agents:
-                rr.log(f"radar/{n}/model", rr.Asset3D(path=str(REPO_ROOT / "static/f16.glb")))
+                rr.log(f"radar/{n}/model", rr.Asset3D(path=str(model)))
+        t_start = time.time()
         while env.agents:
             actions = {a: blue.predict(obs[a], deterministic=args.deterministic)[0] for a in env.agents}
             obs, rewards, _, _, _ = env.step(actions)
@@ -160,6 +167,8 @@ def main():
                     rr.log(f"radar/{n}/model", rr.Transform3D(translation=xyz, rotation=rr.Quaternion(
                         xyzw=aircraft_quat(p["roll"], p["pitch"], p["yaw"])), scale=GLB_TO_M * args.model_scale))
                     trails.setdefault(n, []).append(xyz)
+                    if trail_steps:  # only the last trail_s seconds: re-logging the whole trail every step grows as steps^2
+                        del trails[n][:-trail_steps]
                     if len(trails[n]) > 2:
                         rr.log(f"radar/{n}/rota", rr.LineStrips3D([trails[n]], colors=[color]))
                     tgt = env._targets.get(n)
@@ -178,8 +187,8 @@ def main():
                     f"Adim {clock:05d} ({env._sim_time():.0f} s) | {scenario[0]}v{scenario[1]} | mavi kill {st['blue_kills']} "
                     f"kayip {st['blue_lost']} | kirmizi kill {st['red_kills']} kayip {st['red_lost']} | dost carpisma "
                     f"{st['friendly_collisions']} | " + " ".join(f"{b}:{totals[b]:.0f}" for b in env.blue)))
-            if args.speed > 0:
-                time.sleep(1.0 / 15.0 / args.speed)
+            if args.speed > 0:  # pace on the wall clock: a large scene's step itself takes 20-50 ms
+                time.sleep(max(0.0, t_start + step / 15.0 / args.speed - time.time()))
         outcome = team_outcome(env.team_stats, *scenario)
         tally[outcome] = tally.get(outcome, 0) + 1
         print(f"  -> {outcome} after {env._sim_time():.0f} s, {env.team_stats}, blue rewards "

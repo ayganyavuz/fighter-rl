@@ -3082,6 +3082,237 @@ New - old, win against E22@100: **24.5b - 24.4b -10.1 (SE 2.4, z -4.3)**, 24.5a 
 
 **Verdict:** (a) within noise, no help (58.5 against 63.1, z -1.2; the draw is still tilted towards the recent snapshots without a gain; the sharper tilt trades timeouts for defeats in defensive starts). (b) **disproved**: the drift starts later (bot timeouts >= 15% from 95M instead of 75M) and the training curves are better (timeouts 10.6% against 16.9%, defensive wins 22% against 12%), but the deterministic strength against E22@100 falls (61.7 against 71.9, z -4.3) and the final snapshot is as passive against the pursuit bots (42 timeouts of 200 against 36). The training metrics against the own league did not carry over, and the Exp 24.4b - 24.4a gap looks like seed noise rather than a dose-response. Decision (with the user): **stop the league-sampling variants** (PFSP and switching stay in the code, off); the best checkpoint of a plain run (25-60M) remains the start point. The remaining problem, passivity in defensive starts and against the pursuit bots late in the run, needs another lever: defensive-start share (`IC_MIXED_WEIGHTS`, 20%), a KL anchor to a 30-50M snapshot, automatic checkpoint selection at ~50M.
 
+
+### Exp 24.6: more pursuit bots and more defensive starts on top of PFSP + switching (`exp24_6_stage1_4_combined`)
+
+**Status:** designed with the user 2026-11-06; config `configs/exp24_6_stage1_4_combined.yaml`, one run from the Stage 1.2 final (`exp24_3_stage1_2_mixed`), 100M steps, ran on UHEM 2026-11-23 (1 h 38 min); its twins with a cheaper defensive defeat are Exp 24.6.2 / 24.6.3 below. One run on purpose: it cannot say which of its four parts does what, only whether the late drift goes away.
+
+**Why:** in Exp 24.4 / 24.5 no league-sampling variant removed the late-stage problem. Training diagnostics of the five runs (10M windows, 70-100M against 10-30M): no exploration collapse (entropy 2.4-2.6, action std 0.47 -> 0.53, KL 0.008), but the offensive-position score per episode falls from +30..+58 to -47..-67, the policy flies with less hard aileron (saturated share 6.9% -> 4.3% in 24.4b, 6.5% -> 1.8% in 24.4a), keeps more energy (24.5k -> 26.5k ft), stays ~12-13k ft from the opponent, timeouts and their penalties grow; defensive starts: win against E22@100 0-8%, against the Stage 1.2 final at most 28% (about 30% in training at 20-30M, ~10-15% later), pursuit-bot timeouts rise after ~50M although the pursuit bots are 10% of the episodes. Working hypotheses: (1) the kill skill against bots that attack for good is forgotten because they are a small share of a self-play distribution that drifts passive; (2) turning a defensive start into an attack was never learnt (as in Exp 11.10: it defends, no conversion).
+
+**Changes (against Exp 24.4c = PFSP + switching, the Exp 24.4a / 24.4b settings: PFSP power 2, P_bot share 0.5; 50% switching episodes, U(5, 20) s old bots, U(30, 80) s others; the stronger doses of Exp 24.5 did worse against E22@100):**
+1. bot share `scripted_prob` 0.15 -> 0.35, pursuit bots at 80% of it (`scripted_weights` [1,1,1,1,1,1,12,12]): 14% pure + 14% lead pursuit + 7% the six old bots of the episodes (24.4: 5% / 5% / 5%);
+2. defensive starts 20% -> 40% of the mixed starts: new config key `ic_mixed_weights` [0.35, 0.10, 0.15, 0.40] (random, offensive, neutral, defensive; env argument `ic_mixed_weights`, default the old constants, the default env is step for step the one before). The PFSP gate still measures with the default start mix.
+Tests: `test_pfsp_gate.py` (the config differs from 24.4c in these keys only), `test_switching.py` (the start shares).
+
+**Hypothesis:** the late drift goes away: in the Eval X3 of the snapshots from 70M on, pursuit-bot timeouts below 8% (24.4 / 24.5: 11-14%), win against the Stage 1.2 final from defensive starts of at least 20% (24.4 / 24.5 late: 0-12%), win against E22@100 from equal starts of at least 70%. Disproved if the bot timeouts still rise after 50M or the defensive wins stay near 10%. Risk: Exp 24.4c (the same PFSP + switching) collapsed against E22@100 (35.7%); if this run does too, the PFSP / switching part is the first suspect (and the bot / defensive levers should then be tried on the plain league).
+
+**Results (2026-11-23; Eval X3 of the 19 snapshots + final, 25 paired episodes per cell; mean +- SE across the snapshots 30M..final, one seed):** win against E22@100 from equal starts 60.3 +- 2.6% (timeouts 15.6%; 24.4b 71.9, 24.4c 35.7), **pursuit bots 96.6% won, timeouts 2.7 +- 0.6%** (24.4 / 24.5: 11-14%), defensive starts against the Stage 1.2 final: 10.9% won, 3.2% timeouts (24.4b 7.7 / 13.3). Late (70M..final): E22@100 64.0%, bot timeouts 4.1%, defensive wins 5.1%. In training: lead-pursuit bot evaluation 98% (50M, final) against 75-83% before, defensive-start wins 31-42% (12-16% in 24.4), drift delayed from ~50M to ~75M (E22@100 timeouts 6-10% at 70-80M, then 12-18%; final snapshot 44% won, 32% timeouts). PFSP flat again (effective size 19.3 of 20). Best snapshot: **S6@65M** (E22@100 72 / 18 / T10, bots 193 of 200, defensive 20%).
+
+**Verdict:** half confirmed. The bot lever works (bot timeouts 2.7% against the < 8% asked, drift delayed by ~25M). Not met: win against E22@100 60.3% against 70% (24.4b - 24.6 -11.6, z -3.8; a bot share of 35% leaves the pool less weight, a likely price), and the defensive conversion (>= 20% only at 55-65M, 0-8% after 75M, defensive timeouts 8-12% at the end). The final snapshot is not a candidate.
+
+
+### Exp 24.6.2: Exp 24.6 with a cheaper defeat in defensive starts (`exp24_6_2_stage1_4_combined_defeat_scale`)
+
+**Status:** designed with the user 2026-11-23, the twin of Exp 24.6 (same chain, 100M steps, Stage 1.2 final start), run 2026-11-23 and **disproved** (below); the code was reverted afterwards (`defeat_scale_by_ic` removed from `dogfight.py`, `experiment_config.py`, `train.py`, its two tests; the config moved to `configs/retired/`). Config `configs/exp24_6_2_stage1_4_combined_defeat_scale.yaml` = Exp 24.6 plus `defeat_scale_by_ic: {defensive: 0.5}` (nothing else, a test checks it).
+
+**Why:** in a defensive start the learner rarely wins (0-12%), and a defeat and a timeout cost the same (-300, Exp 24.1's pricing), so running away is as good as counter-attacking: the conversion from a defensive start into an attack was never learnt (Exp 11.10, and the Exp 24.4 / 24.5 diagnostics: defensive-start wins fall from ~30% to ~10%, timeouts 45-60%). The user's idea: a lost defensive start should cost less. With the defeat at -150 the order in those starts becomes win > defeat > timeout, so a counter-attack pays and a timeout is the worst of the two ways to not win. Not done on purpose: a higher penalty for losing neutral / random / offensive starts (a defeat worse than a timeout would make waiting the cheaper choice in half of the starts and feed the passivity).
+
+**Change:** new env argument and config key `defeat_scale_by_ic` ({start set: factor in (0, 5]}, league mode): the defeat penalty the opponent's kill costs the learner is multiplied by the factor of the episode's start set (`SelfPlayDogfightEnv._defeat_penalty`, league and bot episodes; the Han / AML evaluation rules are not touched); a start set that is not listed keeps 1, the default env is step for step the one before (checked against git HEAD over 5 episodes). 0.5 for the defensive starts: -150 per defeat (timeout -300, collision -400 unchanged).
+
+**Hypothesis:** with the cheaper defensive defeat the defensive starts are played as an attack: in the Eval X3 of the snapshots from 70M on, the win from defensive starts against the Stage 1.2 final is higher than in Exp 24.6 and the defensive-start timeouts lower, without more collisions (training collisions below ~5%) and with the win against E22@100 from equal starts still at least 70%. Disproved if the defensive wins do not rise, or if the cheaper defeat makes the policy reckless (collisions or defeats from the other starts rise).
+
+**Risks:** (a) the reward depends on a start set the policy does not observe (its history reaches back ~6.7 s): the value function sees a noisier return, watch `train/value_loss`; (b) reckless counter-attacks in defensive starts (a head-on charge risks the -400 collision, which stays the worst outcome); (c) the effect adds to Exp 24.6's four changes, so it is read against Exp 24.6, not against Exp 24.4.
+
+**Runs and results (2026-11-23):** the first run (job 569119, 1 h 34 min) is Exp 24.6.3's data point: `defeat_scale_by_ic` was validated against `league`, but the gate rounds and the final evaluation load the config with `eval_only=True`, which drops the league keys, so every PFSP round failed (fail-open, the snapshots were admitted silently: PFSP effectively off) and there is no bot evaluation; fixed (the key is dropped with the league keys, `test_every_league_config_loads_for_the_evaluations`) and re-run (job 569176, 1 h 36 min, all 20 gate rounds `ok`). Eval X3, snapshots 30M..final (mean +- SE):
+
+| | win vs E22@100, equal % | E22@100 timeout % | pursuit-bot timeout % | defensive win vs S1.2-start % | defensive timeout % |
+|---|---|---|---|---|---|
+| 24.6 | 60.3 +- 2.6 | 15.6 | 2.7 | 10.9 +- 1.9 | 3.2 |
+| 24.6.3 (PFSP off, defeat x0.5) | 58.3 +- 2.3 | 18.4 | 5.5 | 5.1 +- 0.6 | 5.6 |
+| 24.6.2 (PFSP on, defeat x0.5) | 57.7 +- 1.5 | 20.4 | 3.8 | 5.9 +- 1.4 | 7.5 |
+
+Late (70M..final) defensive wins 24.6 5.1, 24.6.3 4.0, 24.6.2 2.3; win against E22@100 64.0 / 62.9 / 55.7.
+
+**Verdict:** disproved. The cheaper defensive defeat halves the defensive wins (10.9 -> 5-6%), raises the defensive timeouts (3.2 -> 5.6-7.5%) and does not help against E22@100; no snapshot has the balance of S6@65M. Defeats stay at 87-89% of the defensive starts, so a lost start that costs less was not turned into an attack. PFSP on or off (24.6.2 against 24.6.3) is within noise in every column, as in Exp 24.4 / 24.5. The bot gain (timeouts 3.8-5.5%) comes from the bot share, not from the defeat scale. Next: an anchored league (Exp 24.7, design pending) on Exp 24.6's settings.
+
+
+### Exp 24.7: an anchored league: the start policy keeps 15% of the episodes (`exp24_7_stage1_4_anchored`)
+
+**Status:** designed with the user 2026-11-23; config `configs/exp24_7_stage1_4_anchored.yaml`, one run from the Stage 1.2 final (`exp24_3_stage1_2_mixed`), 100M steps, not launched when this was written.
+
+**Why:** no league-sampling or reward variant of Exp 24.4-24.6.3 removed the late drift (best snapshots still 25-65M; bot share 35% delayed it from ~50M to ~75M, a cheaper defensive defeat did not help). The pool holds only the learner's own snapshots (plus the bot layer): once the learner turns passive its new snapshots do too. Exp 22's anchored league did not drift. The user's choice of the anchor: the Stage 1.2 final, not E22@100 (E22@100 is an evaluation opponent, training on it would contaminate the evaluation).
+
+**Changes against Exp 24.6 (PFSP, switching, start mix and everything else unchanged):**
+1. the bot layer 35% -> 25% of the episodes (10% pure + 10% lead pursuit + 5% the six old bots, `scripted_prob` 0.25, `scripted_weights` as before);
+2. new key `pfsp.anchor_min_share: 0.20`: the Stage 1.2 final (`snap_000000000000.pt`) has max(0.20, 1 / n) of the pool draws (n = pool members incl. the anchor), fixed, outside P_bot, P_PFSP and the cap; 15% of all episodes from n = 5 on (75% in the first 5M steps, 37.5% at n = 2, 25% at n = 3); the snapshots share the rest by the PFSP weights (60% of the episodes). Only `PfspGate.weights()` and `pool_weights.anchor_share` change; the env and switching are untouched (the anchor is drawn at the start and at every switch, its share in switching episodes ~13-14% because the same opponent is not drawn twice in a row). The gate still measures the anchor each round (`pfsp_gate.jsonl`), no effect on its share.
+Tests: `test_pfsp_gate.py` (the anchor share rule, the weights with 0 / 1 / 2 / 3 / 4 / 19 snapshots, the config differs from 24.6 in `scripted_prob` and `pfsp` only).
+
+**Hypothesis:** with a fixed opponent in 15% of the episodes the late drift goes away: in the Eval X3 of the snapshots from 70M on the win against E22@100 from equal starts is at least 70% (Exp 24.6: 64.0%) and its timeouts stay below 12% (24.6: 12-18% from 85M, 32% at the final), pursuit-bot timeouts below 8% in spite of the smaller bot share (24.4 at 15% bots: 11-14%, 24.6 at 35%: 2.7%). Disproved if the win against E22@100 stays near 60% or the timeouts rise after 50M as before. Risks: the bot share 25% may let the bot timeouts rise; the Eval X3 cells against the Stage 1.2 final (the defensive-start wins) are no longer a clean measure (E22@100 and the pursuit bots are).
+
+**Status (2026-11-23):** run, 100M steps, 20 PFSP rounds `ok`; Eval X3 (`eval_results/exp24_7_ckpt_select.{json,md}`, 25 paired episodes per cell, seed 20261017, single seed).
+
+**Results** (pooled over the snapshots 30M..95M, mean +- SE of the snapshots; 24.6 / 24.6.3 on the same grid):
+
+| | 24.7 (anchor, bots 25%) | 24.6 (bots 35%) | 24.6.3 |
+|---|---|---|---|
+| E22@100 equal-start win % | 61.1 +- 2.8 | 61.4 +- 2.4 | 57.9 +- 2.4 |
+| E22@100 defeat % | 14.6 | 24.0 | 23.0 |
+| E22@100 timeout % | 23.9 | 14.4 | 18.4 |
+| bots won (of 200) | 178 | 193 | 187 |
+| bot timeout % | 18.9 | 5.6 | 10.4 |
+| S1.2-start equal win % (trained on now, not clean) | 93.9 | 97.1 | 94.3 |
+
+From 70M the win against E22@100 is 50 / 74 / 62 / 74 / 62 / 76 / 74% (70M..final, mean 67.4%). Drift is still there (E22 timeouts 28-36% and bot timeouts up to 15% at 45-65M) but the late snapshots recover: 85M, 75M, 95M and the final are in the top five of the mean win (final: E22 74 / 14 / 12, bots 182 / 200, S1.2-start 94%); in 24.4-24.6.3 the final snapshots were the bad ones. Defensive starts against S1.2-start: final 16% win / 8% timeout (24.6: ~5% win), against E22@100 ~0%. The anchor turned E22 defeats into timeouts (24 -> 15% defeats, 14 -> 24% timeouts), it did not turn them into wins; the smaller bot share cost the bot columns.
+
+**Verdict:** hypothesis not supported (win against E22@100 from 70M 67.4%, not >= 70%; E22 timeouts 24%, not < 12%; bot timeouts 19%, not < 8%). The anchor lowers the defeats and may stop the collapse of the final snapshot, but one seed and 50-episode cells (SE ~7 points) cannot tell that from noise; the 35% -> 25% bot cut was a confound that hurt the bot columns. The distribution stays (the user's choice) as the base of Exp 24.8.
+
+
+### Exp 24.8: sliced league training with rollbacks (`exp24_8_stage1_4_rollback`)
+
+**Status:** run 2026-11-23 21:00 - 2026-11-24 01:09 (31 slices, ~4.2 h) with the first version of the rules; `ROLLBACK_DESIGN.md` has the rules and the reasoning, config `configs/exp24_8_stage1_4_rollback.yaml`, `rollback_runner.py` (`slurm_rollback.sh`). The rules were then corrected (the reference no longer falls at a forced continuation, see Run); Eval X3 of this run and of the corrected rerun: see Results (2026-11-24). The Sample Factory part (`train.py --sliced / --resume`) worked on the first run, restores included.
+
+**Why:** the late drift (40-70M, passive play, timeouts, weaker against the pursuit bots and E22@100) appears in every league run of Exp 24.4-24.7 in the same step range, and the best snapshots are the ones before it. Instead of picking a good snapshot afterwards, notice the drift during training and go back to a good state.
+
+**What:** Exp 24.7's league unchanged, trained in `league_snapshot_freq` (5M) slices by a controller. After each slice the snapshot plays the Stage 1.2 start policy and the two pursuit bots (100 episodes per opponent and start set, Eval X3 protocol, ~1100 episodes on all cores); score = mean over four groups (S1.2 equal starts, S1.2 defensive starts, pure pursuit, lead pursuit) of win % - timeout %; E22@100 is not used for any decision. Reference = mean of the best three good scores so far; bad = score <= reference - 5; two bad in a row trigger; the target is the last good eval. Per stuck point (the trigger step) three rollbacks: new seed each, the 2nd and 3rd also raise log_std by 0.2 / 0.4 (per dimension `max(v, min(v + delta, -0.6))`); when they are used up the attempts of that stuck point are compared at the step after the target, the best score is accepted as the new reference and training continues from that attempt's state (the rollback floor moves up). Budget 300M env steps. Backtest of the rule on the finished Eval X3 grids (threshold 5, 24.7: first trigger at 40M; 24.6, 24.6.3, 24.6.2 trigger at 85-95M, 40M and 60M) is in `ROLLBACK_DESIGN.md`; the score is blind to the E22 side.
+Code: `rollback_policy.py` (rules), `rollback_store.py` (state per attempt and step), `rollback_eval.py` (score), `rollback_runner.py` (controller, resumable), `train.py --sliced / --resume`, `PfspGate.load_state / submit_staged`, `eval_matchups.py --skip-cell`. Tests: `test_rollback_policy.py` (10), `test_rollback_runner.py` (9, the loop with faked training and evaluation, including kills).
+
+**Hypothesis:** the drift of 24.4-24.7 is caught and passed: the model the run ends with (best score on the final path, `rollback_best.pt`, and the final) beats E22@100 from equal starts in at least 70% of the Eval X3 episodes (24.7: 61% pooled over 30M..95M), E22@100 timeouts below 12% (24.7: 24%) and pursuit-bot timeouts below 8% (24.7: 19%). Disproved if most stuck points use up all three rollbacks (the drift is then not a matter of seed or exploration; next: the reward shape or the pool dynamics) or the final model is no better than Exp 24.7's. Risks: false alarms (threshold 5 is at the noise level of one evaluation), a score blind to the E22 side, several hours more than Exp 24.7 (evaluation, the PFSP gate and a restart after every slice).
+
+**Run (rule scores = mean of win % - timeout % over four groups, 100 episodes per opponent and start set; `rollback/log.jsonl`):**
+
+| attempt (seed, log_std raise) | slices | scores | outcome |
+|---|---|---|---|
+| 0 (0) | 1-12 (5.5M-60M) | 55 58 62 62 66 68 68 69 72 71 / 64.5 59.8 | 55M and 60M bad, trigger at 60M, back to 50M |
+| 1 (1) | 11-13 | 67.8 / 64.1 61.4 | trigger at 65M (a new stuck point), back to 55M |
+| 2 (2) | 12-13 | 64.4 60.9 | rollback 2 |
+| 3 (3, +0.2) | 12-13 | 62.6 61.2 | rollback 3 |
+| 4 (4, +0.4) | 12-13 | 63.6 57.8 | rollbacks used up: forced continuation from attempt 2, 60M (64.4) |
+| 5 (5) | 13-14 | 55.1 52.8 | trigger at 70M, back to 60M |
+| 6 (6) | 13-20 | 62.1 58.5 65.2 61.9 62.6 60.6 59.3 62.4 | no trigger, ended at 100M |
+
+**Reading:** the drift is systematic: seven seeds, all fell from 68-71 at 50-55M to 55-64 at 60-65M, about 3-5 points per 5M; raising log_std (+0.2, +0.4) made no visible difference. The rollbacks did not pass it, they moved the run to a lower level: at the forced continuation the first version of the rules reset the good list to the accepted eval (64.4), so the reference fell from 70.6 to 64.4 and the last eight slices (58-65) were never judged bad (two were 0.2-0.3 above the threshold). That is not what the rule was meant to be (the reference is the mean of the best three good evals of the whole run, nothing lowers it); fixed afterwards (`rollback_policy.py`: a forced continuation sets a floor, the rollback target, but leaves the good list and the reference alone; `test_rollback_policy.py` 12 tests). With the fixed rule this run would have kept triggering after the forced continuation and probably stopped at the 300M budget around 80M, with the best snapshot (45M, score 71.5) as the final model. The first run's final model (62.4) is a degraded-level result; `rollback_best.pt` and the final are to be evaluated against E22@100 with Eval X3 before any verdict. Single seed; the comparison with Exp 24.7 (its scores from the same grid: 50 at 50M, 70 at 95M) is not exact (25 against 100 episodes per cell). A second flaw found afterwards: every slice is a new process and the environments seed numpy with `seed * 100003 + env id` at construction, so the same `--seed` replayed the same starts and opponent draws at the start of every slice; whether that hurt is unknown (the first 50M scored above Exp 24.7, the drift came all the same). Fixed: `train.py --seed = attempt seed + 100 * slice` (`rollback_runner.slice_seed`, tested). The next run (`exp24_8_stage1_4_rollback`, base seed 100) has both corrections.
+
+
+**Second run (corrected rules, base seed 100, `exp24_8_stage1_4_rollback`, job 569852, 2.5 h, 20 slices to 100M):** scores 55 61 65 64 61 68 64 62 69 69 68 62 70 69 65 63 65 65 59 64 (5M..100M); reference 69.2 from slice 13 on (best three: 69.5, 69.1, 68.9), threshold 64.2. Bad evals: 60M (61.8, the next one 69.5), 80M (63.2, the next 65.4), 95M (59.1, the next 64.3, 0.1 above the threshold). **No trigger in the whole run, no rollback.** The run is a plain 100M run with a restart every 5M steps and a new env seed per slice. Final model of the rule (`rollback_best.pt`): attempt 0, step 13 = 65M, score 69.5.
+
+**Results, Eval X3** (`eval_results/x3/exp24_8_{old_rule,new_rule}_ckpt_select.{json,md}`, 25 paired episodes per cell, 50 equal-start episodes against E22@100, seed 20261017; pooled over the snapshots 30M..95M; 24.6 / 24.7 from the tables above):
+
+| | 24.7 | 24.6 | 24.8 first run (old rules) | 24.8 second run (fixed rules) |
+|---|---|---|---|---|
+| E22@100 equal-start win % | 61.1 | 61.4 | 55.0 | 61.9 |
+| E22@100 defeat % | 14.6 | 24.0 | 20.6 | 19.7 |
+| E22@100 timeout % | 23.9 | 14.4 | 24.3 | 18.0 |
+| bots won (of 200) | 178 | 193 | 186.3 | 185.6 |
+| E22 win % 70M..95M | 67.4 (70M..final) | - | 50.0 | 68.0 |
+| E22 timeout % 70M..95M | - | - | 26.0 | 15.7 |
+
+The two end models: second run `N@65M` (= `rollback_best`, E22@100 72 / 8 / 0 / 20, bots 189 / 200, 3% timeouts), `N@final` (64 / 16 / 2 / 18, bots 191); first run `rollback_best` = 45M (64 / 20 / 0 / 16, bots 192) and `final` (64 / 4 / 0 / 32, bots 186). Best snapshot of the second run by E22@100: 80M (76 / 12 / 0 / 12), 65M (72), 70M (70), 95M (70).
+
+**Reading:**
+- The rollback mechanics were exercised only in the first run (restores, resume, forced continuation worked); the rollbacks did not pass the drift and the first run ended at the degraded level (E22 win 50% and timeouts 26% from 70M, final timeout 32%). The second run never triggered, so the rule's effect on the final model is untested: its result is a sliced run without any intervention.
+- The second run shows no drift against E22@100 (win 58 -> 64 -> 68 over 30-50M, 55-95M, 70-95M; timeouts 18 -> 16%); the drift of the first run (62 -> 51 -> 50) is not there. The two differ in the base seed (0 / 100) and in the per-slice env seed fix; the run-to-run spread is large (E22 win 55 / 61 / 62 over the three runs), so nothing here separates the fix from run variance. One seed each.
+- **The score is blind to the E22 side.** Correlation of the slice score with the E22 win % over the final path: 0.18 in the second run (0.43 in the first). 55M scored 68.2 and has the worst E22 win of the run (42%); 80M and 95M were judged bad (63.2, 59.1) and have 76% and 70%. That `rollback_best` (65M) is also near the top by E22 (72%) is partly luck.
+- What the score does see: defensive starts against the Stage 1.2 policy get passive late (second run 16 / 0 % win / timeout at 65M, 8 / 8 at 80-85M, 0 / 8 at 95M; first run 32 / 0 at 40M, 8 / 20 at 70M). The pursuit-bot wins stay at 180-195 of 200 in both runs, so that group does not carry the drift.
+- Backtest on the second run's scores (no rollback effect after a trigger): threshold 5 never triggers, 4 at 80M and 95M, 3 and 2 at 80M, 90M and 100M, 1.5 at 40M too. The first trigger at 80M would have rolled back to 70M, away from the best E22 snapshot of the run (80M, 76%).
+
+**Verdict:** hypothesis not supported, not disproved. Criteria for the end model of the second run: E22 win >= 70% only for `rollback_best` (72%, n = 50, +-12), not for the final (64%) or the pooled value (61.9%); E22 timeouts < 12% not met (20 / 18%); bot timeouts < 8% met (3 / 3.5%). The condition for disproof (most stuck points use up their three rollbacks) was not reached because the second run never triggered; the first run's rollbacks did not help. The result against Exp 24.7 is a tie within noise (E22 win 61.9 against 61.1, 70M..95M 68.0 against 67.4), with fewer timeouts (18 against 24) and slightly more bot wins (186 against 178).
+
+**Next (Exp 24.8.3, to be designed):** threshold 5 -> 2 (the user's wish; the rule is then at the noise level of the score: plateau scores spread 62-70), and a broader evaluation score that sees the E22 side without using E22@100: two held-out frozen RL opponents (S6@65M of Exp 24.6, the 85M snapshot of Exp 24.7; never in the league pool), 150 episodes per opponent and start set (100 before), the defensive-start groups weighted 1.5 against 1 for the others (decided 2026-11-24 after 2 and 3 were discussed; passivity in the defensive starts is the drift the score sees, but its correlation with the E22 win is +0.68 in the first run and -0.12 in the second).
+
+
+### Exp 24.8.3: the rollback with a broader evaluation score and threshold 2 (`exp24_8_3_stage1_4_rollback_holdout`)
+
+**Status:** finished and evaluated 2026-11-25: the method is worth pursuing, its evaluation has to be made more realistic (see Verdict). Designed with the user 2026-11-24, code and tests done (`test_rollback_runner.py` 13, `test_rollback_policy.py` 12). The held-out policies must be copied into `eval_pool/targets/` first (see Run).
+
+**Why:** Exp 24.8's score (win % - timeout % over the Stage 1.2 start policy and the two pursuit bots) does not follow the E22@100 side: over the slices its correlation with the E22 win is 0.18 (second run) and 0.43 (first run); 80M and 95M were judged bad and have 76% and 70% against E22@100, 55M passed with 42%. The first run's rollbacks did not stop the drift against E22 (win 50% and timeouts 26% from 70M); the second run never triggered (threshold 5). The only drift the score sees, passivity in the defensive starts, did not move the E22 win in the second run (correlation -0.12; +0.68 in the first).
+
+**Changes against Exp 24.8** (league, rollback rules and everything else unchanged):
+1. threshold 5 -> 2 (reference still the mean of the best three good scores, two bad evals in a row trigger);
+2. two held-out frozen RL opponents in the evaluation, never in the league pool and not E22@100: `S6@65M` (Exp 24.6's best snapshot) and `E24.7@85M`;
+3. 150 episodes per opponent and start set (100);
+4. score = weighted mean of win % - timeout % over: S1.2 start policy / pure pursuit / lead pursuit / each held-out opponent, each in an equal group (random + neutral; the bots with the offensive starts too; weight 1) and a defensive-start group (weight 1.5); weight 12.5 in all. Offensive starts against RL opponents are not played. ~2550 episodes per evaluation (24.8: ~1100), ~220 s, a slice ~11 min, 20 slices ~3.9 h.
+Computed noise of the score ~1.05 (24.8: ~1.4); `ROLLBACK_DESIGN.md` section 10.
+
+**Hypothesis:** with held-out RL opponents in the score the triggers follow the drift against E22@100: over the slices of the run the correlation of the score with the E22@100 equal-start win in Eval X3 is at least 0.4 (24.8: 0.18 and 0.43), and the model the run ends with (`rollback_best.pt` and the final) beats E22@100 from equal starts in at least 70% of the Eval X3 episodes (24.7: 61% pooled over 30M..95M, 24.8 second run: 62%; the best snapshot 72%) with E22@100 timeouts below 12% (24.7: 24%, 24.8: 18%) and pursuit-bot timeouts below 8%. Disproved if the correlation stays below 0.4, or the triggers fall on good E22 snapshots (false alarms of threshold 2 at the noise level of the score move the run away from them without a gain), or most stuck points use up all three rollbacks. Risks: the defensive weight bets on passivity in the defensive starts mattering for E22@100 (it did in the first 24.8 run, not in the second); with a total weight of 12.5 the equal-start held-out groups carry only 2/12.5 of the score; several false alarms are expected (about one per 11 slices).
+
+**Run:** copy the two held-out policies on the cluster (`eval_pool/targets/holdout_s6_65M.pt`, `holdout_e24_7_85M.pt`), run `slurm_rollback.sh` with `STAGE=exp24_8_3_stage1_4_rollback_holdout`, `SEED=100` (2 x 8 h jobs if it runs to the 300M-step cap); then Eval X3 of the run (`slurm_eval_exp24_4.sh`, 2 minutes) and the correlation of the log scores with the E22@100 win per snapshot.
+
+**Results (run finished 2026-11-25).** Jobs 570496 (7 h 37 min, stopped for lack of time) and 570633 (the last slice, 9 min); seed 100; 49 slices trained (of the 60 cap), 14 rollbacks, 1 forced continuation, 32 of 49 evaluations judged bad. Scores on the final path 39.2..49.2. The score picked `rollback_best.pt` = 50M (a5 s10, 49.24); the last slice scored 48.93. Eval X3: `eval_results/x3/exp24_8_3_ckpt_select.{json,md}` (same protocol and seed as the tables above).
+
+| Eval X3, pooled over the snapshots | 24.7 | 24.6 | 24.8 old rules | 24.8 fixed rules | 24.8.3 |
+|---|---|---|---|---|---|
+| 30M..95M E22@100 equal-start win % | 61.1 | 61.4 | 55.0 | 61.9 | 60.3 |
+| 30M..95M E22@100 defeat % | 14.6 | 24.0 | 20.6 | 19.7 | 25.4 |
+| 30M..95M E22@100 timeout % | 23.9 | 14.4 | 24.3 | 18.0 | 13.7 |
+| 30M..95M bots won (of 200) | 178 | 193 | 186.3 | 185.6 | 194.3 |
+| 70M..95M E22@100 win / timeout % | 67.4 (70M..final) / - | - | 50.0 / 26.0 | 68.0 / 15.7 | 66.3 / 13.0 |
+
+| Model of 24.8.3 | E22@100 equal starts W / L / T % (n = 50) | bots won / timeouts (of 200) | vs S1.2 start, equal starts W % |
+|---|---|---|---|
+| `rollback_best` (50M) | 38 / 32 / 30 | 197 / 2 | 94 |
+| 75M | 78 / 16 / 6 | 196 / 2 | 98 |
+| 90M | 78 / 16 / 6 | 193 / 6 | 94 |
+| final (100M) | 80 / 14 / 6 | 194 / 1 | 96 |
+
+Against E22@100 the defensive starts are won 0% from 55M on (4% at most before), as in the earlier runs.
+
+**Slice signals against E22@100** (final path, the slice's rollback evaluation against the Eval X3 equal-start win % of the same snapshot; Pearson r; E22 side n = 50 per snapshot, about +-7 points):
+
+| signal | all 20 slices | 30M..100M (15) | all 20, training step partialled out |
+|---|---|---|---|
+| training step alone | +0.59 | +0.43 | - |
+| score | +0.42 | +0.08 | +0.11 |
+| held-out win % (both groups of both opponents, weighted) | +0.64 | +0.51 | +0.47 |
+| the non-held-out groups (win - timeout) | +0.05 | -0.40 | |
+| S1.2 start, defensive starts (win - timeout) | -0.16 | -0.38 | |
+| lead pursuit, defensive starts | -0.37 | -0.38 | |
+
+Choosing the final-path snapshot by the held-out win would have taken 100M (80 / 14 / 6); the score took 50M (38 / 32 / 30). This is read after the run among many composites: a lead to test on other data, not a result.
+
+**Reading:**
+- The weak part is the score, here as a model selector: the 50M it chose is the worst snapshot of the path by E22@100 (38%, under the 40% of 5M), 42 points of equal-start win below the final, while the two scores differ by 0.3 (noise ~1).
+- The correlation over all 20 slices is 0.42, but it is the common rise with training: 0.08 from 30M on, 0.11 with the step partialled out.
+- The defensive-start groups, weighted 1.5, correlate negatively with the E22@100 win (the S1.2, lead pursuit and held-out ones); the weighting worked against the goal. The held-out equal starts, 2 of the 12.5 weight, carry what signal there is.
+- Whether the triggers fell on good snapshots cannot be tested: Eval X3 covers the final path only (3 bad slices of 15 from 30M on: E22 win 61.3 against 61.7 for the 12 good ones, no separation). With 32 of 49 evaluations bad, threshold 2 against a reference of ~48.7 sits inside the run-to-run spread of one slice (35.5..48.4 at step 18 over three attempts), so the rule mostly kept the highest-scoring continuation.
+- The run itself ends well: final 80% win and 6% timeouts against E22@100, above the finals of 24.7 (74%) and 24.8 (64%) and level with 24.4b (82%, which won only 162 of 200 against the bots), and the most bot wins pooled of the five runs in the table (194.3). One seed, and one snapshot of n = 50; the pooled E22 win (60.3) is level with 24.7 and 24.8, with more defeats and fewer timeouts. Nothing here shows that the rollbacks caused it.
+
+**Verdict (the user's reading, 2026-11-25): this method can pay off for us, but the evaluation has to be made more realistic.** The sliced run with rollbacks ends well (final 80% win / 6% timeouts against E22@100, 194 of 200 against the bots, no late collapse); what did not work is the score that judges the slices, so the next step is the evaluation, not dropping the method. One seed: that the rollbacks caused the good end is not shown.
+
+Against the hypothesis as written before the run, it is not supported: the correlation reaches 0.4 only in the literal all-slices reading (0.42) and not beyond the training trend; `rollback_best.pt` misses the end-model criteria (E22 win 38%, timeouts 30%), the final meets them (80%, 6%, bot timeouts 0.5%). Of the disproof conditions: half of the six stuck points used all three rollbacks (not "most"); the false-alarm condition could not be tested.
+
+### Comparison across Exp 24.4 .. 24.8.3 (Eval X3, added 2026-11-25)
+
+Same protocol for every row (area rule, 50 ft, 25 paired episodes per opponent and start set, seed 20261017), one training run per row. Computed from `eval_results/{exp24_4,exp24_5,exp24_6,exp24_6_2,exp24_6_3,exp24_7}_ckpt_select.json` and `eval_results/x3/*.json`. Blocks pool the snapshots in the range (the last one includes the final policy); "30M..final" here includes the final, unlike the 30M..95M tables of the single entries.
+
+**Against E22@100, equal starts: win / loss / timeout %** (50 episodes per snapshot):
+
+| run | 5M..25M | 30M..50M | 55M..75M | 80M..final | 30M..final | final model |
+|---|---|---|---|---|---|---|
+| 24.4a | 58 / 20 / 21 | 71 / 11 / 18 | 58 / 14 / 28 | 60 / 16 / 24 | 63 / 14 / 23 | 68 / 6 / 26 |
+| 24.4b | 52 / 26 / 21 | 66 / 17 / 16 | 72 / 7 / 21 | 77 / 8 / 14 | 72 / 11 / 17 | 82 / 10 / 6 |
+| 24.4c | 62 / 19 / 20 | 36 / 24 / 40 | 36 / 28 / 36 | 36 / 32 / 31 | 36 / 28 / 35 | 36 / 36 / 26 |
+| 24.5a | 55 / 25 / 20 | 65 / 15 / 20 | 62 / 23 / 15 | 48 / 23 / 28 | 59 / 20 / 21 | 42 / 28 / 28 |
+| 24.5b | 52 / 35 / 14 | 64 / 23 / 13 | 58 / 17 / 25 | 62 / 15 / 22 | 62 / 18 / 20 | 70 / 12 / 18 |
+| 24.6 | 49 / 31 / 20 | 53 / 28 / 18 | 66 / 23 / 11 | 62 / 21 / 17 | 60 / 24 / 16 | 44 / 24 / 32 |
+| 24.6.2 | 48 / 32 / 20 | 61 / 20 / 19 | 57 / 20 / 22 | 55 / 24 / 20 | 58 / 21 / 20 | 48 / 22 / 30 |
+| 24.6.3 | 58 / 30 / 12 | 52 / 30 / 18 | 57 / 24 / 18 | 66 / 14 / 19 | 58 / 23 / 18 | 64 / 16 / 18 |
+| 24.7 | 57 / 33 / 10 | 60 / 15 / 24 | 56 / 17 / 27 | 70 / 12 / 18 | 62 / 15 / 23 | 74 / 14 / 12 |
+| 24.8 old rules | 49 / 32 / 18 | 62 / 17 / 20 | 48 / 24 / 28 | 57 / 17 / 26 | 56 / 19 / 25 | 64 / 4 / 32 |
+| 24.8 fixed rules | 55 / 30 / 15 | 58 / 23 / 18 | 60 / 20 / 20 | 68 / 15 / 16 | 62 / 19 / 18 | 64 / 16 / 18 |
+| 24.8.3 | 50 / 40 / 9 | 56 / 28 / 14 | 62 / 26 / 12 | 67 / 20 / 13 | 62 / 25 / 13 | 80 / 14 / 6 |
+
+**Against the two pursuit bots: episodes won of 200 per snapshot** (all start sets; mean over the block):
+
+| run | 5M..25M | 30M..50M | 55M..75M | 80M..final | 30M..final | final model |
+|---|---|---|---|---|---|---|
+| 24.4a | 192 | 184 | 157 | 171 | 170 | 181 |
+| 24.4b | 190 | 188 | 176 | 160 | 174 | 162 |
+| 24.4c | 188 | 166 | 174 | 170 | 170 | 168 |
+| 24.5a | 177 | 183 | 173 | 171 | 175 | 182 |
+| 24.5b | 188 | 185 | 177 | 168 | 177 | 155 |
+| 24.6 | 191 | 196 | 194 | 189 | 193 | 196 |
+| 24.6.2 | 194 | 197 | 186 | 191 | 191 | 193 |
+| 24.6.3 | 194 | 185 | 190 | 186 | 187 | 181 |
+| 24.7 | 185 | 177 | 176 | 182 | 178 | 182 |
+| 24.8 old rules | 190 | 192 | 185 | 182 | 186 | 186 |
+| 24.8 fixed rules | 191 | 185 | 188 | 185 | 186 | 191 |
+| 24.8.3 | 191 | 194 | 195 | 194 | 194 | 194 |
+
+Exp 24.3 (uniform self-play, the run before 24.4) is not in these tables: its snapshot grid is not on the local disk. Recorded points, other seeds, not directly comparable: 50M against E22@100 about 72% win / 12% loss from equal starts and 184 of 200 against the bots; final 161 of 200 against the bots (37 timeouts). Exp 24.2 and older used other kill rules and are not comparable. The Stage 1.2 final all runs start from: E22@100 30 / 64 / 4, bots 189 of 200.
+
+**Reading:** 24.4b has the best E22@100 average (72% win) but loses bot wins over training (190 -> 160); 24.8.3 has the most bot wins (194, no decline), the fewest E22@100 timeouts (13%), a higher loss share (25%), a win average level with 24.7 and 24.8 fixed rules (62%) and the second best final model (80%, after 24.4b 82%). One seed per row; the three 24.8 / 24.8.3-line runs spread 56..62 in the win average, so differences of this size are not evidence.
+
+
 ### Exp 26: a target-assigning commander over the frozen T4, NvN up to 10 a side (`commander/configs/exp26_{transformer,deepsets}.yaml`)
 
 **Status:** designed with the user 2026-11-23 (SIU line of META_POLICY_DESIGN.md: target assignment only, no formation / navigation tasks); code in `tasks/dogfight_sf_scratch/commander/` (`env.py`, `model.py`, `train.py`, `test_commander.py`); local tests and a 3.6k-decision smoke run pass. Submitted 2026-11-24 on UHEM `cpu2dq` (128 cores each, 16 h limit, `commander/slurm_commander.sh`): worktree `~/fighter-rl-exp26` @ `4594f89`, jobs 569754 (`exp26_transformer`) and 569755 (`exp26_deepsets`), run dirs `tasks/dogfight_sf_scratch/commander/train_dir/exp26_{transformer,deepsets}`; checkpoints copied into the worktree's `eval_pool/targets/` (T4 / T3 finals from `~/fighter-rl-exp25`, E24.3@50M, and exp25_team_t1's anchors). Waiting in the queue at submission (no idle node).

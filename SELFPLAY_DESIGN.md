@@ -252,3 +252,14 @@ sbatch -J exp24_4a -t 10:00:00 --export=ALL,STAGE=exp24_4a_stage1_4_pfsp $REPO/t
 sbatch -J exp24_4b -t 07:00:00 --export=ALL,STAGE=exp24_4b_stage1_4_switch $REPO/tasks/dogfight_sf_scratch/slurm_stage.sh
 sbatch -J exp24_4c -t 10:00:00 --export=ALL,STAGE=exp24_4c_stage1_4_pfsp_switch $REPO/tasks/dogfight_sf_scratch/slurm_stage.sh
 ```
+
+## 12. Çapalı lig (Exp 24.7)
+
+Kayma (Exp 24.4-24.6) havuzun öğrencinin kendi snapshot'larından oluşmasından besleniyor olabilir: öğrenci pasifleşince yeni snapshot'lar da pasif. Çözüm: başlangıç politikası (Stage 1.2 final, `snap_000000000000.pt`) havuzda **çapa** olarak sabit pay alır.
+
+- **Pay:** çapanın havuz çekilişlerindeki payı `max(anchor_min_share, 1/n)` (n = çapa dahil üye sayısı). `anchor_min_share: 0.20` ile n >= 5'ten sonra havuzun %20'si; bot katmanı %25 olduğu için bütün bölümlerin %15'i. İlk 5M adımda çapa tek üyedir (havuzun %100'ü, bölümlerin %75'i).
+- **Dağılım (n >= 5):** bot %25 (pure %10, lead %10, altı eski bot %5), çapa %15, kendi snapshot'ları %60 (PFSP ağırlıkları, üye başına tavan `max(%25, 1/m)` snapshot diliminin içinde).
+- **Uygulama:** sadece `PfspGate.weights()` ve `pool_weights.anchor_share`; çapa P_bot, P_PFSP ve tavandan bağımsız sabit payla `pool_weights.json`'a yazılır. Env, switching ve `train.py` değişmez: seçim zaten bu dosyadaki ağırlıklarla yapılıyor, switching'de her segment sonu aynı çekilişi kullandığı için çapa orada da aynı payla gelir (aynı rakip art arda gelmez: çapa payı switching'li bölümlerde ~%13-14).
+- **İzleme:** çapa her turda ölçülmeye devam eder (`pfsp_gate.jsonl`'da öğrencinin çapaya karşı kazanma oranı), ağırlığı etkilemez.
+- **Eval notu:** X3'teki `S1.2-start` hücreleri artık eğitimde görülen rakip; karar E22@100 ve pursuit botlara göre verilir.
+- **Anahtar yoksa** (`anchor_min_share` verilmezse) davranış Exp 24.4-24.6'daki gibi.

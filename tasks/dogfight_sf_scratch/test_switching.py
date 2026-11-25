@@ -174,6 +174,28 @@ def test_bad_arguments_are_refused():
             raise AssertionError(f"accepted {bad}")
 
 
+def test_the_mixed_start_shares_can_be_set():
+    from collections import Counter
+
+    with _pool() as make:
+        np.random.seed(4)
+        default = make(ic_mode="mixed")
+        assert default.ic_mixed_weights == SelfPlayDogfightEnv.IC_MIXED_WEIGHTS  # unchanged unless asked for
+        env = make(ic_mode="mixed", ic_mixed_weights=(0.35, 0.10, 0.15, 0.40))
+        n = Counter()
+        for _ in range(4000):
+            env._get_initial_conditions()
+            n[env._active_ic_mode] += 1
+        want = dict(zip(SelfPlayDogfightEnv.IC_MIXED_MODES, (0.35, 0.10, 0.15, 0.40)))
+        assert all(abs(n[k] / 4000 - v) < 0.03 for k, v in want.items()), n
+        for bad in ((0.5, 0.2, 0.2, 0.2), (0.35, 0.10, 0.15), (1.2, -0.1, -0.1, 0.0)):
+            try:
+                make(ic_mode="mixed", ic_mixed_weights=bad)
+            except ValueError:
+                continue
+            raise AssertionError(f"accepted {bad}")
+
+
 if __name__ == "__main__":
     tests = [(n, f) for n, f in sorted(globals().items()) if n.startswith("test_") and callable(f)]
     for name, fn in tests:

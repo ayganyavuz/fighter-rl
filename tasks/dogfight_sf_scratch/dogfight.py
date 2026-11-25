@@ -325,6 +325,7 @@ class SelfPlayDogfightEnv(BaseEnv):
         switch_prob=0.0,
         switch_bot_s=(5.0, 20.0),
         switch_other_s=(30.0, 80.0),
+        ic_mixed_weights=None,
     ):
         # Action channels: (aileron, elevator, throttle, rudder). use_rudder=False restores the
         # original 3-dim interface (no rudder command; Exp 16 and earlier runs).
@@ -428,6 +429,11 @@ class SelfPlayDogfightEnv(BaseEnv):
         # External callers (eval_advanced.py, rollout debug scripts) also set
         # self.ic_mode directly post-construction to force one specific mode.
         self.ic_mode = ic_mode
+        # Exp 24.6: the shares of IC_MIXED_MODES (random, offensive, neutral, defensive) in "mixed"; None = IC_MIXED_WEIGHTS
+        self.ic_mixed_weights = self.IC_MIXED_WEIGHTS if ic_mixed_weights is None else tuple(float(w) for w in ic_mixed_weights)
+        if len(self.ic_mixed_weights) != len(self.IC_MIXED_MODES) or min(self.ic_mixed_weights) < 0 \
+                or abs(sum(self.ic_mixed_weights) - 1.0) > 1e-6:
+            raise ValueError(f"ic_mixed_weights must be {len(self.IC_MIXED_MODES)} non-negative shares adding up to 1")
         self.temporal_stack_lags = (
             tuple(temporal_stack_lags) if temporal_stack_lags is not None else DEFAULT_LAGS
         )
@@ -638,7 +644,7 @@ class SelfPlayDogfightEnv(BaseEnv):
     def _get_initial_conditions(self):
         ic_mode = getattr(self, "ic_mode", "random")
         if ic_mode == "mixed":
-            ic_mode = np.random.choice(self.IC_MIXED_MODES, p=self.IC_MIXED_WEIGHTS)
+            ic_mode = np.random.choice(self.IC_MIXED_MODES, p=self.ic_mixed_weights)
         # Resolved per-episode mode (concrete, never "mixed") -- consumed by
         # _get_info for DogfightMetricsCallback's per-scenario win-rate logging.
         self._active_ic_mode = ic_mode

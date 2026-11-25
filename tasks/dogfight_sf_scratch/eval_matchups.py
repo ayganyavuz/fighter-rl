@@ -226,6 +226,9 @@ def main():
                     "default the 6 scripted bots)")
     ap.add_argument("--only-bots", nargs="+", choices=BOTS + PURSUIT_BOTS, help="play just these bots")
     ap.add_argument("--no-self", action="store_true", help="skip target-vs-same-path matches")
+    ap.add_argument("--skip-cell", action="append", default=[], metavar="OPPONENT:IC",
+                    help="do not play this (opponent label, start set) cell, e.g. S1.2-start:offensive (repeatable; Exp 24.8: "
+                    "the rollback score never uses it). Paired seeds do not depend on which cells are played")
     ap.add_argument("--episodes", type=int, default=20, help="episodes per (target, opponent, ic) cell")
     ap.add_argument("--procs", type=int, default=os.cpu_count())
     ap.add_argument("--seed", type=int, default=0)
@@ -266,6 +269,8 @@ def main():
                 if args.no_self and o_path == t_path:
                     continue
                 for ic in IC_MODES:
+                    if f"{o_label}:{ic}" in args.skip_cell:
+                        continue
                     task = (args.config, t_path, o_path, ic, args.episodes, args.seed + len(tasks))
                     tasks.append(task + (opts,) if opts else task)
     print(f"{len(tasks)} cells x {args.episodes} episodes on {args.procs} procs")

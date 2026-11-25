@@ -10,6 +10,10 @@ pool_gate.PoolGate (staging_dir, submit, poll, check, finish).
     pool (`episodes` each). p = the win rate (victory + the opponent's crash; a timeout or a collision is no win) is blended into
     the member's running p (smoothing * new + (1 - smoothing) * old; a member starts at `prior`), the weight is
     max((1 - p)^power, floor).
+  * Exp 24.7, `anchor_min_share`: the learner's start policy (INIT_NAME) is an anchor that never leaves the pool: its share is
+    pool_weights.anchor_share(n, anchor_min_share) = max(anchor_min_share, 1 / n) of the pool draws, fixed, outside P_bot, P_PFSP
+    and the cap; the other members share the rest as below. It is still measured every round (the jsonl shows the learner's
+    win rate against it, a drift tracker) but that does not touch its share. None (default): no anchor, as in Exp 24.4 - 24.6.
   * Both weights are normalised, mixed (mix_bot, 1 - mix_bot), capped per member (pool_weights.cap_shares, max_share) and written
     as <run_dir>/pool_weights.json, which the env workers read at each reset: the env needs nothing PFSP-specific. The details are
     in <run_dir>/pfsp_state.json, every round is appended to <run_dir>/pfsp_gate.jsonl.
@@ -21,6 +25,7 @@ pool_gate.PoolGate (staging_dir, submit, poll, check, finish).
   * `check` (blocking, before training, every core idle) does the first round for the seed opponents and the learner's start policy.
 """
 
+import glob
 import json
 import os
 import subprocess
@@ -38,7 +43,7 @@ BOT_GROUPS = {
     "scripted": ("straight", "weaving", "defensive", "aggressive", "jinking", "break_extend"),
 }
 DEFAULTS = dict(mix_bot=0.5, bot_base=0.7, bot_floor=0.02, bot_episodes=100, power=2.0, floor=0.02, episodes=60,
-                smoothing=0.5, prior=0.5, max_share=0.25)
+                smoothing=0.5, prior=0.5, max_share=0.25, anchor_min_share=None)
 INIT_NAME = "snap_000000000000.pt"  # the learner's start policy in the pool
 LEARNER_START = "learner_start"  # its label as the target of the first round
 
@@ -164,8 +169,17 @@ class PfspGate:
         fill = float(known[len(known) // 2]) if known else 1.0  # a member without a bot score: the median of the others
         w_bot = {n: fill if w is None else w for n, w in w_bot.items()}
         w_pfsp = {n: pool_weights.pfsp_weight(self.members[n]["p"], p["power"], p["floor"]) for n in names}
-        parts = [(p["mix_bot"], pool_weights.normalised(w_bot)), (1.0 - p["mix_bot"], pool_weights.normalised(w_pfsp))]
-        probs = pool_weights.cap_shares(pool_weights.mixture(parts), p["max_share"])
+        anchor = INIT_NAME if p["anchor_min_share"] is not None and INIT_NAME in self.members else None
+        rest = [n for n in names if n != anchor]
+        if anchor is not None and not rest:
+            probs = {anchor: 1.0}  # the first 5M steps: the anchor is the whole pool
+        else:
+            parts = [(p["mix_bot"], pool_weights.normalised({n: w_bot[n] for n in rest})),
+                     (1.0 - p["mix_bot"], pool_weights.normalised({n: w_pfsp[n] for n in rest}))]
+            probs = pool_weights.cap_shares(pool_weights.mixture(parts), p["max_share"])
+            if anchor is not None:
+                share = pool_weights.anchor_share(len(names), p["anchor_min_share"])
+                probs = {**{n: (1.0 - share) * v for n, v in probs.items()}, anchor: share}
         detail = {n: {"bot": self.members[n]["bot"], "p": self.members[n]["p"], "w_bot": w_bot[n], "w_pfsp": w_pfsp[n],
                       "share": probs[n]} for n in names}
         return probs, detail
@@ -178,6 +192,27 @@ class PfspGate:
         top = max(probs, key=probs.get)
         self.log(f"[pfsp_gate] sampling weights: {len(probs)} pool members, effective pool size "
                  f"{pool_weights.effective_size(list(probs.values())):.1f}, largest share {top} {100 * probs[top]:.1f}%")
+
+    def load_state(self):
+        """Resume (Exp 24.8, sliced training): the members and their numbers from pfsp_state.json, as the last publish wrote
+        them; members whose snapshot is no longer in the pool are dropped. Publishes the sampling weights again."""
+        with open(self.state_path, encoding="utf-8") as f:
+            detail = json.load(f)
+        self.members = {n: {"bot": d["bot"], "p": d["p"]} for n, d in detail.items()
+                        if os.path.exists(os.path.join(self.pool_dir, n))}
+        if INIT_NAME not in self.members and self.p["anchor_min_share"] is not None:
+            raise ValueError(f"pfsp resume: the anchor {INIT_NAME} is not among the members of {self.state_path}")
+        self._publish()
+
+    def submit_staged(self):
+        """Resume: snapshots a finished slice left in pool_staging go through the gate now, the evaluation overlapping the
+        training of this slice as in an ordinary run. Returns their labels."""
+        labels = []
+        for path in sorted(glob.glob(os.path.join(self.staging_dir, "snap_*.pt"))):
+            label = os.path.splitext(os.path.basename(path))[0]
+            self.submit(label, path, os.path.join(self.pool_dir, os.path.basename(path)))
+            labels.append(label)
+        return labels
 
     # ------------------------------------------------------------------ the first round, before training
     def check(self, paths, workers=None, exempt=()):

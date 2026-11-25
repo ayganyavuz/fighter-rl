@@ -17,6 +17,7 @@ league_snapshot_freq env steps by LeagueSnapshotObserver (tasks/dogfight_sf_scra
 """
 
 import argparse
+import glob
 import os
 import sys
 from datetime import datetime
@@ -35,7 +36,9 @@ from tasks.dogfight_sf_scratch.team_dogfight import team_start_policy
 from tasks.dogfight_sf_scratch.team_env_wrapper import MAX_BLUE, TeamDogfightSFEnv
 from sample_factory.algo.learning.learner import Learner
 from tasks.dogfight_sf_scratch.bot_eval import BotEvalObserver, EarlyExitObserver, run_final_eval
-from tasks.dogfight_sf_scratch.league import LeagueSnapshotObserver, NoiseProgressObserver, export_latest_checkpoint
+from tasks.dogfight_sf_scratch.league import (LeagueSnapshotObserver, NoiseProgressObserver, export_checkpoint,
+                                              export_latest_checkpoint)
+from tasks.dogfight_sf_scratch.rollback_store import checkpoint_env_steps
 from tasks.dogfight_sf_scratch.noise_wiring import progress_path, seed_legacy_opponents, write_progress
 from tasks.dogfight_sf_scratch.model import register_dogfight_model
 from tasks.dogfight_sf_scratch.pfsp_gate import PfspGate
@@ -75,6 +78,7 @@ def env_kwargs_from_config(cfg, pool_dir):
         cpa_zero_ft=cfg.cpa_zero_ft,
         scripted_behaviors=cfg.scripted_behaviors,
         bot_wez=cfg.bot_wez,
+        **({} if cfg.ic_mixed_weights is None else {"ic_mixed_weights": cfg.ic_mixed_weights}),
         scripted_weights=cfg.scripted_weights,
         kill_rule=cfg.kill_rule,
         kill_area_ref_m2=cfg.kill_area_ref_m2,
@@ -220,6 +224,12 @@ def main():
                     "uses the first policy snapshot past each boundary")
     ap.add_argument("--eval-episodes", type=int, default=10, help="episodes per (bot, initial-condition) cell")
     ap.add_argument("--eval-procs", type=int, default=8)
+    # Exp 24.8 (rollback_runner.py runs these, one slice per call): --sliced stops the league's own 5M boundary snapshots and
+    # instead stages the finished slice's checkpoint as the snapshot (pool_staging, not yet in the pool); --resume continues
+    # a run dir the controller restored: the pool is not seeded again, the PFSP members are read from pfsp_state.json and
+    # the staged snapshot goes through the gate while this slice trains. Both need the PFSP league.
+    ap.add_argument("--sliced", action="store_true")
+    ap.add_argument("--resume", action="store_true")
     args = ap.parse_args()
 
     cfg = load_experiment_config(args.experiment_yaml)
@@ -244,7 +254,15 @@ def main():
                         cfg.pfsp.get("workers", args.eval_procs),
                         params={k: v for k, v in cfg.pfsp.items() if k != "workers"}, log=print)
 
-    if cfg.league:
+    if (args.sliced or args.resume) and not isinstance(gate, PfspGate):
+        raise SystemExit("--sliced / --resume need a config with the pfsp league")
+    if args.resume:
+        if not os.path.exists(os.path.join(pool_dir, "snap_000000000000.pt")):
+            raise SystemExit(f"--resume: {pool_dir} has no snap_000000000000.pt (nothing to resume)")
+        gate.load_state()
+        staged = gate.submit_staged()
+        print(f"resume: {len(gate.members)} pool members, staged snapshots submitted to the gate: {staged}")
+    elif cfg.league:
         # Seed the pool with the warm-start policy as-is (reset_log_std only
         # re-inflates the learner), mirroring ppo_training's snap_000000000000.zip.
         seed = load_policy(cfg.init_from_checkpoint, _activation_name(cfg))
@@ -288,8 +306,10 @@ def main():
     add_dogfight_args(parser)
     sf_cfg = parse_full_cfg(parser, argv=sf_argv)
     sf_cfg, runner = make_runner(sf_cfg)
+    # sliced: no snapshot boundary inside a slice (the slice end is the boundary); the observer still polls the gate
     runner.register_observer(
-        LeagueSnapshotObserver(snapshot_dir, cfg.league_snapshot_freq, _activation_name(cfg), gate=gate)
+        LeagueSnapshotObserver(snapshot_dir, 10**15 if args.sliced else cfg.league_snapshot_freq, _activation_name(cfg),
+                               gate=gate)
     )
     if cfg.noise is not None:
         runner.register_observer(NoiseProgressObserver(progress_path(pool_dir)))
@@ -321,6 +341,13 @@ def main():
     final_path = os.path.join(run_dir, "final_policy.pt")
     steps = export_latest_checkpoint(Learner.checkpoint_dir(sf_cfg, 0), final_path, _activation_name(cfg))
     print(f"final policy ({steps} env steps) -> {final_path}")
+    if args.sliced and steps is not None:
+        # the slice's snapshot: staged, joins the pool through the gate during the next slice (rollback_store.save_slice keeps it)
+        checkpoint = max(glob.glob(os.path.join(Learner.checkpoint_dir(sf_cfg, 0), "checkpoint_*.pth")),
+                         key=checkpoint_env_steps)
+        staged = os.path.join(gate.staging_dir, f"snap_{checkpoint_env_steps(checkpoint):012d}.pt")
+        export_checkpoint(checkpoint, staged, _activation_name(cfg))
+        print(f"sliced: snapshot staged -> {staged}")
     if args.eval_every_steps > 0 and steps is not None:
         run_final_eval(args.experiment_yaml, final_path, eval_dir, steps, args.eval_episodes, args.eval_procs)
     if args.wandb:

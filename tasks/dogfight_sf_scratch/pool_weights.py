@@ -110,3 +110,9 @@ def cap_shares(probs, max_share):
             break
         p[room] += excess * (p[room] / p[room].sum() if p[room].sum() > 0 else 1.0 / room.sum())
     return {name: float(v) for name, v in zip(names, p)}
+
+
+def anchor_share(n, min_share):
+    """Exp 24.7: the pool share of the anchor (the learner's start policy) in a pool of n members, itself included:
+    max(min_share, 1 / n), the rule of share_cap. One member (the first 5M steps) is the whole pool."""
+    return max(float(min_share), 1.0 / n)

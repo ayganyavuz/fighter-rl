@@ -11,8 +11,14 @@ CONFIG_DIR = Path(__file__).parent / "configs"
 
 # pfsp_gate.DEFAULTS (test_pfsp_gate checks they agree), here so that loading a config does not import the gate
 PFSP_DEFAULTS = dict(mix_bot=0.5, bot_base=0.7, bot_floor=0.02, bot_episodes=100, power=2.0, floor=0.02, episodes=60,
-                     smoothing=0.5, prior=0.5, max_share=0.25)
+                     smoothing=0.5, prior=0.5, max_share=0.25, anchor_min_share=None)
 PFSP_KEYS = tuple(PFSP_DEFAULTS) + ("workers",)
+# Sliced rollback training (rollback_policy.py / rollback_runner.py, Exp 24.8, ROLLBACK_DESIGN.md); the rules are
+# rollback_policy.RollbackParams, the rest is the controller's: max_total_steps (env steps of all attempts together),
+# eval_episodes (per opponent x start set), eval_config (the evaluation rules, as Eval X3), log_std_cap
+ROLLBACK_DEFAULTS = dict(threshold=5.0, consecutive=2, max_rollbacks=3, deltas=[0.0, 0.2, 0.4], top_k=3,
+                         max_total_steps=300_000_000, eval_episodes=100, eval_config="exp24_3_stage1_4_stage4",
+                         log_std_cap=-0.6, holdouts={}, defensive_weight=1.5)  # Exp 24.8.3: held-out RL opponents {label: path}, weight of the defensive-start groups
 
 ACTIVATIONS = {
     "tanh": torch.nn.Tanh,
@@ -62,6 +68,9 @@ class DogfightExperimentConfig:
     # _get_initial_conditions geometry each episode starts from. "mixed" (Exp
     # 11.9+) samples per-reset using SelfPlayDogfightEnv.IC_MIXED_WEIGHTS.
     ic_mode: str = "random"
+    # ic_mode "mixed" only (1v1): the shares of (random, offensive, neutral, defensive) starts, adding up to 1. None = the env's
+    # IC_MIXED_WEIGHTS (0.55, 0.10, 0.15, 0.20). Exp 24.6 raises the defensive share to 0.40.
+    ic_mixed_weights: list[float] | None = None
     # Policy file to warm-start from: a DogfightPolicyNet .pt (a previous stage's
     # final_policy.pt or a snapshot) or an SB3 .zip. Weights only -- optimizer state is
     # never carried over; PPO hyperparameters always come from this config. Its obs
@@ -160,13 +169,18 @@ class DogfightExperimentConfig:
     # against the pursuit bots and the six old bots, measured once when it joins) + 0.5 * P_PFSP (how hard it is for the
     # learner now: the newest snapshot plays every member each league_snapshot_freq steps). Nobody is rejected. Keys (all
     # optional, defaults in pfsp_gate.DEFAULTS): mix_bot, bot_base, bot_floor, bot_episodes, power, floor, episodes, smoothing,
-    # prior, max_share, workers (processes of the background evaluation, default --eval-procs). Excludes pool_gate.
+    # prior, max_share, anchor_min_share (Exp 24.7: the learner's start policy is a fixed anchor with max(this, 1 / n) of the
+    # pool draws, outside the PFSP weights and the cap; None = no anchor), workers (processes of the background evaluation,
+    # default --eval-procs). Excludes pool_gate.
     pfsp: dict | None = None
     # Switching (dogfight.py, Exp 24.4): with probability `prob` an episode is a switching episode, its opponent changes at
     # random times (segments of bot_s seconds [lo, hi] for the six old scripted bots, other_s for the pursuit bots and the pool
     # snapshots); every new opponent is a fresh draw from the usual distribution (scripted_prob, the pool weights). Needs
     # league and no noise. None = one opponent per episode.
     switching: dict | None = None
+    # Exp 24.8: train in league_snapshot_freq slices, evaluate after each one and roll back when the scores drift (keys and
+    # defaults: ROLLBACK_DEFAULTS). Needs pfsp. Run with rollback_runner.py, not train.py. None = off.
+    rollback: dict | None = None
     # Team training (Exp 22, TEAM_TRAINING_DESIGN.md): N blue learners (shared policy, Sample Factory
     # multi-agent, team_env_wrapper.TeamDogfightSFEnv) against M red aircraft flown by the league.
     # Keys: scenarios ({"2v1": weight, ...}, drawn per episode) plus TeamDogfightEnv arguments
@@ -200,6 +214,12 @@ class DogfightExperimentConfig:
         valid_ic_modes = ("random", "neutral", "offensive", "defensive", "mixed")
         if self.ic_mode not in valid_ic_modes:
             raise ValueError(f"ic_mode '{self.ic_mode}' not in {valid_ic_modes}")
+        if self.ic_mixed_weights is not None:
+            w = self.ic_mixed_weights
+            if self.ic_mode != "mixed" or self.team is not None:
+                raise ValueError("ic_mixed_weights needs ic_mode mixed and no team")
+            if len(w) != len(SelfPlayDogfightEnv.IC_MIXED_MODES) or min(w) < 0 or abs(sum(w) - 1.0) > 1e-6:
+                raise ValueError("ic_mixed_weights: 4 non-negative shares (random, offensive, neutral, defensive) adding up to 1")
         if self.init_from_checkpoint and not Path(self.init_from_checkpoint).exists():
             raise FileNotFoundError(f"init_from_checkpoint '{self.init_from_checkpoint}' does not exist")
         if self.league:
@@ -275,6 +295,8 @@ class DogfightExperimentConfig:
                 raise ValueError("pfsp: mix_bot, prior in [0, 1], bot_base in [0, 1), smoothing, max_share in (0, 1]")
             if min(p["bot_floor"], p["floor"], p["power"]) <= 0.0 or min(p["bot_episodes"], p["episodes"]) < 1:
                 raise ValueError("pfsp: bot_floor, floor, power > 0 and bot_episodes, episodes >= 1")
+            if p["anchor_min_share"] is not None and not 0.0 < float(p["anchor_min_share"]) < 1.0:
+                raise ValueError("pfsp: anchor_min_share must be in (0, 1) or None")
         if self.switching is not None:
             unknown = set(self.switching) - {"prob", "bot_s", "other_s"}
             if unknown:
@@ -287,6 +309,23 @@ class DogfightExperimentConfig:
                 lo_hi = self.switching.get(key, (5.0, 20.0) if key == "bot_s" else (30.0, 80.0))
                 if len(lo_hi) != 2 or not 0.0 < lo_hi[0] <= lo_hi[1]:
                     raise ValueError(f"switching.{key} must be [lo, hi] seconds with 0 < lo <= hi")
+        if self.rollback is not None:
+            unknown = set(self.rollback) - set(ROLLBACK_DEFAULTS)
+            if unknown:
+                raise ValueError(f"rollback: unknown keys {sorted(unknown)}")
+            if self.pfsp is None:
+                raise ValueError("rollback needs the pfsp league (its members are restored with the pool)")
+            r = {**ROLLBACK_DEFAULTS, **self.rollback}
+            from tasks.dogfight_sf_scratch.rollback_policy import RollbackParams  # the rules validate themselves
+            RollbackParams(threshold=r["threshold"], consecutive=r["consecutive"], max_rollbacks=r["max_rollbacks"],
+                           deltas=r["deltas"], top_k=r["top_k"])
+            if r["max_total_steps"] < self.total_timesteps or r["eval_episodes"] < 1 or r["log_std_cap"] >= 0:
+                raise ValueError("rollback: max_total_steps >= total_timesteps, eval_episodes >= 1, log_std_cap < 0")
+            if not isinstance(r["holdouts"], dict) or any(not isinstance(k, str) or ":" in k or not isinstance(v, str)
+                                                          for k, v in r["holdouts"].items()):
+                raise ValueError("rollback.holdouts must map labels (without ':') to policy paths")
+            if r["defensive_weight"] <= 0:
+                raise ValueError("rollback.defensive_weight must be > 0")
         if self.team is not None:
             allowed = {"scenarios", "red_anchor_paths", "red_mix", "team_kill_share", "team_death_share",
                        "team_win_bonus", "episode_time_s", "retarget_s", "target_mix",
@@ -330,7 +369,7 @@ def load_experiment_config(name_or_path: str, eval_only: bool = False) -> Dogfig
     raw["activation_fn"] = ACTIVATIONS[raw["activation_fn"]]
     if eval_only:
         for key in ("init_from_checkpoint", "league", "symmetric_wez", "reset_log_std", "league_extra_seeds", "team",
-                    "noise", "pool_gate", "pfsp", "switching"):
+                    "noise", "pool_gate", "pfsp", "switching", "rollback"):
             raw.pop(key, None)
     return DogfightExperimentConfig(**raw)
 

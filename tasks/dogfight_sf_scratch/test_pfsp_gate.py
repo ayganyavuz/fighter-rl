@@ -293,6 +293,39 @@ def test_finish_decides_the_running_one_and_admits_the_queue():
         assert set(json.load(open(gate.weights_file))) == set(gate.members)
 
 
+def test_anchor_share_follows_max_of_min_share_and_one_over_n():
+    from tasks.dogfight_sf_scratch.pool_weights import anchor_share
+    assert [round(anchor_share(n, 0.20), 4) for n in (1, 2, 3, 4, 5, 6, 20)] == [1.0, 0.5, 0.3333, 0.25, 0.2, 0.2, 0.2]
+
+
+def _anchored_gate(tmp, names, **params):
+    gate, _, _ = _gate(tmp, lambda t, o: 0.5, **params)
+    bots = [0.95, 0.9, 0.97, 0.99, 0.93, 0.96]
+    gate.members = {INIT_NAME: {"bot": 0.9, "p": 0.8}}
+    for i, n in enumerate(names):
+        gate.members[n] = {"bot": bots[i % len(bots)], "p": 0.3 + 0.1 * (i % 5)}
+    return gate
+
+
+def test_the_anchor_keeps_its_share_and_the_snapshots_share_the_rest():
+    with tempfile.TemporaryDirectory() as tmp:
+        snaps = [f"snap_{i * 5_000_000:012d}.pt" for i in range(1, 20)]
+        for k, expect in ((0, 1.0), (1, 0.5), (2, 1 / 3), (3, 0.25), (4, 0.2), (19, 0.2)):
+            gate = _anchored_gate(tmp, snaps[:k], anchor_min_share=0.20)
+            probs, detail = gate.weights()
+            assert abs(probs[INIT_NAME] - expect) < 1e-9 and abs(sum(probs.values()) - 1.0) < 1e-9, (k, probs[INIT_NAME])
+            if k:  # the snapshots: PFSP weights and the cap inside their slice, nothing above 25% of it
+                rest = {n: v for n, v in probs.items() if n != INIT_NAME}
+                assert max(rest.values()) <= (1.0 - expect) * max(0.25, 1.0 / k) + 1e-9
+                assert abs(sum(rest.values()) - (1.0 - expect)) < 1e-9
+        # the anchor's own bot score and p do not move its share
+        gate.members[INIT_NAME].update(bot=0.2, p=0.99)
+        assert abs(gate.weights()[0][INIT_NAME] - 0.2) < 1e-9
+        # without the key nothing changes: the start policy is a member like the others
+        plain = _anchored_gate(tmp, snaps[:4])
+        assert plain.p["anchor_min_share"] is None and plain.weights()[0][INIT_NAME] < 0.4
+
+
 def test_unknown_parameters_are_refused():
     with tempfile.TemporaryDirectory() as tmp:
         try:
@@ -400,6 +433,57 @@ def test_the_second_round_changes_only_its_dose():
             spread[name] = max(probs.values()) / min(probs.values())
             assert abs(sum(probs.values()) - 1.0) < 1e-9
         assert spread["24.5a"] > 2 * spread["24.4a"], spread
+
+
+def test_exp24_6_is_24_4c_plus_the_two_levers():
+    """Exp 24.6 = 24.4c (PFSP + switching) with 35% bots (80% of them pursuit bots) and 40% defensive starts: nothing else."""
+    c4, c6 = _raw("exp24_4c_stage1_4_pfsp_switch"), _raw("exp24_6_stage1_4_combined")
+    diff = {k for k in set(c4) | set(c6) if c4.get(k) != c6.get(k)}
+    assert diff == {"name", "notes", "scripted_prob", "scripted_weights", "ic_mixed_weights"}
+    assert c6["pfsp"] == c4["pfsp"] and c6["switching"] == c4["switching"]
+    assert c6["scripted_prob"] == 0.35 and c6["ic_mixed_weights"] == [0.35, 0.10, 0.15, 0.40]
+    w = c6["scripted_weights"]
+    share = lambda i: c6["scripted_prob"] * w[i] / sum(w)  # bot order: six old bots, pure, lead
+    assert abs(share(6) - 0.14) < 1e-9 and abs(share(7) - 0.14) < 1e-9 and abs(sum(share(i) for i in range(6)) - 0.07) < 1e-9
+    c6["init_from_checkpoint"] = f"{T}/e22_100M.pt"
+    c6["activation_fn"] = __import__("torch").nn.ReLU
+    DogfightExperimentConfig(**c6)
+    for bad in ({"ic_mixed_weights": [0.5, 0.2, 0.2, 0.2]}, {"ic_mixed_weights": [0.35, 0.10, 0.15]}, {"ic_mode": "random"},
+                {"ic_mixed_weights": [1.2, -0.1, -0.1, 0.0]}):
+        try:
+            DogfightExperimentConfig(**{**c6, **bad})
+        except ValueError:
+            continue
+        raise AssertionError(f"accepted {bad}")
+
+
+def test_exp24_7_is_24_6_plus_a_smaller_bot_share_and_the_anchor():
+    """Exp 24.7 = Exp 24.6 with 25% bots (10% pure + 10% lead + 5% old) and pfsp.anchor_min_share 0.20: nothing else."""
+    c6, c7 = _raw("exp24_6_stage1_4_combined"), _raw("exp24_7_stage1_4_anchored")
+    diff = {k for k in set(c6) | set(c7) if c6.get(k) != c7.get(k)}
+    assert diff == {"name", "notes", "scripted_prob", "pfsp"}
+    assert c7["pfsp"] == {**c6["pfsp"], "anchor_min_share": 0.20} and c7["switching"] == c6["switching"]
+    assert c7["scripted_weights"] == c6["scripted_weights"] and c7["ic_mixed_weights"] == c6["ic_mixed_weights"]
+    w = c7["scripted_weights"]
+    share = lambda i: c7["scripted_prob"] * w[i] / sum(w)
+    assert abs(share(6) - 0.10) < 1e-9 and abs(share(7) - 0.10) < 1e-9 and abs(sum(share(i) for i in range(6)) - 0.05) < 1e-9
+    assert abs((1 - c7["scripted_prob"]) * 0.20 - 0.15) < 1e-9  # 15% of all episodes from n >= 5
+    c7["init_from_checkpoint"] = f"{T}/e22_100M.pt"
+    c7["activation_fn"] = __import__("torch").nn.ReLU
+    DogfightExperimentConfig(**c7)
+    for bad in (0.0, 1.0, -0.1):
+        try:
+            DogfightExperimentConfig(**{**c7, "pfsp": {**c7["pfsp"], "anchor_min_share": bad}})
+        except ValueError:
+            continue
+        raise AssertionError(f"accepted anchor_min_share {bad}")
+
+
+def test_every_league_config_loads_for_the_evaluations():
+    """The gate rounds, the bot evaluations and eval_matchups load the training config with eval_only=True (the league keys dropped): a
+    key that is validated against league mode must be dropped with it (Exp 24.6.2's first run failed there, silently, in every round)."""
+    for path in sorted(CONFIG_DIR.glob("exp24_[4567]*.yaml")):
+        load_experiment_config(path.stem, eval_only=True)
 
 
 def test_real_evaluation_end_to_end():

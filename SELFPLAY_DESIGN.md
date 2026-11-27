@@ -263,3 +263,10 @@ Kayma (Exp 24.4-24.6) havuzun öğrencinin kendi snapshot'larından oluşmasınd
 - **İzleme:** çapa her turda ölçülmeye devam eder (`pfsp_gate.jsonl`'da öğrencinin çapaya karşı kazanma oranı), ağırlığı etkilemez.
 - **Eval notu:** X3'teki `S1.2-start` hücreleri artık eğitimde görülen rakip; karar E22@100 ve pursuit botlara göre verilir.
 - **Anahtar yoksa** (`anchor_min_share` verilmezse) davranış Exp 24.4-24.6'daki gibi.
+
+## 13. Rastgele başlangıç geometrisi ve beş kol (Exp 24.9)
+
+- `ic_geometry` (env + config): savunma / hücum mesafesi U(7000, 20000) ft, nötr U(10000, 20000) ft, burun sapması +-20°, konum açısı +-30° (rakip altı / on iki hizasından en fazla 30° kayık; temel yönler paralel, nötrde karşılıklı). Anahtar yoksa eski sabit geometri birebir.
+- Dağılım: rastgele / hücum / nötr / savunma = 35 / 15 / 25 / 25.
+- Kollar: sade, PFSP, switching, PFSP+switching, PFSP+switching+rollback; çapa yok; kol başına tek seed.
+- Eval iki kez: eski başlangıçlar (`exp24_3_stage1_4_stage4`) ve yeni (`exp24_9_eval_wide`). Ayrıntı ve hipotez: EXPERIMENTS.md, Exp 24.9.

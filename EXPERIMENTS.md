@@ -3334,3 +3334,39 @@ Disproved if the commander does not beat the rule-based assigner by more than th
 **Risks:** (a) 1 s decisions and target switches reset the low level's target history (the commander may learn to hold targets, or may churn); (b) the blind reds (E24.3@50M, bots) leave the Exp 25 collision exploit open; (c) 10v10 is ~5x the cost of 3v3: 10M decisions may take ~8-10 h per run; (d) gamma 0.995 per 1 s may still be short for 2-7 min episodes.
 
 **Evaluation plan:** eval_team extended to a commander target (and the rule-based assigner as baseline, both over T4), every red team, sizes 1v1-10v10 and beyond 10 a side (generalisation), paired starts; per red team, so the blind-red exploit is read apart.
+
+### Exp 24.9: randomised start geometry; five league arms (`exp24_9{a,b,c,d,e}`)
+
+**Status:** designed with the user 2026-11-27, code, configs and tests done (`test_ic_geometry.py` 7), not launched when this was written.
+
+**Why:** the fixed defensive start (opponent about 7300 ft dead astern, nose within 15 deg) is close to decided against a strong opponent: the 24.8.3 final loses 24 of 25 of them to E22@100 (1 crash) and wins 25 of 25 from the mirror position; 40% of the training starts since 24.6 were defensive. A local probe (2026-11-27, 40 episodes per cell, finals of 24.4b / 24.7) showed that range matters most: the defender's losses against E22@100 go from 95-98% at 7300 ft to 30-32% at 14600 ft; turning the attacker's nose 30-60 deg off changes little.
+
+**Starts** (new config key `ic_geometry`, env argument; None = the old geometry, step for step the one before):
+
+| | before | Exp 24.9 |
+|---|---|---|
+| offensive / defensive range | 7300 ft | U(7000, 20000) ft |
+| neutral range | 14600 ft | U(10000, 20000) ft |
+| heading error of each aircraft | +-15 deg | +-20 deg |
+| position angle (opponent off our six / twelve o'clock) | 0 | +-30 deg |
+| mix random / offensive / neutral / defensive | 35 / 10 / 15 / 40 (since 24.6) | 35 / 15 / 25 / 25 |
+
+Random starts, altitude and speed spread are unchanged. First check (24.7 final against E22@100, 40 episodes): from the new defensive starts 18 wins / 16 defeats / 5 timeouts (old: 0 / 38 / 1).
+
+**Arms** (all: Stage 1.2 final start, 100M steps, bot layer 25%, no anchor, seed 0, one run each):
+
+| arm | PFSP | switching | rollback |
+|---|---|---|---|
+| `exp24_9a_stage1_4_plain` | - | - | - |
+| `exp24_9b_stage1_4_pfsp` | yes | - | - |
+| `exp24_9c_stage1_4_switch` | - | yes | - |
+| `exp24_9d_stage1_4_pfsp_switch` | yes | yes | - |
+| `exp24_9e_stage1_4_pfsp_switch_rollback` | yes | yes | yes |
+
+24.9e: the rules of 24.8.3 (threshold 2, 150 episodes, defensive weight 1.5), scored on the new starts (`eval_config: exp24_9_eval_wide`) with the finals of 24.4b and 24.7 as held-out opponents.
+
+**Final evaluation** (`slurm_eval_exp24_9.sh`, one job per arm): every snapshot against E22@100 (the judge), the finals of 24.4b, 24.7, 24.8.3, the Stage 1.2 final and the two pursuit bots, 50 paired episodes per (opponent, start set), twice: old fixed starts (`exp24_3_stage1_4_stage4`) and new starts (`exp24_9_eval_wide`); results in `eval_results/x4/`.
+
+**Hypothesis:** PFSP, switching or the rollbacks each add something over the plain league: measured with the same final evaluation, an arm beats 24.9a by more than 5 points of equal-start win against E22@100 or ends without the late decline 24.9a shows. Side question of the geometry: with starts that can be played, the defensive win share against E22@100 on the new starts rises over training, without the equal-start win on the old starts falling below the 24.8.3 level (62% pooled, 80% final). Disproved if no arm differs from 24.9a by more than 5 points, or the defensive wins do not rise.
+
+**Limits:** one seed per arm (the user's choice): run-to-run differences of 5-10 points were seen before, so only large effects can be read. The start point (Stage 1.2 final) was trained on the old starts. 24.4b and 24.7 are also in 24.9e's score: judge it on the E22@100 and 24.8.3 columns. 24.9 changes the starts and the mix together, so a difference to the earlier runs cannot be assigned to one of them.

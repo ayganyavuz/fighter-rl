@@ -122,6 +122,7 @@ def play_cell(task):
         engagement_rules=cfg.engagement_rules,
         opp_lock_deg=cfg.opp_lock_deg if opts.get("opp_lock_deg") is None else float(opts["opp_lock_deg"]),
         proximity_all_aspects=cfg.proximity_all_aspects,
+        ic_geometry=cfg.ic_geometry,  # Exp 24.9: the start sets of this config (None = the fixed geometry)
         collision_risk=cfg.collision_risk,
         collision_radius_ft=(cfg.eval_radius_ft() if opts.get("collision_radius_ft") is None
                              else float(opts["collision_radius_ft"])),

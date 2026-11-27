@@ -247,6 +247,13 @@ class SelfPlayDogfightEnv(BaseEnv):
     # repros (~5000-10000) while keeping both aircraft in the same rough band.
     IC_ENERGY_SPREAD = 0.25
 
+    # Exp 24.9 (`ic_geometry`): dist_ft [lo, hi] = horizontal range of the offensive / defensive starts, neutral_dist_ft the
+    # same for the neutral ones, heading_deg = each aircraft's heading error U(-h, h) (fixed geometry: 15), position_angle_deg
+    # = the line from us to the opponent is turned by U(-a, a) off our six (defensive) / twelve o'clock (offensive, neutral);
+    # the base headings stay parallel (neutral: opposite).
+    IC_GEOMETRY_KEYS = ("dist_ft", "neutral_dist_ft", "heading_deg", "position_angle_deg")
+    FT_PER_DEG_LAT = 364000.0
+
     # Fine Aim multiplier: 1.0x at the 15deg WEZ edge, FINE_AIM_MAX_MULT at a
     # dead-on 0deg lock, linear in between. Scales wez_reward/danger_penalty.
     FINE_AIM_MAX_MULT = 3.0
@@ -326,6 +333,7 @@ class SelfPlayDogfightEnv(BaseEnv):
         switch_bot_s=(5.0, 20.0),
         switch_other_s=(30.0, 80.0),
         ic_mixed_weights=None,
+        ic_geometry=None,
     ):
         # Action channels: (aileron, elevator, throttle, rudder). use_rudder=False restores the
         # original 3-dim interface (no rudder command; Exp 16 and earlier runs).
@@ -434,6 +442,10 @@ class SelfPlayDogfightEnv(BaseEnv):
         if len(self.ic_mixed_weights) != len(self.IC_MIXED_MODES) or min(self.ic_mixed_weights) < 0 \
                 or abs(sum(self.ic_mixed_weights) - 1.0) > 1e-6:
             raise ValueError(f"ic_mixed_weights must be {len(self.IC_MIXED_MODES)} non-negative shares adding up to 1")
+        # Exp 24.9: randomised neutral / offensive / defensive starts (IC_GEOMETRY_KEYS); None = the fixed geometry
+        if ic_geometry is not None and set(ic_geometry) != set(self.IC_GEOMETRY_KEYS):
+            raise ValueError(f"ic_geometry needs exactly the keys {self.IC_GEOMETRY_KEYS}")
+        self.ic_geometry = None if ic_geometry is None else dict(ic_geometry)
         self.temporal_stack_lags = (
             tuple(temporal_stack_lags) if temporal_stack_lags is not None else DEFAULT_LAGS
         )
@@ -687,10 +699,25 @@ class SelfPlayDogfightEnv(BaseEnv):
         # kötü durumda bile OFFENSIVE'in gerçek avantajını WEZ dışına taşırmıyor).
         p1, p2 = np.random.uniform(-0.05, 0.05), np.random.uniform(-0.05, 0.05)
         r1, r2 = np.random.uniform(-0.05, 0.05), np.random.uniform(-0.05, 0.05)
-        y1, y2 = np.random.uniform(-15.0, 15.0), np.random.uniform(-15.0, 15.0)
+        geometry = self.ic_geometry
+        spread = 15.0 if geometry is None else float(geometry["heading_deg"])
+        y1, y2 = np.random.uniform(-spread, spread), np.random.uniform(-spread, spread)
 
         ics = {}
-        if ic_mode == "neutral":
+        if geometry is not None:
+            # Exp 24.9: we stay at the base point, the opponent is placed at a random range and position angle from us
+            lo_hi = geometry["neutral_dist_ft" if ic_mode == "neutral" else "dist_ft"]
+            dist_ft = np.random.uniform(*lo_hi)
+            angle = float(geometry["position_angle_deg"])
+            bearing = np.radians((180.0 if ic_mode == "defensive" else 0.0) + np.random.uniform(-angle, angle))
+            lat_2 = lat_base + dist_ft * np.cos(bearing) / self.FT_PER_DEG_LAT
+            long_2 = long_base + dist_ft * np.sin(bearing) / (self.FT_PER_DEG_LAT * np.cos(np.radians(lat_base)))
+            ics["agent_1"] = {"alt": alt_1, "vc": vc_1, "pitch": p1, "roll": r1, "yaw": (0.0 + y1) % 360.0, "lat": lat_base, "long": long_base}
+            if "agent_2" in self.sim_agents:
+                yaw_2 = ((180.0 if ic_mode == "neutral" else 0.0) + y2) % 360.0
+                ics["agent_2"] = {"alt": alt_2, "vc": vc_2, "pitch": p2, "roll": r2, "yaw": yaw_2, "lat": lat_2, "long": long_2}
+
+        elif ic_mode == "neutral":
             # Kafa kafaya (Head-on)
             ics["agent_1"] = {"alt": alt_1, "vc": vc_1, "pitch": p1, "roll": r1, "yaw": 0.0 + y1, "lat": lat_base - offset_deg, "long": long_base}
             if "agent_2" in self.sim_agents:

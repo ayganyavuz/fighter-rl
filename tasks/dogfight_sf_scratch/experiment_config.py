@@ -71,6 +71,10 @@ class DogfightExperimentConfig:
     # ic_mode "mixed" only (1v1): the shares of (random, offensive, neutral, defensive) starts, adding up to 1. None = the env's
     # IC_MIXED_WEIGHTS (0.55, 0.10, 0.15, 0.20). Exp 24.6 raises the defensive share to 0.40.
     ic_mixed_weights: list[float] | None = None
+    # Exp 24.9: randomised neutral / offensive / defensive starts (SelfPlayDogfightEnv.IC_GEOMETRY_KEYS: dist_ft [lo, hi],
+    # neutral_dist_ft [lo, hi], heading_deg, position_angle_deg), in training and in every evaluation that uses this config.
+    # None = the fixed geometry of all earlier experiments. 1v1 only.
+    ic_geometry: dict | None = None
     # Policy file to warm-start from: a DogfightPolicyNet .pt (a previous stage's
     # final_policy.pt or a snapshot) or an SB3 .zip. Weights only -- optimizer state is
     # never carried over; PPO hyperparameters always come from this config. Its obs
@@ -220,6 +224,15 @@ class DogfightExperimentConfig:
                 raise ValueError("ic_mixed_weights needs ic_mode mixed and no team")
             if len(w) != len(SelfPlayDogfightEnv.IC_MIXED_MODES) or min(w) < 0 or abs(sum(w) - 1.0) > 1e-6:
                 raise ValueError("ic_mixed_weights: 4 non-negative shares (random, offensive, neutral, defensive) adding up to 1")
+        if self.ic_geometry is not None:
+            g = self.ic_geometry
+            if self.team is not None or set(g) != set(SelfPlayDogfightEnv.IC_GEOMETRY_KEYS):
+                raise ValueError(f"ic_geometry: keys {SelfPlayDogfightEnv.IC_GEOMETRY_KEYS}, no team")
+            for key in ("dist_ft", "neutral_dist_ft"):
+                if len(g[key]) != 2 or not 1000.0 <= g[key][0] <= g[key][1]:
+                    raise ValueError(f"ic_geometry.{key} must be [lo, hi] feet with 1000 <= lo <= hi")
+            if not 0.0 <= g["heading_deg"] <= 180.0 or not 0.0 <= g["position_angle_deg"] <= 90.0:
+                raise ValueError("ic_geometry: heading_deg in [0, 180], position_angle_deg in [0, 90]")
         if self.init_from_checkpoint and not Path(self.init_from_checkpoint).exists():
             raise FileNotFoundError(f"init_from_checkpoint '{self.init_from_checkpoint}' does not exist")
         if self.league:

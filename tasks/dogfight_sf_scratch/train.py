@@ -79,6 +79,7 @@ def env_kwargs_from_config(cfg, pool_dir):
         scripted_behaviors=cfg.scripted_behaviors,
         bot_wez=cfg.bot_wez,
         **({} if cfg.ic_mixed_weights is None else {"ic_mixed_weights": cfg.ic_mixed_weights}),
+        **({} if cfg.ic_geometry is None else {"ic_geometry": cfg.ic_geometry}),
         scripted_weights=cfg.scripted_weights,
         kill_rule=cfg.kill_rule,
         kill_area_ref_m2=cfg.kill_area_ref_m2,

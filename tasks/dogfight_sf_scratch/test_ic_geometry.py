@@ -7,7 +7,7 @@ from pathlib import Path
 import numpy as np
 import yaml
 
-from tasks.dogfight_sf_scratch import rollback_eval
+from tasks.dogfight_sf_scratch import rollback_eval, rollback_runner
 from tasks.dogfight_sf_scratch.dogfight import SelfPlayDogfightEnv
 from tasks.dogfight_sf_scratch.experiment_config import CONFIG_DIR, load_experiment_config
 
@@ -128,6 +128,17 @@ def test_the_rollback_arm_scores_on_the_wide_starts_with_its_held_out_opponents(
     assert list(r["holdouts"]) == ["E24.4b-final", "E24.7-final"]
     assert not any("e22" in p.lower() or "24_8" in p for p in r["holdouts"].values())
     assert len(rollback_eval.build_groups(list(r["holdouts"]), r["defensive_weight"])) == 10
+
+
+def test_exp24_9f_is_24_9e_with_threshold_0_and_a_500m_budget():
+    read = lambda n: yaml.safe_load((CONFIG_DIR / f"{n}.yaml").read_text(encoding="utf-8"))
+    e, f = read(ARMS[4]), read("exp24_9f_stage1_4_pfsp_switch_rollback_t0")
+    assert {k for k in set(e) | set(f) if e.get(k) != f.get(k)} == {"name", "notes", "rollback"}
+    r, s = e["rollback"], f["rollback"]
+    assert {k for k in set(r) | set(s) if r.get(k) != s.get(k)} == {"threshold", "max_total_steps"}
+    assert s["threshold"] == 0.0 and s["max_total_steps"] == 500_000_000
+    params = rollback_runner.make_params(s, f["league_snapshot_freq"], f["total_timesteps"], 0)
+    assert (params.threshold, params.end_step, params.max_total_slices) == (0.0, 20, 100)
 
 
 if __name__ == "__main__":

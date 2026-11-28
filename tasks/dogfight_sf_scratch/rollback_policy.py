@@ -12,7 +12,8 @@ engine answers with a `Decision`:
 
 Rules (the document has the reasoning):
 * the reference is the mean of the best `top_k` GOOD scores so far (1 good: that one, 2: both, 3 or more: the best 3);
-* an eval is bad when score <= reference - threshold; bad evals do not join the good list; the first eval is good;
+* an eval is bad when score <= reference - threshold (threshold 0, Exp 24.9f: when score < reference, an equal score is good);
+  bad evals do not join the good list; the first eval is good;
 * `consecutive` bad evals in a row trigger; the last good eval is the rollback target;
 * a stuck point is the step of the trigger; the same trigger step again counts against the same `max_rollbacks`, a trigger at
   another step, or a good eval at or past the stuck step, starts the count again;
@@ -45,8 +46,8 @@ class RollbackParams:
         self.deltas = tuple(float(d) for d in self.deltas)
         if len(self.deltas) < self.max_rollbacks:
             raise ValueError(f"rollback: deltas needs max_rollbacks={self.max_rollbacks} entries, got {len(self.deltas)}")
-        if self.threshold <= 0 or self.consecutive < 1 or self.max_rollbacks < 1 or self.top_k < 1:
-            raise ValueError("rollback: threshold > 0 and consecutive, max_rollbacks, top_k >= 1")
+        if self.threshold < 0 or self.consecutive < 1 or self.max_rollbacks < 1 or self.top_k < 1:
+            raise ValueError("rollback: threshold >= 0 and consecutive, max_rollbacks, top_k >= 1")
         if self.end_step < 1 or self.max_total_slices < 1:
             raise ValueError("rollback: end_step and max_total_slices >= 1")
 
@@ -117,7 +118,7 @@ class RollbackEngine:
         self.slices_run += 1
         self.scores[self.attempt][step] = float(score)
         ref = self.reference()
-        bad = ref is not None and score <= ref - p.threshold
+        bad = ref is not None and (score <= ref - p.threshold if p.threshold > 0 else score < ref)
         ev = Eval(self.attempt, step, float(score))
         self.lineage.append(ev)
         info = {"attempt": self.attempt, "step": step, "score": float(score), "reference": ref,

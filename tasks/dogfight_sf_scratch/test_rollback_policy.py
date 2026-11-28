@@ -206,12 +206,22 @@ def test_the_state_file_round_trips_in_the_middle_of_a_stuck_point():
 
 
 def test_bad_parameters_are_rejected():
-    for kw in ({"deltas": (0.0, 0.2)}, {"threshold": 0}, {"consecutive": 0}, {"end_step": 0}, {"max_total_slices": 0}):
+    for kw in ({"deltas": (0.0, 0.2)}, {"threshold": -1}, {"consecutive": 0}, {"end_step": 0}, {"max_total_slices": 0}):
         try:
             RollbackParams(**kw)
         except ValueError:
             continue
         raise AssertionError(f"accepted {kw}")
+
+
+def test_threshold_0_an_equal_score_is_good_and_a_lower_one_is_bad():
+    e = _engine(threshold=0)
+    assert e.on_eval(1, 50.0).info["bad"] is False
+    assert e.on_eval(2, 50.0).info["bad"] is False  # equal to the reference
+    first = e.on_eval(3, 49.9)
+    assert first.info["bad"] is True and first.kind == "continue"
+    second = e.on_eval(4, 49.9)
+    assert second.kind == "rollback" and (second.from_attempt, second.from_step) == (0, 2)
 
 
 if __name__ == "__main__":

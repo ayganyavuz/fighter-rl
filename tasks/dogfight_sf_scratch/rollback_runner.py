@@ -42,7 +42,7 @@ def slice_seed(attempt_seed, step):
     """The --seed of train.py for one slice. The environments seed numpy at construction with seed * 100003 + env id, and every
     slice is a new process: the same --seed would replay the same starts and opponent draws at the start of every slice (a
     continuous run never repeats them). Attempts differ by their own seed (base + attempt number; a run trains at most
-    max_total_slices (60) slices, so fewer than 100 attempts), slices by 100 * step; with 100 * 60 + a base of a few hundred
+    max_total_slices slices, 100 at most (Exp 24.9f), so at most 100 attempts), slices by 100 * step; with 100 * 100 + a base of a few hundred
     the seeds stay far below numpy's limit (2**32 / 100003 = 42,948)."""
     seed = attempt_seed + 100 * step
     if seed < 0 or seed * 100003 + 1024 >= 2**32:  # numpy's seed range, with room for the env ids

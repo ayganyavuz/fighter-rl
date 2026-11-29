@@ -3472,3 +3472,45 @@ Değerler win / yenilgi / timeout %; tek seed; final eval, hücre başına 50 ma
 | f + rollback, eşik 0 | 70 / 13 / 17 | 84 / 8 / 8 | 43 / 50 / 7 | 46 / 50 / 4 | 1 | 95 |
 
 Sonuç: f, E22'ye karşı en iyisi (son model %82 yeni, %84 eski); 24.8.3 finaliyle başa baş; diğer beş kol arasında belirgin fark yok. İkinci seed koşulmadı.
+
+### Exp 24.9: Han ve AMLB (lig dışı rakipler), altı kol, her 5M
+
+`external_eval.py` / `slurm_eval_external.sh` (job 576137); area kuralı, 50 ft, yeni geometri; model başına Han 320 (8 varyant x 5 başlangıç x 8), AMLB 150. Dosyalar `eval_results/x5/`, grafik `exp24_9_han_curves.png`. Değerler win / yenilgi / timeout % (kalanı çarpışma); yenilgilerin neredeyse tamamı kendi çakılmamız (Han bizi 39.040 maçın %0.1'inde vurdu).
+
+| model | Han, 30M..final | Han, son model | Han rastgele başlangıç, 30M..final | AMLB, 30M..final |
+|---|---|---|---|---|
+| a sade | 87 / 2 / 8 | 92 / 1 / 4 | 86 / 1 / 8 | 99 / 0 / 1 |
+| b PFSP | 82 / 2 / 13 | 85 / 0 / 15 | 81 / 3 / 11 | 99 / 0 / 0 |
+| c switching | 87 / 2 / 9 | 88 / 0 / 10 | 86 / 1 / 8 | 100 / 0 / 0 |
+| d PFSP + switching | 93 / 0 / 6 | 94 / 1 / 4 | 96 / 0 / 3 | 99 / 0 / 1 |
+| e rollback, eşik 2 | 86 / 2 / 9 | 90 / 0 / 5 | 82 / 0 / 10 | 99 / 0 / 1 |
+| f rollback, eşik 0 | 89 / 1 / 9 | 84 / 0 / 14 | 86 / 3 / 9 | 98 / 0 / 1 |
+| E22@100 | 73 / 0 / 24 | | 69 / 0 / 31 | 98 / 1 / 1 |
+| 24.8.3 final | 71 / 2 / 25 | | 34 / 3 / 50 | 99 / 1 / 0 |
+
+- AMLB doymuş (%97-100): modelleri ayırmıyor.
+- Han'a karşı altı kolun hepsi E22 ve 24.8.3 finalinden iyi, timeout'ları yarıdan az. Rastgele başlangıç geometriden etkilenmiyor; orada da fark var (24.8.3: %34 win).
+- f'nin E22'deki üstünlüğü Han'da görünmüyor: ortalamada d önde (93), f'nin son modeli finallerin en düşüğü (84). d ise E22 ve 24.8.3 karşısında zayıftı: kol sıralaması rakibe göre değişiyor.
+- Tek seed.
+
+### Diagnosis of the plateau (2026-11-29, no training)
+
+Question: why does every league variant stop at about the same level? Measured on finished runs (scratch scripts, not in the repo). The local matches, training curves and cross-play use runs up to Exp 24.7: the 24.9 policies are not on the local disk.
+
+- **Discounting (strongest candidate).** Every training config uses `gamma` 0.99 at 15 Hz. A +-300 outcome t seconds ahead is worth 141 (5 s), 66 (10 s), 15 (20 s), 3 (30 s). 360 local matches (24.7 final against E22@100, the Stage 1.2 final and itself, sampled actions, new start geometry; median length 21 s, 25% longer than 71 s): undiscounted a defeat totals -583 and a timeout -603 (priced as equal, Exp 24.1); discounted from the first step -74 against -30. Defensive starts, discounted from the first step, win / timeout / defeat: -39 / -55 / -77 (n = 16 / 19 / 51), at 0.999 29 / -360 / -394. A rough reading: giving up the run-down-the-clock line for a counter-attack pays only above ~57% success at 0.99, ~8% at 0.999.
+- Training logs (24.4a, 24.4b, 24.6, 24.7): timeouts in defensive starts rise from 2-4% at 5M to 24-55% later.
+- Final evaluation of 24.9 (old fixed defensive start against E22@100): survival grows from 14-20 s at 5M to 19-27 s at 100M while the win share stays 0-4%.
+- Observation: not the cause. The opponent is observed from every direction (body-frame line of sight, range, angles, closure, 6.7 s of history). The remaining time is not observed, so the truncation penalty cannot be anticipated.
+- Exploration: no collapse (action std of the 24.4a-24.7 snapshots: elevator 0.31 -> 0.22-0.25, aileron 0.35 -> 0.28-0.31, throttle and rudder 0.44-0.47 -> 0.72-0.79; entropy 2.9 -> 2.3-2.6).
+- Pool diversity: not the cause in the two runs checked (24.7, 24.4b; 100 equal starts per pair): every later snapshot beats every earlier one; the gain per 25M shrinks and in 24.7 a third of the late matches time out.
+- Not tested: that a larger `gamma` removes the plateau (next entry).
+
+### Exp 24.9a-gamma: the plain arm with gamma 0.996 and 0.999 (`exp24_9a_g996_stage1_4_plain`, `exp24_9a_g999_stage1_4_plain`)
+
+**Status:** designed with the user 2026-11-29, configs and test done, not launched when this was written.
+
+**Change against 24.9a:** `gamma` 0.99 -> 0.996 (horizon ~17 s, half-life 12 s) or 0.999 (~67 s, 46 s). Everything else the same: plain league, new starts, Stage 1.2 final start, seed 0, 100M steps, GAE lambda 0.95.
+
+**Hypothesis:** the outcome of a fight becomes visible to the policy, so the late passivity weakens and the defence is learnt. In the final evaluation (`slurm_eval_exp24_9.sh`, pooled 30M..final, against 24.9a): (i) the win share in the old fixed defensive start against `lead_pursuit` is more than 15 points above 49%, or (ii) the defensive-start win share against E22@100 on the new starts is more than 7 points above 29%; and (iii) the equal-start win against E22@100 on the new starts does not fall by more than 7 points below 66%. Supported if (i) or (ii) holds together with (iii) for at least one of the two; disproved if neither (i) nor (ii) holds for both.
+
+**Risks:** the advantage estimate still looks ~1 s ahead (gamma x lambda), the long horizon has to be carried by the value function: slower or noisier learning. The shaping rewards are summed over the longer horizon too, so their balance against the outcome changes as well. One seed per value; arms of the same objective differed by 44-72% on cell (i) in 24.9, so only a large move there counts.

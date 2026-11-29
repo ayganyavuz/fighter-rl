@@ -3507,10 +3507,46 @@ Question: why does every league variant stop at about the same level? Measured o
 
 ### Exp 24.9a-gamma: the plain arm with gamma 0.996 and 0.999 (`exp24_9a_g996_stage1_4_plain`, `exp24_9a_g999_stage1_4_plain`)
 
-**Status:** designed with the user 2026-11-29, configs and test done, not launched when this was written.
+**Status:** run and evaluated 2026-11-29 (jobs 576211 / 576212, ~1.5 h each). Results below; hypothesis supported by 0.996, not by 0.999 (one seed each).
 
 **Change against 24.9a:** `gamma` 0.99 -> 0.996 (horizon ~17 s, half-life 12 s) or 0.999 (~67 s, 46 s). Everything else the same: plain league, new starts, Stage 1.2 final start, seed 0, 100M steps, GAE lambda 0.95.
 
 **Hypothesis:** the outcome of a fight becomes visible to the policy, so the late passivity weakens and the defence is learnt. In the final evaluation (`slurm_eval_exp24_9.sh`, pooled 30M..final, against 24.9a): (i) the win share in the old fixed defensive start against `lead_pursuit` is more than 15 points above 49%, or (ii) the defensive-start win share against E22@100 on the new starts is more than 7 points above 29%; and (iii) the equal-start win against E22@100 on the new starts does not fall by more than 7 points below 66%. Supported if (i) or (ii) holds together with (iii) for at least one of the two; disproved if neither (i) nor (ii) holds for both.
 
 **Risks:** the advantage estimate still looks ~1 s ahead (gamma x lambda), the long horizon has to be carried by the value function: slower or noisier learning. The shaping rewards are summed over the longer horizon too, so their balance against the outcome changes as well. One seed per value; arms of the same objective differed by 44-72% on cell (i) in 24.9, so only a large move there counts.
+
+**Results, 30M..final pooled, win / loss / timeout %** (`eval_results/x4/exp24_9_{G996,G999}_{old,wide}`; curves: `exp24_9_gamma_curves.png`; "(new)" = new start geometry):
+
+| opponent, start set | a (0.99) | 0.996 | 0.999 | f (0.99, rollback t0) |
+|---|---|---|---|---|
+| (i) lead pursuit, old defensive | 49/3/48 | 91/2/7 | 59/5/37 | 72/3/26 |
+| (ii) E22@100, defensive (new) | 29/53/18 | 44/40/15 | 16/47/37 | 38/47/15 |
+| (iii) E22@100, equal (new) | 66/14/21 | 69/12/20 | 27/22/51 | 71/11/17 |
+| E24.4b final, equal (new) | 20/67/13 | 14/76/10 | 5/73/22 | 17/73/10 |
+| E24.7 final, equal (new) | 25/45/30 | 17/61/21 | 4/70/26 | 28/52/20 |
+| E24.8.3 final, equal (new) | 23/59/18 | 12/75/13 | 3/80/17 | 17/72/12 |
+| both bots, all starts (new) | 96/1/3 | 98/1/1 | 64/2/34 | 97/1/2 |
+
+**Final models, win / loss / timeout %:**
+
+| opponent, start set | a | 0.996 | 0.999 | f |
+|---|---|---|---|---|
+| lead pursuit, old defensive | 46/2/52 | 94/0/6 | 44/12/44 | 66/0/34 |
+| E22@100, defensive (new) | 30/46/24 | 46/36/18 | 14/40/46 | 40/50/10 |
+| E22@100, equal (new) | 63/14/23 | 83/3/14 | 27/29/44 | 82/5/13 |
+| E24.4b final, equal (new) | 39/44/17 | 26/50/24 | 8/52/40 | 38/40/22 |
+| E24.7 final, equal (new) | 49/21/30 | 36/32/32 | 3/61/36 | 58/24/18 |
+| E24.8.3 final, equal (new) | 40/43/17 | 23/62/15 | 8/70/22 | 42/51/7 |
+
+**Training logs, mean over 93-100M (each run against its own pool), a / 0.996 / 0.999:**
+- all episodes, timeout: 11 / 4 / 38%. Defensive starts: timeout 29 / 7 / 41%, defeated 25 / 13 / 12%, win 38 / 67 / 39%.
+- episode length (agent steps): 774 / 618 / 2025. Mean distance (ft): 11200 / 11300 / 4900.
+- reward per episode, victory: 226 / 254 / 149; `wez_reward`: 64 / 86 / 629; `offensive_reward`: -15 / 72 / 824.
+- 0.999: timeouts, episode length, entropy (2.6 -> 3.5) and action std (0.48 -> 0.63) rise from about 50M.
+
+**Verdict (one seed per value):**
+- **0.996: supported.** (i) +42 points (threshold 15), (ii) +15 points (threshold 7), (iii) 69 against 66. The wins in (i) are kills; the timeouts that grew in `a` after 50M do not appear. 5M..25M it is level with `a` in (ii) and (iii); the gap in (i) and (ii) opens from about 30M.
+- **But it is weaker than `a` against the three later league finals** (pooled equal-start win 14 / 17 / 12 against 20 / 25 / 23, more losses), also at the final model. So this is a better defence and less stalling, not a generally stronger policy. Why it loses more to these opponents is not tested.
+- **0.999: fails**, worse than `a` against E22 and the bots and far more timeouts. The logs fit shaping farming: close behind, `wez_reward` + `offensive_reward` per episode (~1450) far above the +300 of a kill, long episodes. Reading from the logs, no episode replayed. 0.996 shows a small rise of the same two terms.
+- The plateau diagnosis (discounting) holds in part: a longer horizon removes much of the passivity, and too long a horizon lets the shaping rewards dominate.
+- Against `f` (rollback, 4x the compute): 0.996 is better in the defensive cells (both opponents) and level at the final model against E22 equal; `f` is better against the later league finals.

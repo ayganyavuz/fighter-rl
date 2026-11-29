@@ -3553,7 +3553,7 @@ Question: why does every league variant stop at about the same level? Measured o
 
 ### Exp 24.9f-g996: 24.9f with gamma 0.996 (`exp24_9f_g996_stage1_4_pfsp_switch_rollback_t0`)
 
-**Status:** designed with the user 2026-11-29, config and test done, not launched when this was written.
+**Status:** done 2026-11-30 (job 576368): 40 slices, 10 rollbacks, no forced continuation; final eval `eval_results/x4/exp24_9_FG996_*`.
 
 **Change against 24.9f:** `gamma` 0.99 -> 0.996. Everything else the same: PFSP, switching, rollback with threshold 0, rollback score and held-out opponents (E24.4b / E24.7 finals), Stage 1.2 final start, seed 0, 100M steps kept (up to 500M trained).
 
@@ -3565,3 +3565,31 @@ Question: why does every league variant stop at about the same level? Measured o
 Supported if (1), (2) and (3) all hold. If (1) holds and (3) fails, rollback does not repair the weakness of 0.996 against these opponents; if (1) fails, the gain of the longer horizon does not survive the league additions.
 
 **Limits:** one seed. The rollback score uses the E24.4b and E24.7 finals, so against these two f and this run are selected on the opponent they are tested with (a and the plain 0.996 are not); E24.8.3 is outside the score. Final-model cells move by about 15 points between arms of the same objective.
+
+**Results** (final eval, W %; W/L/T where three numbers):
+
+| | a | f (0.99) | plain 0.996 | f + 0.996 | criterion |
+|---|---|---|---|---|---|
+| (1) lead pursuit, old defensive, 30M..final | 49 | 72 | 91 | 79 | > 87: no |
+| (1) E22 defensive (new), 30M..final | 29/53/18 | 38/47/15 | 44/40/15 | 33/43/25 | W > 45: no |
+| (2) E22 equal (new), 30M..final | 66 | 71 | 69 | 70 | >= 64: yes |
+| (3) mean equal W vs E24.4b / E24.7 / E24.8.3, final | 43 | 46 | 28 | 24 | >= 39: no |
+
+The best-score model (90M a9, `rollback_best.pt`; the final one is the 100M slice where the score fell 47.9 -> 44.4) also fails (3): 33 (E22 defensive 32).
+
+**Verdict:** hypothesis not supported ((1) and (3) fail). The two gains do not add up: the longer horizon's defence is mostly lost with the league additions, while its weakness against the later league finals stays. Timeouts are higher than in f (E22 defensive 25 vs 15, 30M..final). One seed.
+
+### Exp 24.9f-c1: 24.9f with rollback after one bad slice (`exp24_9f_c1_stage1_4_pfsp_switch_rollback_t0`)
+
+**Status:** designed with the user 2026-11-30, config and test done, not launched when this was written.
+
+**Change against 24.9f:** `rollback.consecutive` 2 -> 1. Everything else the same (gamma 0.99, threshold 0, 3 rollbacks per stuck point, 500M budget, seed 0).
+
+**Hypothesis:** keeping only slices at or above the reference gives a stronger final model than 24.9f, also against opponents outside the rollback score. In the final evaluation (`slurm_eval_exp24_9.sh`, new starts):
+- (1) final model, equal-start win against the E24.8.3 final at least 52% (f 42);
+- (2) pooled 30M..final equal-start win against E22@100 not below 66% (f 71);
+- (3) pooled 30M..final defensive-start win against E22@100 not below 38% (f 38).
+
+Supported if (1), (2) and (3) all hold.
+
+**Limits:** one seed; final-model cells move by about 15 points, so a small gain cannot be told from noise. In f 24 of 41 slices were below the reference, so this rule rolls back much more often and also selects on lucky evaluations; E24.8.3 and E22 are outside the score and are the judges.

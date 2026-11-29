@@ -22,7 +22,7 @@ from torch import Tensor
 
 from sample_factory.algo.learning.learner import Learner
 from sample_factory.algo.runners.runner import AlgoObserver
-from sample_factory.algo.utils.action_distributions import get_action_distribution
+from sample_factory.algo.utils.action_distributions import TupleActionDistribution, get_action_distribution
 from sample_factory.algo.utils.context import global_model_factory
 from sample_factory.algo.utils.misc import ExperimentStatus
 from sample_factory.algo.utils.tensor_dict import TensorDict
@@ -34,8 +34,8 @@ from sample_factory.train import make_runner
 from sample_factory.utils.utils import log
 
 from tasks.dogfight_sf_scratch.commander.config import load_commander_config
-from tasks.dogfight_sf_scratch.commander.env import CommanderEnv
-from tasks.dogfight_sf_scratch.commander.model import CommanderNet, save_commander
+from tasks.dogfight_sf_scratch.commander.env import MAX_SIDE, NAV_CHOICE, CommanderEnv
+from tasks.dogfight_sf_scratch.commander.model import CommanderNet, DETRCommanderNet, save_commander
 from tasks.run_metadata import write_run_metadata
 
 ENV_NAME = "dogfight_commander"
@@ -48,6 +48,36 @@ def make_env(full_env_name, sf_cfg, env_config, render_mode=None):
     return CommanderEnv(sf_cfg.commander_config, seed=seed)
 
 
+def _build_net(ccfg):
+    if ccfg.model == "detr_nav":
+        return DETRCommanderNet(d=ccfg.d_model, enc_layers=ccfg.n_layers, dec_layers=ccfg.n_dec_layers,
+                                heads=ccfg.n_heads)
+    return CommanderNet(ccfg.model, ccfg.d_model, ccfg.n_layers, ccfg.n_heads)
+
+
+class HybridCommanderDistribution(TupleActionDistribution):
+    """Conditional hybrid distribution for Exp 27 (10 Discrete(11) + 10 Box(5)):
+    - continuous Navigation log_prob for slot i is included ONLY when a_disc[i] == NAV_CHOICE (absent/dead blue
+      slots are locked to slot 0 != NAV_CHOICE, so they never activate the continuous head);
+    - entropy() sums ONLY the discrete heads (prevents free continuous-entropy drift toward Navigation)."""
+
+    def _calc_log_probs(self, list_of_action_batches):
+        total = None
+        for i in range(MAX_SIDE):
+            a_disc = list_of_action_batches[i]
+            a_cont = list_of_action_batches[MAX_SIDE + i]
+            lp_disc = self.distributions[i].log_prob(a_disc)
+            nav_mask = (a_disc.squeeze(-1).round().long() == NAV_CHOICE).to(lp_disc.dtype)
+            lp_cont = self.distributions[MAX_SIDE + i].log_prob(a_cont)
+            lp = lp_disc + nav_mask * lp_cont
+            total = lp if total is None else total + lp
+        return total
+
+    def entropy(self):
+        entropies = [self.distributions[i].entropy().unsqueeze(dim=1) for i in range(MAX_SIDE)]
+        return torch.cat(entropies, dim=1).sum(dim=1)
+
+
 class CommanderActorCritic(ActorCritic):
     def __init__(self, obs_space, action_space, cfg):
         super().__init__(obs_space, action_space, cfg)
@@ -57,7 +87,8 @@ class CommanderActorCritic(ActorCritic):
         elif name.startswith("inference_proc"):
             torch.set_num_threads(cfg.commander_inference_threads)
         ccfg = load_commander_config(cfg.commander_config)
-        self.net = CommanderNet(ccfg.model, ccfg.d_model, ccfg.n_layers, ccfg.n_heads)
+        self._is_hybrid = ccfg.model == "detr_nav"
+        self.net = _build_net(ccfg)
 
     def device_for_input_tensor(self, input_tensor_name: str) -> torch.device:
         return model_device(self)
@@ -77,7 +108,10 @@ class CommanderActorCritic(ActorCritic):
         result = TensorDict(values=values)
         if values_only:
             return result
-        self.last_action_distribution = get_action_distribution(self.action_space, logits)
+        if self._is_hybrid:
+            self.last_action_distribution = HybridCommanderDistribution(self.action_space, logits)
+        else:
+            self.last_action_distribution = get_action_distribution(self.action_space, logits)
         result["action_logits"] = logits
         self._maybe_sample_actions(sample_actions, result)
         return result
@@ -95,7 +129,7 @@ def make_actor_critic(cfg, obs_space, action_space):
 
 def export_checkpoint(checkpoint_path, out_path, ccfg):
     ck = torch.load(checkpoint_path, map_location="cpu", weights_only=False)
-    net = CommanderNet(ccfg.model, ccfg.d_model, ccfg.n_layers, ccfg.n_heads)
+    net = _build_net(ccfg)
     net.load_state_dict({k[len("net."):]: v for k, v in ck["model"].items() if k.startswith("net.")})
     tmp = out_path + ".tmp"
     save_commander(net, tmp, ck["env_steps"])

@@ -29,16 +29,24 @@ class CommanderConfig:
     p_small: float = 0.8
     formation_style: str = "tactical"
     decision_steps: int = 15  # env steps per decision (15 = 1 s)
-    # reward: per red lost / per blue lost (shot, crash or collision alike), episode end
+    # reward: per red lost / per blue lost (shot, crash or collision alike), optional extra blue friendly collision
+    # penalty, episode end
     r_red_lost: float = 1.0
     r_blue_lost: float = -1.0
+    r_blue_friendly_collision: float = 0.0
     r_win: float = 2.0
     r_loss: float = -2.0
     r_timeout: float = -1.0
+    # navigation (Exp 27: Dubins + V_plan via NavDubinsFollower)
+    nav_enabled: bool = False
+    nav_speed_fps: tuple = (500.0, 1200.0)
+    nav_alt_band_ft: tuple = (6000.0, 35000.0)
+    nav_dpsi_deg: float = 120.0
     # model
-    model: str = "transformer"  # transformer | deepsets
+    model: str = "transformer"  # transformer | deepsets | detr_nav
     d_model: int = 64
     n_layers: int = 2
+    n_dec_layers: int = 3
     n_heads: int = 4
     # PPO (Sample Factory); total_decisions counts commander decisions (= Sample Factory env steps)
     lr: float = 3e-4
@@ -54,8 +62,12 @@ class CommanderConfig:
     notes: str = ""
 
     def __post_init__(self):
-        if self.model not in ("transformer", "deepsets"):
-            raise ValueError(f"model must be transformer or deepsets, got {self.model}")
+        if self.model not in ("transformer", "deepsets", "detr_nav"):
+            raise ValueError(f"model must be transformer, deepsets or detr_nav, got {self.model}")
+        if self.model == "detr_nav":
+            self.nav_enabled = True
+        self.nav_speed_fps = tuple(self.nav_speed_fps)
+        self.nav_alt_band_ft = tuple(self.nav_alt_band_ft)
         if not self.reds:
             raise ValueError("reds: at least one red team")
         for r in self.reds:

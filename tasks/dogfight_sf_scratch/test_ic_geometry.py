@@ -161,6 +161,17 @@ def test_exp24_9f_g996_is_24_9f_with_only_gamma_changed():
     assert load_experiment_config(name, eval_only=True).gamma == 0.996
 
 
+def test_exp24_9f_c1_is_24_9f_with_only_consecutive_changed():
+    read = lambda n: yaml.safe_load((CONFIG_DIR / f"{n}.yaml").read_text(encoding="utf-8"))
+    name = "exp24_9f_c1_stage1_4_pfsp_switch_rollback_t0"
+    f, c = read("exp24_9f_stage1_4_pfsp_switch_rollback_t0"), read(name)
+    assert {k for k in set(f) | set(c) if f.get(k) != c.get(k)} == {"name", "notes", "rollback"}
+    assert {k for k in set(f["rollback"]) | set(c["rollback"]) if f["rollback"].get(k) != c["rollback"].get(k)} == {"consecutive"}
+    assert c["name"] == name
+    params = rollback_runner.make_params(c["rollback"], c["league_snapshot_freq"], c["total_timesteps"], 0)
+    assert (params.consecutive, params.threshold, params.end_step, params.max_total_slices) == (1, 0.0, 20, 100)
+
+
 if __name__ == "__main__":
     tests = [(n, f) for n, f in list(globals().items()) if n.startswith("test_") and callable(f)]
     for n, f in tests:

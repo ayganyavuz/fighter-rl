@@ -141,6 +141,17 @@ def test_exp24_9f_is_24_9e_with_threshold_0_and_a_500m_budget():
     assert (params.threshold, params.end_step, params.max_total_slices) == (0.0, 20, 100)
 
 
+def test_the_gamma_arms_are_24_9a_with_only_gamma_changed():
+    read = lambda n: yaml.safe_load((CONFIG_DIR / f"{n}.yaml").read_text(encoding="utf-8"))
+    a = read(ARMS[0])
+    for tag, gamma in (("g996", 0.996), ("g999", 0.999)):
+        name = f"exp24_9a_{tag}_stage1_4_plain"
+        c = read(name)
+        assert {k for k in set(a) | set(c) if a.get(k) != c.get(k)} == {"name", "notes", "gamma"}
+        assert c["gamma"] == gamma and a["gamma"] == 0.99 and c["name"] == name
+        assert load_experiment_config(name, eval_only=True).gamma == gamma
+
+
 if __name__ == "__main__":
     tests = [(n, f) for n, f in list(globals().items()) if n.startswith("test_") and callable(f)]
     for n, f in tests:

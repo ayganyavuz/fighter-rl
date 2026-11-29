@@ -219,3 +219,7 @@ ama koşunun en kötüsü (%42). Değişiklikler (kural kodu, `rollback_policy.p
   Testler: `test_rollback_runner.py` (13).
 - **Hypothesis** ve ölçüt: EXPERIMENTS.md, Exp 24.8.3. Doğrulanacak: skorun E22 win ile korelasyonu (X3 sonrası, dilimler üzerinde)
   0.4'ün üstüne çıkıyor mu; tetikler kötü E22 snapshot'larına mı denk geliyor.
+
+## 11. Exp 24.9f: eşik 0
+
+`threshold: 0` artık geçerli: skor referansın altındaysa dilim "bad", eşitse "good" (eşik > 0 iken kural değişmedi: skor <= referans - eşik). Bütçe 500M (100 dilim); diğer kurallar, skor ve held-out rakipler Exp 24.9e ile aynı.

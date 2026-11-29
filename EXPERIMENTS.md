@@ -3337,7 +3337,7 @@ Disproved if the commander does not beat the rule-based assigner by more than th
 
 ### Exp 24.9: randomised start geometry; five league arms (`exp24_9{a,b,c,d,e}`)
 
-**Status:** designed with the user 2026-11-27, code, configs and tests done (`test_ic_geometry.py` 7), not launched when this was written.
+**Status:** run and evaluated 2026-11-27 / 28 (jobs 574177-574181, all completed); hypothesis not supported (see Verdict). Designed with the user 2026-11-27, `test_ic_geometry.py` 7.
 
 **Why:** the fixed defensive start (opponent about 7300 ft dead astern, nose within 15 deg) is close to decided against a strong opponent: the 24.8.3 final loses 24 of 25 of them to E22@100 (1 crash) and wins 25 of 25 from the mirror position; 40% of the training starts since 24.6 were defensive. A local probe (2026-11-27, 40 episodes per cell, finals of 24.4b / 24.7) showed that range matters most: the defender's losses against E22@100 go from 95-98% at 7300 ft to 30-32% at 14600 ft; turning the attacker's nose 30-60 deg off changes little.
 
@@ -3370,3 +3370,105 @@ Random starts, altitude and speed spread are unchanged. First check (24.7 final 
 **Hypothesis:** PFSP, switching or the rollbacks each add something over the plain league: measured with the same final evaluation, an arm beats 24.9a by more than 5 points of equal-start win against E22@100 or ends without the late decline 24.9a shows. Side question of the geometry: with starts that can be played, the defensive win share against E22@100 on the new starts rises over training, without the equal-start win on the old starts falling below the 24.8.3 level (62% pooled, 80% final). Disproved if no arm differs from 24.9a by more than 5 points, or the defensive wins do not rise.
 
 **Limits:** one seed per arm (the user's choice): run-to-run differences of 5-10 points were seen before, so only large effects can be read. The start point (Stage 1.2 final) was trained on the old starts. 24.4b and 24.7 are also in 24.9e's score: judge it on the E22@100 and 24.8.3 columns. 24.9 changes the starts and the mix together, so a difference to the earlier runs cannot be assigned to one of them.
+
+**Results** (`eval_results/x4/exp24_9_{A..E}_{old,wide}.{json,md}`, curves `exp24_9_curves.png`; 50 paired episodes per cell, so 100 equal-start episodes per snapshot and opponent; one seed per arm). 24.9e trained 22 slices, 4 judged bad, 1 rollback (at 100M, back to 90M), 3 h 41 min against ~1 h 36 min for the others.
+
+E22@100, equal starts, win / loss / timeout %:
+
+| arm | old starts, 30M..final | old, 80M..final | old, final | new starts, 30M..final | new, final |
+|---|---|---|---|---|---|
+| a plain | 67 / 13 / 20 | 67 / 16 / 17 | 67 / 15 / 18 | 66 / 14 / 21 | 63 / 14 / 23 |
+| b PFSP | 55 / 25 / 19 | 63 / 23 / 14 | 75 / 13 / 12 | 57 / 23 / 20 | 76 / 13 / 11 |
+| c switching | 68 / 11 / 20 | 67 / 9 / 23 | 77 / 9 / 12 | 67 / 12 / 21 | 73 / 10 / 15 |
+| d PFSP + switching | 61 / 13 / 25 | 65 / 8 / 27 | 64 / 10 / 26 | 63 / 14 / 23 | 70 / 8 / 22 |
+| e + rollback | 63 / 15 / 21 | 67 / 13 / 20 | 65 / 10 / 23 | 65 / 14 / 21 | 66 / 13 / 20 |
+
+Equal-start win %, new starts, 30M..final / final:
+
+| arm | 24.8.3 final | 24.4b final | 24.7 final | pursuit bots (all starts, 30M..final) |
+|---|---|---|---|---|
+| a plain | 23 / 40 | 20 / 39 | 25 / 49 | 95.6 |
+| b PFSP | 19 / 31 | 24 / 46 | 27 / 46 | 92.8 |
+| c switching | 16 / 31 | 13 / 33 | 21 / 45 | 93.6 |
+| d PFSP + switching | 16 / 17 | 11 / 13 | 19 / 33 | 95.1 |
+| e + rollback | 16 / 26 | 16 / 28 | 19 / 35 | 94.8 |
+
+Defensive starts, win %, 30M..final: against E22@100 on the new starts a 29, b 24, c 29, d 28, e 25, flat over training (a: 24% at 5M, 30% at the final); on the old starts 1-3% in every arm. Against the 24.8.3 final on the new starts 4-7%.
+
+**Reading:**
+- No arm beats the plain league by more than 5 points of E22@100 win pooled (c +1 on the old starts, the others lower) and the plain arm shows no late decline (90M 80%, final 67%, single snapshots of +-5). Final-snapshot differences (c 77, b 75, a 67) are within the snapshot-to-snapshot swing of one run.
+- PFSP alone is 12 points below the plain arm from 30M..final on E22@100 (it catches up in the last two snapshots); against the held-out finals it is level.
+- Against the other opponents the plain arm is the best or level; d (PFSP + switching) is the weakest at the final.
+- None of the five finals beats the 24.8.3 final head to head (a 40 / 43 and the others 17..31 against 53..73 for it), although it was trained on the fixed starts and the match is played on the new ones.
+- The playable defensive starts did not teach the defence: the defensive win share against E22@100 does not rise over training.
+- Rollback: it acted once, at the very end, so e against d is run-to-run variation, not an effect of rollbacks (E22 pooled 63 / 61, final 65 / 64; bots 80M..final 96 / 90). The score tracked E22@100 this time (r 0.74 over the path, 0.4-0.6 with the step partialled out; 24.8.3: 0.42 and 0.11) and `rollback_best` (90M: 72% E22, 35% against 24.8.3) is better than the e final (65%, 26%); it did not follow the 24.8.3 column beyond the trend.
+- Against the earlier runs on the same old starts (25 episodes then): E22@100 pooled 24.8.3 62 / 25 / 13, 24.4b 72 / 11 / 17; arms a and c 67-68 with fewer losses and more timeouts (20). Final snapshots 64-77 against 80 for 24.8.3; pursuit bots 89-93% against 97% (24.8.3).
+
+**Verdict:** not supported. PFSP, switching and the rollbacks add nothing measurable over the plain league at one seed, and the side hypothesis fails: the defensive win share does not rise on playable starts, so the harsh fixed start alone does not explain why the defence is not learnt (one run per arm, 100M steps). The strongest model remains the 24.8.3 final.
+
+**Pursuit bots per scenario and per 5M** (`eval_results/x4/exp24_9_bots_{old,wide}.png`): random, neutral and offensive starts are won almost everywhere; the weak cell is the old fixed defensive start against `lead_pursuit`, where a late decline does show, which the E22@100 reading above misses: a goes from 72-78% (25M..45M) to 22-46% from 60M, b falls to 10-28% at 65M..80M (final 68%), c to 16-28% from 85M (final 28%); d (final 54%) and e (90% at 90M, final 54%) hold longer. On the new starts the same cell stays flat (a 72-96% from 20M). Not won there means timeout, hardly ever defeat. So "no late decline in the plain arm" holds for E22@100 only; d and e are ahead of a on this one cell (pooled 30M..final: 67, 69 against 49), which the pre-registered criterion (E22@100 win) does not count.
+
+### Exp 24.9f: the rollback arm with threshold 0 (`exp24_9f_stage1_4_pfsp_switch_rollback_t0`)
+
+**Status:** run 2026-11-28 / 29 (job 575454, 6 h 24 min) and evaluated; hypothesis supported at one seed (see Verdict).
+
+**Change against 24.9e:** rollback threshold 2 -> 0 (a score below the reference is bad, an equal one is good; `rollback_policy.py` now accepts 0), `max_total_steps` 300M -> 500M so that frequent rollbacks do not end the run before 100M. League, starts, score (new starts only, defensive weight 1.5), held-out opponents and seed 0 unchanged. No separate control run (the user's choice): 24.9e rolled back once, at 100M, and stands for the run without rollbacks up to 95M.
+
+**Hypothesis:** keeping only the slices that do not fall below the reference gives a better run: in the final evaluation (`slurm_eval_exp24_9.sh`) 24.9f beats 24.9e by more than 5 points of equal-start win against E22@100 pooled over 30M..final (old starts, 24.9e: 63%; new starts: 65%) or with the final model (65% / 66%), without losing on the pursuit bots. Disproved if it stays within 5 points or the budget runs out before 100M. One seed: a difference between e and f also contains run-to-run variation.
+
+**Risks:** the reference never falls, so a lucky high score can make every later slice bad; the run may take two or three 8 h jobs.
+
+**Run:** 41 slices (24.9e: 22), 24 evaluations bad, 10 rollbacks, 1 forced continuation (from a6 s13), 100M reached inside the 500M budget. Final score 50.8 = the best of the path, so `rollback_best` is the final. Of the rollbacks that got past the stuck step: 2 of 5 without a log_std raise, 1 of 3 with +0.2, 1 of 2 with +0.4; the raise moves aileron and elevator only (throttle and rudder are already wider than the -0.6 cap).
+
+**Results** (`eval_results/x4/exp24_9_F_{old,wide}`, curves `exp24_9f_curves.png`; same protocol and arms as 24.9). E22@100 equal starts, win / loss / timeout %:
+
+| arm | old, 30M..final | old, 80M..final | old, final | new, 30M..final | new, final |
+|---|---|---|---|---|---|
+| a plain | 67 / 13 / 20 | 67 / 16 / 17 | 67 / 15 / 18 | 66 / 14 / 21 | 63 / 14 / 23 |
+| d PFSP + switching | 61 / 13 / 25 | 65 / 8 / 27 | 64 / 10 / 26 | 63 / 14 / 23 | 70 / 8 / 22 |
+| e rollback, threshold 2 | 63 / 15 / 21 | 67 / 13 / 20 | 65 / 10 / 23 | 65 / 14 / 21 | 66 / 13 / 20 |
+| f rollback, threshold 0 | 70 / 13 / 17 | 78 / 11 / 11 | 84 / 8 / 8 | 71 / 11 / 17 | 82 / 5 / 13 |
+
+| final model | 24.8.3 final W / L (old; new) | 24.4b final | 24.7 final | defensive vs E22, new, 30M..final W % | pursuit bots, 30M..final W % (old) |
+|---|---|---|---|---|---|
+| a | 42 / 41; 40 / 43 | 39 / 37; 39 / 44 | 48 / 24; 49 / 21 | 29 | 91.0 |
+| e | 26 / 55; 26 / 53 | 23 / 47; 28 / 45 | 31 / 29; 35 / 31 | 25 | 93.2 |
+| f | 43 / 50; 42 / 51 | 50 / 30; 38 / 40 | 63 / 20; 58 / 24 | 38 | 94.9 |
+
+**Reading:**
+- Against E22@100 (never used for a decision) f is ahead of e by 7 (old) / 6 (new) points pooled and 19 / 16 at the final, with fewer timeouts; 80%+ at the final and 71..84% over the last five snapshots. The final's 84% is the highest of the series (24.4b 82%, 24.8.3 80%, those measured with 25 episodes).
+- Against the plain arm the pooled gain is smaller (+3 old, +5 new); the clear difference is in the late snapshots.
+- f's final still does not beat the 24.8.3 final head to head (43 / 50). Its good numbers against 24.4b and 24.7 are not independent: both are in the score f was selected by.
+- The late decline against lead pursuit from the old defensive start is still there (86% at 65M, 40% at 95M, 66% at the final).
+- The score correlates 0.8 with the E22@100 win over the path, but 0.0 / 0.1 once the training step is taken out (e: 0.4); against 24.8.3 it is -0.6 with the step taken out.
+- Run-to-run variation is large: before the first rollback e and f had the same settings and scored 27.5 / 33.4 at 5M and 29.3 / 24.6 at 10M. f also trained nearly twice as many slices.
+
+**Verdict:** supported at one seed: f beats 24.9e by more than 5 points on E22@100 without losing on the bots. Not yet shown: that this is the strict threshold and not the run's luck or the extra compute (a second seed of f, and a comparison at equal compute, would tell).
+
+### Exp 24.9 özeti: altı kol (a..f)
+
+Değerler win / yenilgi / timeout %; tek seed; final eval, hücre başına 50 maç; "eşit" = rastgele + nötr.
+
+**Yeni (rastgele) başlangıçlar, asıl ölçü:**
+
+| kol | E22 eşit, 30M..final | E22 eşit, son model | 24.8.3 finaline karşı eşit, son model | 24.8.3 finaline karşı dört senaryo, son model | E22 savunmadan win %, 30M..final | takipçi bot win %, 30M..final |
+|---|---|---|---|---|---|---|
+| a sade | 66 / 14 / 21 | 63 / 14 / 23 | 40 / 43 / 17 | 45 / 42 / 12 | 29 | 96 |
+| b PFSP | 57 / 23 / 20 | 76 / 13 / 11 | 31 / 57 / 12 | 40 / 50 / 10 | 24 | 93 |
+| c switching | 67 / 12 / 21 | 73 / 12 / 15 | 31 / 53 / 16 | 39 / 48 / 14 | 29 | 94 |
+| d PFSP + switching | 63 / 14 / 23 | 70 / 8 / 22 | 17 / 73 / 10 | 26 / 60 / 13 | 28 | 95 |
+| e + rollback, eşik 2 | 65 / 14 / 21 | 66 / 14 / 20 | 26 / 53 / 21 | 38 / 48 / 14 | 25 | 95 |
+| f + rollback, eşik 0 | 71 / 11 / 17 | 82 / 5 / 13 | 42 / 51 / 7 | 46 / 48 / 6 | 38 | 97 |
+
+**Eski (sabit) başlangıçlar, önceki koşularla kıyas için:**
+
+| kol | E22 eşit, 30M..final | E22 eşit, son model | 24.8.3 finaline karşı eşit, son model | 24.8.3 finaline karşı dört senaryo, son model | E22 savunmadan win %, 30M..final | takipçi bot win %, 30M..final |
+|---|---|---|---|---|---|---|
+| a sade | 67 / 13 / 20 | 67 / 15 / 18 | 42 / 41 / 17 | 46 / 46 / 8 | 2 | 91 |
+| b PFSP | 55 / 25 / 19 | 75 / 13 / 12 | 42 / 50 / 8 | 46 / 50 / 4 | 1 | 91 |
+| c switching | 68 / 11 / 20 | 77 / 11 / 12 | 29 / 57 / 14 | 40 / 54 / 7 | 3 | 89 |
+| d PFSP + switching | 61 / 13 / 25 | 64 / 10 / 26 | 20 / 69 / 11 | 34 / 61 / 6 | 2 | 93 |
+| e + rollback, eşik 2 | 63 / 15 / 21 | 65 / 12 / 23 | 26 / 55 / 19 | 38 / 53 / 10 | 3 | 93 |
+| f + rollback, eşik 0 | 70 / 13 / 17 | 84 / 8 / 8 | 43 / 50 / 7 | 46 / 50 / 4 | 1 | 95 |
+
+Sonuç: f, E22'ye karşı en iyisi (son model %82 yeni, %84 eski); 24.8.3 finaliyle başa baş; diğer beş kol arasında belirgin fark yok. İkinci seed koşulmadı.

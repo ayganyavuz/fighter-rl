@@ -123,21 +123,24 @@ class RelativeAttention(nn.Module):
         self.o_proj = nn.Linear(d, d)
 
     def forward(self, q_in, kv_in, edges, key_pad_mask):
-        """q_in (B, Nq, d), kv_in (B, Nk, d), edges (B, Nq, Nk, edge_dim), key_pad_mask (B, Nk) bool (True=masked)."""
+        """q_in (B, Nq, d), kv_in (B, Nk, d), edges (B, Nq, Nk, edge_dim), key_pad_mask (B, Nk) bool (True=masked).
+        Factored along the small edge_dim (no 5D edge projections materialized):
+          q_i . (W_ke e_ij) = (q_i W_ke) . e_ij,   sum_j attn_ij (W_ve e_ij) = W_ve (sum_j attn_ij e_ij)."""
         B, Nq, _ = q_in.shape
         Nk = kv_in.shape[1]
         H, Dh = self.heads, self.hd
         q = self.q_proj(q_in).view(B, Nq, H, Dh).transpose(1, 2)
         k = self.k_proj(kv_in).view(B, Nk, H, Dh).transpose(1, 2)
         v = self.v_proj(kv_in).view(B, Nk, H, Dh).transpose(1, 2)
-        ke = self.ke_proj(edges).view(B, Nq, Nk, H, Dh).permute(0, 3, 1, 2, 4)
-        ve = self.ve_proj(edges).view(B, Nq, Nk, H, Dh).permute(0, 3, 1, 2, 4)
-        scores = (torch.einsum("bhid,bhjd->bhij", q, k) + torch.einsum("bhid,bhijd->bhij", q, ke)) * self.scale
+        q_e = torch.einsum("bhid,hde->bhie", q, self.ke_proj.weight.view(H, Dh, -1))
+        scores = (torch.matmul(q, k.transpose(-2, -1)) + torch.einsum("bhie,bije->bhij", q_e, edges)) * self.scale
         pad = key_pad_mask.clone()
         pad[pad.all(1), 0] = False  # guard all-padded rows (terminal obs)
         scores = scores.masked_fill(pad[:, None, None, :], NEG)
         attn = torch.softmax(scores, dim=-1)
-        out = torch.einsum("bhij,bhjd->bhid", attn, v) + torch.einsum("bhij,bhijd->bhid", attn, ve)
+        edge_ctx = torch.einsum("bhij,bije->bhie", attn, edges)
+        out_edge = torch.einsum("bhie,hde->bhid", edge_ctx, self.ve_proj.weight.view(H, Dh, -1))
+        out = torch.matmul(attn, v) + out_edge
         return self.o_proj(out.transpose(1, 2).contiguous().view(B, Nq, self.d))
 
 
@@ -214,11 +217,12 @@ class DETRCommanderNet(nn.Module):
         for layer in self.decoder:
             z = layer(z, m_cand, bb_pairs, br_pairs, blue_pad, cand_pad)
         z_out = self.dec_norm(z)
-        # 3. Discrete logits (B, 10, 11): relative dot-product
+        # 3. Discrete logits (B, 10, 11): relative dot-product (factored along PAIR_DIM)
         qa = self.q_act(z_out)
         ka = self.k_act(m_cand)
-        kea = self.ke_act(br_pairs)
-        disc_logits = (torch.einsum("bid,bjd->bij", qa, ka) + torch.einsum("bid,bijd->bij", qa, kea)) * (self.d ** -0.5)
+        qa_e = qa @ self.ke_act.weight  # (B, 10, PAIR_DIM)
+        disc_logits = (torch.matmul(qa, ka.transpose(-2, -1))
+                       + torch.einsum("bie,bije->bij", qa_e, br_pairs)) * (self.d ** -0.5)
         cand_ok = (~cand_pad).unsqueeze(1).expand(B, MAX_SIDE, N_CAND)
         first = torch.zeros_like(cand_ok)
         first[..., 0] = True  # absent/dead blues locked strictly to slot 0 (!= NAV_CHOICE) -> 0 entropy & 0 nav grad

@@ -79,6 +79,7 @@ def make_env(cfg, variant, rules, collision_radius_ft=None, bot_h_protect_m=None
         han_bot_decision_steps=HAN_CODE_DECISION_STEPS if code else None, han_bot_close_attitude=code,
         opp_lock_deg=cfg.opp_lock_deg if opp_lock_deg is None else float(opp_lock_deg),
         proximity_all_aspects=cfg.proximity_all_aspects,
+        ic_geometry=cfg.ic_geometry,  # Exp 24.9: neutral / offensive / defensive of this config (None = the fixed geometry)
         collision_risk=cfg.collision_risk,
         collision_radius_ft=10.0 / 0.3048 if code else (cfg.eval_radius_ft() if collision_radius_ft is None else collision_radius_ft),
         proximity_inner_ft=cfg.proximity_inner_ft, proximity_outer_ft=cfg.proximity_outer_ft,

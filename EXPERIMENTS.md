@@ -2921,7 +2921,7 @@ Deterministic `final_policy.pt` (5 episodes, seeds 0-4): every episode the full 
 
 ### Traj 1.3: one continuous trajectory per episode (`trajs/configs/follow_v4.yaml`)
 
-**Status:** designed with the user 2026-10-25 after watching Traj 1.2; UHEM `a100q`, 20M steps (submission below).
+**Status:** designed with the user 2026-10-25 after watching Traj 1.2; submitted the same day on UHEM `a100q`: worktree `~/fighter-rl-traj1_3` @ `a7f00be`, job 547471 (`trajs/slurm_follow.sh`, CONFIG=follow_v4, 64 workers), **finished 2026-10-25 at 20.45M steps (~19.6k FPS); results below.** Run dir copied to the local `trajs/train_dir/follow_v4/`.
 
 **Why:** the user saw Traj 1.2's policy drift and wait: every 5 s the new plan started on the aircraft, which wiped its error (the risk noted in Traj 1). Confirmed: on one continuous trajectory (below) Traj 1.2's final loses it completely (3 episodes: 26,000-47,000 ft tracking error, all three crash; with the lost rule below it is lost in every episode, 0.20-0.35 reward per step).
 
@@ -2940,6 +2940,23 @@ Reference points: zero actions 0.08 per step (lost in ~10 s; 0.42 with the 5 s r
 Disproved if most episodes still end lost at 20M (the task needs a curriculum, e.g. slower plans or a wider lost limit first).
 
 **Risks:** (a) an untrained policy is lost within ~10 s, so early episodes are short and the learning signal comes from their first seconds only; (b) a segment appended at the end may start in a state the aircraft cannot match (e.g. a sharp turn right after another), since flyability is checked per segment at its own start, not across the joint; (c) 3,000 ft may be too strict or too lax.
+
+**Results (training metrics, stochastic policy, per episode):**
+
+| | 0M | 2.9M | 6.0M | 9.4M | 12.8M | 16.5M | 20.2M |
+|---|---|---|---|---|---|---|---|
+| follow reward per step | 0.33 | 0.29 | 0.30 | 0.30 | 0.32 | 0.33 | 0.42 |
+| tracking error mean (ft) | 1075 | 1143 | 1072 | 1058 | 946 | 869 | 672 |
+| cross-track mean (ft) | 949 | 880 | 564 | 506 | 472 | 369 | 273 |
+| speed / reference speed | 0.99 | 0.91 | 0.86 | 0.88 | 0.91 | 0.93 | 0.96 |
+| KCAS mean | 401 | 361 | 345 | 353 | 372 | 383 | 386 |
+| lost | 100% | 100% | 100% | 100% | 99% | 98% | 71% |
+| full 180 s | 0% | 0% | 0% | 0% | 0% | 0% | 29% |
+| episode length (steps) | 134 | 187 | 238 | 320 | 479 | 883 | 1514 |
+
+Deterministic `final_policy.pt` (5 episodes, seeds 0-4): 2 full episodes (reward per step 0.55-0.67, tracking error 316-395 ft, max < 1,000 ft), 3 lost (after a mean error of 480-1,299 ft); speed / reference speed 0.98-1.00 except one 1.19, 341-435 KCAS.
+
+**Verdict:** (a) not met at 20M: 71% of the episodes still end lost (hypothesis < 10%), 29% fly the full 180 s; by its own wording the hypothesis is disproved at 20M. But the curve is not flat, it is accelerating: the episode length doubles every ~3.5M steps from ~10M on (320 -> 479 -> 883 -> 1514), lost falls from 98% to 71% over the last ~4M steps, cross-track 949 -> 273 ft. The first ~10M steps were spent learning to stay near the trajectory for longer than ~10 s (risk (a)). (b) not met (0.42 / 672 ft per step overall, the full episodes 0.55-0.67 / 316-395 ft). (c) KCAS met (386), speed ratio 0.96 at the end. Next: continue the same run (its checkpoint) to ~50M steps; if it stalls, a curriculum (wider lost limit / slower plans first).
 
 ### Exp 25: team curriculum 1v1 -> 3v3 from E24.3@50M, presented-area rule in the team env (`exp25_team_t{1..4}`)
 
@@ -3593,3 +3610,50 @@ The best-score model (90M a9, `rollback_best.pt`; the final one is the 100M slic
 Supported if (1), (2) and (3) all hold.
 
 **Limits:** one seed; final-model cells move by about 15 points, so a small gain cannot be told from noise. In f 24 of 41 slices were below the reference, so this rule rolls back much more often and also selects on lucky evaluations; E24.8.3 and E22 are outside the score and are the judges.
+
+### Exp 27: Relative-Attention DETR commander with Engage + Dubins Navigation (`commander/configs/exp27_detr_nav.yaml`)
+
+**Status:** designed with the user 2026-11-30; not implemented yet. Builds on Exp 26's commander stack (`tasks/dogfight_sf_scratch/commander/`) and `trajs/` (`SplineFollower` with `dubins`, verified visually by the user via `trajs.fly --rep dubins --rule random`).
+
+**Why:** Exp 26's transformer and DeepSets both reached ~0.82-0.83 stochastic training win rate over 10M decisions, but left four structural gaps:
+1. `(blue, red)` pair features (`ata_b`, `ata_r`, closure, `is_current_target`, `on_target`, `kill_ctr`) never entered the transformer — only the post-encoder pointer MLP saw them, so the transformer could not reason over assignments or kill progress across layers.
+2. No blue-blue pairwise features were given, and `cmd/blue_friendly_collisions` plateaued at ~0.10/episode in both runs (0.097 transformer, 0.104 DeepSets at 10M; ~1 in 10 episodes).
+3. Two of the four red teams (`E24.3@50M`, `bots`) were blind to their teammates (`cmd/red_friendly_collisions` ~0.36-0.40/episode), leaving the Exp 25 red-red collision exploit open.
+4. The commander could only assign engagement targets, with no navigation / positioning task (flank, climb, extend, disengage).
+
+**Setup:**
+- **Decisions & hybrid action space (`decision_steps = 15`, 1 Hz):** for each living blue `i`:
+  - **Discrete (`11` choices):** `0..9` = Engage red `j` (frozen Exp 25 T4, deterministic), `10` = Navigation (`SplineFollower(rep="dubins", shoot=False)` with a `V_plan` speed P-controller).
+  - **Continuous (`P = 5`, active only when `a_disc[i] == 10`):** `[range, az, el, dpsi, V_plan]` mapped from `[-1, 1]^5`:
+    - Dubins goal altitude clipped to `[6000, 35000] ft` (prevents exploration crashes), `dpsi` bounded to `[-120, +120] deg` (reduces spurious 360 deg CCC loops).
+    - `V_plan` in `[500, 1200] ft/s` TAS (`SplineFollower` autothrottle P-controller; Dubins turn radius built at `max(V_me, V_plan)`).
+  - Every `10` decision builds a fresh Dubins trajectory from the aircraft's current state; while navigating, that blue has no designated red target (`is_current_target = 0` for all reds, `on_target` decremented accordingly).
+- **Observation:**
+  - Aircraft tokens (`20 x 14`): Exp 26's 12 features + `is_navigating` (0/1) + `task_age` (time spent in current target/task, normalised; 0 for reds).
+  - `(blue, red)` pair matrix `E_br` (`10 x 11 x 10`): Exp 26's 10 pair features + zero column for the `[NAV]` candidate.
+  - `(blue, blue)` pair matrix `E_bb` (`10 x 10 x 4`): `[d / 1e5, log(d / 1000) / 5, closure / 2000, d_alt / 2e4]` (0 on the diagonal).
+  - Masks: `blue_present (10)`, `red_alive (10)`.
+- **Architecture (pure Relative-Attention DETR, `d = 64`, `4 heads`, ~280k params):**
+  - **Encoder (2 layers, pre-LN self-attention):** `20` aircraft tokens (`Linear(14 -> 64)`) + `1` learnable `[NAV]` token -> `M_blue (10)`, `M_red (10)`, `M_nav (1)`. Dead/absent aircraft masked; `[NAV]` always unmasked.
+  - **Decoder (3 layers, pre-LN):** initial queries `Z_0 = M_blue`, candidate memory `M_cand = [M_red, M_nav] (11)`:
+    1. **Relative Self-Attention (`blue <-> blue`):** `E_bb` injected into both `Key` and `Value` (`K_ij = k_j + W_ke e_ij`, `V_ij = v_j + W_ve e_ij`).
+    2. **Relative Cross-Attention (`blue -> [M_red, M_nav]`):** `E_br` injected into both `Key` and `Value`.
+    3. **FFN (`64 -> 128 -> 64`)**.
+  - **Output heads (from `Z_out`):**
+    - Discrete logits `(B, 10, 11)`: relative dot-product `Q(Z_out) . (K(M_cand) + W_ke(E_br)) / sqrt(64)` (no separate pointer MLP); dead/absent reds masked to `-1e9`, absent blues fixed to one valid slot.
+    - Continuous navigation head `(B, 10, 5)`: `MLP(64 -> 64 -> 5)` (small last-layer init `gain = 0.01`) + learnable state-independent `log_std` clamped to `[-2.0, 0.5]`.
+    - Value head `(B,)`: `MLP(128 -> 64 -> 1)` from masked mean of `Z_out` and masked mean of `M_red`.
+- **Conditional hybrid PPO (Sample Factory, synchronous):** Exp 26 PPO recipe (`256` envs x `64` decisions, batch `4096`, `4` epochs, lr `3e-4`, gamma `0.995`, GAE `0.95`, `10M` decisions). Continuous `log_prob` masked by `alive & (a_disc == 10)`; entropy bonus (`ent_coef = 0.003`) applied **only to the discrete head `H_disc`** (prevents free-entropy drift toward Navigation).
+- **Red teams (Option A — team-aware fixed reds only):** uniform over `T4` (`e25_t4_final.pt`), `T3` (`e25_t3_final.pt`), and `E22@100M` (`e22_100M.pt`), all loaded with `kind: league` (team inputs intact, rule-based 10-20 s target assigner). Blind reds (`E24.3@50M`, `bots`) removed from training and kept for separate evaluation only. Sizes and starts as Exp 26 (`1-6` p 0.8, `7-10` p 0.2, tactical formations).
+- **Reward:** Exp 26 (`+1` red lost, `-1` blue lost, `+2` win, `-2` loss, `-1` timeout) + **`-1.0` extra penalty per blue friendly collision** (total `-3.0` per blue-blue collision).
+- **New metrics:** `cmd/nav_share`, `cmd/nav_age_mean`, `cmd/target_switch_rate` (plus all Exp 26 `cmd/*` metrics).
+
+**Hypothesis:** injecting relative geometry (`E_br`, `E_bb`) into a 3-layer DETR decoder, adding Dubins Navigation (`SplineFollower`), training exclusively against team-aware reds, and penalising blue friendly collisions improves tactical team performance and safety over Exp 26:
+- (a) against the team-aware reds (`T4`, `T3`, `E22@100M`) on paired starts up to 10v10, Exp 27 beats both the rule-based assigner (by >= 8 points) and Exp 26's transformer (by >= 3 points), with the largest gain in even and outnumbered scenarios;
+- (b) `cmd/blue_friendly_collisions` drops clearly below Exp 26's ~0.10/episode (target < 0.04/episode) without collapsing aggression (timeouts < 5%);
+- (c) the commander genuinely uses Navigation (`cmd/nav_share` > 5% and < 60% at convergence) and an ablation masking out Navigation at eval time hurts its win rate.
+Disproved if Exp 27 does not beat Exp 26's transformer against `T4` / `T3`, if blue friendly collisions stay near ~0.10/episode, or if Navigation collapses to ~0% usage (or hurts performance when used).
+
+**Risks:** (a) `SplineFollower` does not avoid collisions or shoot; poorly timed Navigation decisions near enemies or teammates may cause extra losses or push the policy to abandon `10` early; (b) `V_plan = 500 ft/s` TAS at high altitude (~25-35k ft) is low KCAS (~185-200 kts) and may approach stall limits in turns if `n_max` drops; (c) 1 s replanning of Dubins may cause trajectory chattering if `task_age` is not enough to stabilise decisions; (d) custom hybrid `ActionDistribution` with conditional masking in Sample Factory must be unit-tested for exact `log_prob`, entropy, and gradient masking.
+
+**Evaluation plan:** deterministic `eval_team` on paired starts (1v1-10v10) comparing Rule-based T4, Exp 26 Transformer, Exp 26 DeepSets, and Exp 27 DETR-Nav (plus Exp 27 with Navigation masked out as an ablation) across team-aware reds (`T4`, `T3`, `E22@100M`) and separately against blind reds (`E24.3@50M`, `bots`), reporting win rate, blue/red friendly collisions, `nav_share`, and `target_switch_rate`.

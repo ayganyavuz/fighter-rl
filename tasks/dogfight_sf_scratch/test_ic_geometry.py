@@ -152,6 +152,15 @@ def test_the_gamma_arms_are_24_9a_with_only_gamma_changed():
         assert load_experiment_config(name, eval_only=True).gamma == gamma
 
 
+def test_exp24_9f_g996_is_24_9f_with_only_gamma_changed():
+    read = lambda n: yaml.safe_load((CONFIG_DIR / f"{n}.yaml").read_text(encoding="utf-8"))
+    name = "exp24_9f_g996_stage1_4_pfsp_switch_rollback_t0"
+    f, g = read("exp24_9f_stage1_4_pfsp_switch_rollback_t0"), read(name)
+    assert {k for k in set(f) | set(g) if f.get(k) != g.get(k)} == {"name", "notes", "gamma"}
+    assert g["gamma"] == 0.996 and g["name"] == name
+    assert load_experiment_config(name, eval_only=True).gamma == 0.996
+
+
 if __name__ == "__main__":
     tests = [(n, f) for n, f in list(globals().items()) if n.startswith("test_") and callable(f)]
     for n, f in tests:

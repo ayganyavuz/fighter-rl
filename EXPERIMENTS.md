@@ -3550,3 +3550,18 @@ Question: why does every league variant stop at about the same level? Measured o
 - **0.999: fails**, worse than `a` against E22 and the bots and far more timeouts. The logs fit shaping farming: close behind, `wez_reward` + `offensive_reward` per episode (~1450) far above the +300 of a kill, long episodes. Reading from the logs, no episode replayed. 0.996 shows a small rise of the same two terms.
 - The plateau diagnosis (discounting) holds in part: a longer horizon removes much of the passivity, and too long a horizon lets the shaping rewards dominate.
 - Against `f` (rollback, 4x the compute): 0.996 is better in the defensive cells (both opponents) and level at the final model against E22 equal; `f` is better against the later league finals.
+
+### Exp 24.9f-g996: 24.9f with gamma 0.996 (`exp24_9f_g996_stage1_4_pfsp_switch_rollback_t0`)
+
+**Status:** designed with the user 2026-11-29, config and test done, not launched when this was written.
+
+**Change against 24.9f:** `gamma` 0.99 -> 0.996. Everything else the same: PFSP, switching, rollback with threshold 0, rollback score and held-out opponents (E24.4b / E24.7 finals), Stage 1.2 final start, seed 0, 100M steps kept (up to 500M trained).
+
+**Hypothesis:** the two effects that were positive so far add up: the better defence of gamma 0.996 (24.9a-gamma) and the strength of 24.9f against the later league finals. In the final evaluation (`slurm_eval_exp24_9.sh`, new starts unless said):
+- (1) defence, pooled 30M..final: win share against `lead_pursuit` in the old fixed defensive start above 87% (f 72, plain 0.996: 91), or defensive-start win share against E22@100 above 45% (f 38, plain 0.996: 44);
+- (2) pooled 30M..final equal-start win against E22@100 not below 64% (f 71);
+- (3) final model, mean equal-start win over the E24.4b, E24.7 and E24.8.3 finals at least 39% (f 46, a 43, plain 0.996: 28).
+
+Supported if (1), (2) and (3) all hold. If (1) holds and (3) fails, rollback does not repair the weakness of 0.996 against these opponents; if (1) fails, the gain of the longer horizon does not survive the league additions.
+
+**Limits:** one seed. The rollback score uses the E24.4b and E24.7 finals, so against these two f and this run are selected on the opponent they are tested with (a and the plain 0.996 are not); E24.8.3 is outside the score. Final-model cells move by about 15 points between arms of the same objective.

@@ -172,6 +172,14 @@ def test_exp24_9f_c1_is_24_9f_with_only_consecutive_changed():
     assert (params.consecutive, params.threshold, params.end_step, params.max_total_slices) == (1, 0.0, 20, 100)
 
 
+def test_exp24_9f_c1s1_is_24_9f_c1_under_another_name():
+    read = lambda n: yaml.safe_load((CONFIG_DIR / f"{n}.yaml").read_text(encoding="utf-8"))
+    name = "exp24_9f_c1s1_stage1_4_pfsp_switch_rollback_t0"
+    c, s = read("exp24_9f_c1_stage1_4_pfsp_switch_rollback_t0"), read(name)
+    assert {k for k in set(c) | set(s) if c.get(k) != s.get(k)} == {"name", "notes"}
+    assert s["name"] == name
+
+
 if __name__ == "__main__":
     tests = [(n, f) for n, f in list(globals().items()) if n.startswith("test_") and callable(f)]
     for n, f in tests:

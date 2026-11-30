@@ -4,6 +4,9 @@ Durum: **tasarım onaylandı, kod yazıldı ve yerelde birim testlendi (kural mo
 ile). Sample Factory tarafı (`train.py --sliced / --resume`) henüz hiç çalıştırılmadı: cluster'da küçük bir duman testi şart
 (bölüm 9).** Bu belge kuralların tek kaynağıdır; kodla çelişen bir şey çıkarsa önce belge güncellenir.
 
+> **Güncel kurallar bölüm 13'tedir (nihai algoritma, 2026-11-30).** Bölüm 1–11 tasarımın geçmişidir; oradaki eşik 5 / 2
+> ve "art arda 2 kötü eval" artık geçerli değildir. Denenen sürümler ve sonuçları bölüm 12'dedir.
+
 ## 1. Amaç
 
 Lig eğitiminde ~40–70M adım arasında görülen **geç evre sürüklenmesini** (pasiflik, timeout artışı, bota ve E22'ye karşı
@@ -223,3 +226,68 @@ ama koşunun en kötüsü (%42). Değişiklikler (kural kodu, `rollback_policy.p
 ## 11. Exp 24.9f: eşik 0
 
 `threshold: 0` artık geçerli: skor referansın altındaysa dilim "bad", eşitse "good" (eşik > 0 iken kural değişmedi: skor <= referans - eşik). Bütçe 500M (100 dilim); diğer kurallar, skor ve held-out rakipler Exp 24.9e ile aynı.
+
+## 12. Denenenler ve sonuçları
+
+Her satır bir koşudur. Ayrıntı ve ham tablolar: EXPERIMENTS.md (Exp 24.8 – 24.9f-c1s1). W = galibiyet %.
+
+### 12.1 İlk sürümler (eski sabit başlangıçlar, E22@100'e karşı eşit başlangıç, 50 bölüm/snapshot)
+
+| koşu | kurallar | dilim / rollback / zorla | 30M..95M W | son model W | ne öğrendik |
+|---|---|---|---|---|---|
+| 24.8, 1. koşu | eşik 5, ardışık 2, skor: S1.2 + iki bot; zorla devamda referans düşüyordu | 31 dilim | 55 | 64 | Sürüklenme geçilemedi; referansın düşmesi hataydı, düzeltildi |
+| 24.8, 2. koşu | düzeltilmiş kural | 20 / 0 / 0 | 62 | 64 | Hiç tetiklemedi; skor E22 tarafını görmüyor (korelasyon 0.18) |
+| 24.8.3 | eşik 2, iki held-out rakip, 150 bölüm, savunma ağırlığı 1.5 | 49 / 14 / 1 | 60 | 80 | Son model iyi, ama skor model seçici olarak zayıf; kazancın rollback'ten geldiği gösterilemedi |
+
+### 12.2 Yeni (rastgele) başlangıçlar, PFSP + opponent switching ile
+
+Hepsi 100M tutulan adım, aynı final eval (50 eşleştirilmiş bölüm). "3 final": 24.4b, 24.7 ve 24.8.3 finallerine karşı eşit
+başlangıç W ortalaması (24.4b ve 24.7 skorun içinde, 24.8.3 dışında).
+
+| koşu | kural farkı | dilim / rollback / zorla | E22 eşit, 30M..final / son | E22 savunma, 30M..final / son | 3 final, son |
+|---|---|---|---|---|---|
+| a (karşılaştırma) | rollback yok, PFSP ve switching de yok | – | 66 / 63 | 29 / 30 | 43 |
+| e | eşik 2, ardışık 2 | 22 / 1 / 0 | 65 / 66 | 25 / 30 | 30 |
+| f | eşik 0, ardışık 2 | 41 / 10 / 1 | 71 / 82 | 38 / 40 | 46 |
+| f + gamma 0.996 | eşik 0, ardışık 2, uzun ufuk | 40 / 10 / 0 | 70 / 77 | 33 / 34 | 24 |
+| f_c1, seed 0 | eşik 0, **ardışık 1** | 40 / 20 / 3 | 65 / 86 | 26 / 24 | 48 |
+| f_c1, seed 1 | eşik 0, **ardışık 1** | 36 / 15 / 3 | 70 / 88 | 38 / 50 | 53 |
+
+Okuma:
+- **Eşik 2 → 0:** e'de rollback yalnız bir kez çalıştı. f, e'den E22'ye karşı 6 (30M..final) ve 16 (son model) puan önde; tek
+  seed ve neredeyse iki kat hesap.
+- **Gamma 0.996:** savunma kazancı lig eklemeleriyle büyük ölçüde kayboldu, lig finallerine karşı belirgin kötü. Alınmadı.
+- **Ardışık 2 → 1:** iki seed'de de lig finallerine karşı f'nin önünde (E24.8.3'e karşı 30M..final: f 17, seed 0: 26, seed 1: 22),
+  son modelde fark küçük (46'ya 48 ve 53). Savunma seed'e bağlı (26 / 38, f 38): seed 0'ın zayıf savunması tekrarlanmadı.
+  Önceden yazılan üç ölçüt (24.8.3 finaline karşı >= 52, E22 eşit >= 66, E22 savunma >= 38) seed 0'da 0/3, seed 1'de 2/3
+  tuttu. Bedeli: rollback sayısı 1.5–2 kat.
+- **log_std artırımı:** 24.8'de görünür bir etkisi olmadı; f'de takılmayı geçen rollback'ler artırımlı ve artırımsız denemelere
+  dağıldı. Zararı da görülmedi, kuralda kaldı.
+
+## 13. Nihai algoritma
+
+**Seçim: eşik 0 ve tek kötü dilimde rollback** (`configs/exp24_9f_c1_stage1_4_pfsp_switch_rollback_t0.yaml`; ikinci seed
+`..._c1s1_...`, `SEED=1`).
+
+1. Eğitim 5M'lik dilimlerle yapılır (PFSP + opponent switching ligi).
+2. Her dilim sonunda snapshot değerlendirilir: S1.2 başlangıç politikası, pure ve lead pursuit botları, E24.4b ve E24.7
+   finalleri (held-out, havuza girmez); eşit ve savunma başlangıç grupları; rakip ve başlangıç kümesi başına 150 bölüm,
+   eşleştirilmiş seed. Skor = ağırlıklı ortalama (W % − timeout %), savunma gruplarının ağırlığı 1.5.
+3. Referans = o ana kadarki en iyi 3 **iyi** skorun ortalaması (3'ten azsa olanların ortalaması). İlk dilim her zaman iyidir.
+4. Skor < referans ise dilim kötüdür ve **hemen** rollback yapılır (eşit skor iyidir).
+5. Rollback: son iyi dilimin checkpoint'i (ağırlık, optimizer, adım), rakip havuzu ve PFSP durumu geri yüklenir; yeni seed.
+   Aynı takılma noktasında 2. ve 3. denemede `log_std` +0.2 / +0.4 (boyut başına tavan −0.6).
+6. 3 hak bitince zorla devam: o noktadaki denemelerin en iyisinden sürülür; referans düşmez.
+7. 100M tutulan adımda ya da toplam 500M eğitilen adımda durur. Çıktılar: `final_policy.pt` ve `rollback_best.pt`.
+
+Önerilen model: seed 1 koşusunun `final_policy.pt`'si.
+
+**Kanıtın sınırı:** ardışık 1'in ardışık 2'den iyi olduğu kesin değildir. f tek seed'dir, son model hücreleri ±15 puan oynar ve
+skordaki rakiplerin ikisi (E24.4b, E24.7) lig kıyasında da kullanılır. Tek tutarlı bulgu, iki seed'de de lig finallerine karşı
+küçük kazançtır.
+
+**Bilinen kenar durumlar:**
+- Son adımda zorla devam olursa koşu bir dilim fazla eğitir (tetik kontrolü, "son adım" kontrolünden önce gelir). Seed 1'de
+  oldu: final model 105M'dedir. Kod düzeltilmedi.
+- 3 iyi dilim birikene kadar referans tek ya da iki ölçüme dayanır; ilk skor şanslı yüksekse eğitim başta sık geri sarar
+  (seed 1'de 10M–15M'de görüldü, sonra aşıldı).

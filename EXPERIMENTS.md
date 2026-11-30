@@ -3598,7 +3598,7 @@ The best-score model (90M a9, `rollback_best.pt`; the final one is the 100M slic
 
 ### Exp 24.9f-c1: 24.9f with rollback after one bad slice (`exp24_9f_c1_stage1_4_pfsp_switch_rollback_t0`)
 
-**Status:** designed with the user 2026-11-30, config and test done, not launched when this was written.
+**Status:** done 2026-11-30; 40 slices, 20 rollbacks, 3 forced; eval `eval_results/x4/exp24_9_FC1_*`. Results with the second seed below (24.9f-c1s1).
 
 **Change against 24.9f:** `rollback.consecutive` 2 -> 1. Everything else the same (gamma 0.99, threshold 0, 3 rollbacks per stuck point, 500M budget, seed 0).
 
@@ -3610,6 +3610,30 @@ The best-score model (90M a9, `rollback_best.pt`; the final one is the 100M slic
 Supported if (1), (2) and (3) all hold.
 
 **Limits:** one seed; final-model cells move by about 15 points, so a small gain cannot be told from noise. In f 24 of 41 slices were below the reference, so this rule rolls back much more often and also selects on lucky evaluations; E24.8.3 and E22 are outside the score and are the judges.
+
+### Exp 24.9f-c1s1: 24.9f-c1 with a second seed (`exp24_9f_c1s1_stage1_4_pfsp_switch_rollback_t0`)
+
+**Status:** done 2026-11-30 (`SEED=1`); 36 slices, 15 rollbacks, 3 forced; eval `eval_results/x4/exp24_9_FC1S1_*`. A forced continuation at the last step trained one extra slice: the final model is at 105M (f and c1: 100M).
+
+**Change against 24.9f-c1:** the seed only (0 -> 1).
+
+**Hypothesis:** the weak defence of 24.9f-c1 during training (last slices: win share of the defensive groups 10, 24.9f 20) is bad luck of one seed and not an effect of the rule. In the rollback log, mean defensive-group win over the slices of the final path from 80M to 100M: supported if at least 15, rejected if 12 or less. The final evaluation is judged against the three criteria of 24.9f-c1.
+
+**Limits:** two seeds of the rule against one seed of 24.9f; 24.9f is not repeated, so a difference between the rule and 24.9f cannot be separated from the luck of 24.9f's seed.
+
+**Results** (final eval, new starts, W %; equal starts unless said):
+
+| | f | c1 (seed 0) | c1s1 (seed 1) |
+|---|---|---|---|
+| E22, final | 82 | 86 | 88 |
+| E22 defensive start, final | 40 | 24 | 50 |
+| mean over E24.4b / E24.7 / E24.8.3 finals, final | 46 | 48 | 53 |
+| (1) E24.8.3, final (>= 52) | 42 | 45: no | 48: no |
+| (2) E22, 30M..final (>= 66) | 71 | 65: no | 70: yes |
+| (3) E22 defensive start, 30M..final (>= 38) | 38 | 26: no | 38: yes |
+| E24.8.3, 30M..final | 17 | 26 | 22 |
+
+**Verdict:** the three criteria fail for c1 (0 of 3) and c1s1 (2 of 3). The seed 1 hypothesis is supported, barely (defensive-group win 80M..100M: 15.07, bar 15): the weak defence of c1 was the seed. Both seeds are above f against the later league finals, but by little in the final model; one seed of f, final cells move by about 15 points.
 
 ### Exp 27: Relative-Attention DETR commander with Engage + Dubins Navigation (`commander/configs/exp27_detr_nav.yaml`)
 

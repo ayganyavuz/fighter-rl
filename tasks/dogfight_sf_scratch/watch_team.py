@@ -102,6 +102,7 @@ def main():
     team_cfg = dict(cfg.team)
     zero = team_zeroes_inputs(team_cfg)
     del team_cfg["zero_team_inputs"]
+    team_cfg.pop("red_history", None)  # the viewer flies its own pool, the earlier stages' pools may not be here
     scenarios, weights = parse_scenarios(team_cfg.pop("scenarios"), MAX_SIDE, MAX_SIDE)
     if args.scenario:
         scenarios, weights = parse_scenarios({args.scenario: 1.0}, MAX_SIDE, MAX_SIDE)
@@ -109,6 +110,7 @@ def main():
         team_cfg["red_mix"] = {args.red_kind: 1.0}
     if args.red_anchor:
         team_cfg["red_mix"], team_cfg["red_anchor_paths"] = {"anchors": 1.0}, [args.red_anchor]
+        team_cfg["red_team_anchor_paths"], team_cfg["red_single_anchor_paths"] = [], []
     team_cfg["red_deterministic"] = args.deterministic
     if args.ic_kind:
         team_cfg["ic_mix"] = {args.ic_kind: 1.0}

@@ -9,8 +9,12 @@ target and red team meets the same starts).
 
 A target path ending in ":zero" is a 1v1 policy entering a team setup: its extra enemy / friend input weights are
 zeroed (team_start_policy), as the learner's own start. A red team is one checkpoint flying every red aircraft
-(deterministic, team_start_policy as the training anchors) or "bots=<a,b,...>" (pursuit = pure_pursuit,lead_pursuit;
-each red draws one). Rules are the config's (kill rule, lock, team rewards); collisions at its evaluation radius.
+(deterministic) or "bots=<a,b,...>" (pursuit = pure_pursuit,lead_pursuit; each red draws one). A red checkpoint is
+taken as a 1v1 policy (team inputs zeroed, team_start_policy) unless its path ends in ":team" (team-trained, flown as it
+is). Rules are the config's (kill rule, lock, team rewards); collisions at its evaluation radius.
+
+"Clean win" is the win share without the episodes in which two reds collided with each other: a lower bound of what the
+blues did themselves.
 """
 
 import argparse
@@ -60,8 +64,10 @@ def make_env(cfg, scenario, kind, red):
     if red.startswith("bots="):
         behaviors = BOT_SETS.get(red[5:], red[5:].split(","))
         return TeamDogfightEnv(n_blue=nb, n_red=nr, red_mix={"bots": 1.0}, scripted_behaviors=behaviors, **kw)
-    return TeamDogfightEnv(n_blue=nb, n_red=nr, red_anchor_paths=[red], red_mix={"anchors": 1.0},
-                           scripted_behaviors=cfg.scripted_behaviors, **kw)
+    path, as_is = (red[:-len(":team")], True) if red.endswith(":team") else (red, False)
+    anchors = {"red_team_anchor_paths" if as_is else "red_anchor_paths": [path]}
+    return TeamDogfightEnv(n_blue=nb, n_red=nr, red_mix={"anchors": 1.0}, scripted_behaviors=cfg.scripted_behaviors,
+                           **anchors, **kw)
 
 
 _POLICIES = {}
@@ -108,6 +114,7 @@ def run_cell(task):
     pol = blue_policy(target, cfg.temporal_stack_lags or DEFAULT_LAGS)
     nb, nr = env.n_blue, env.n_red
     outcomes, sums, lens, events = Counter(), Counter(), [], []
+    red_coll_episodes = red_coll_wins = 0
     for ep in range(n):
         s = zlib.crc32(f"{seed}|{scenario}|{kind}|{ep}".encode()) & 0x7FFFFFFF
         np.random.seed(s)
@@ -142,11 +149,15 @@ def run_cell(task):
         if oc == "draw" and st["blue_lost"] < nb and st["red_lost"] < nr:
             oc = "timeout"
         outcomes[oc] += 1
+        if st.get("red_friendly_collisions", 0) > 0:
+            red_coll_episodes += 1
+            red_coll_wins += oc == "win"
         sums.update({k: st.get(k, 0) for k in STATS})
         lens.append(steps / 15.0)
     env.close()
     out = {"target": target, "red": red, "scenario": scenario, "kind": kind, "n": n, "outcomes": dict(outcomes),
-           "sums": dict(sums), "mean_s": float(np.mean(lens))}
+           "sums": dict(sums), "mean_s": float(np.mean(lens)), "red_coll_episodes": red_coll_episodes,
+           "red_coll_wins": int(red_coll_wins)}
     if log:
         out["collision_events"] = events
     return out
@@ -183,6 +194,16 @@ def _agg(cells):
     return oc, su, n
 
 
+def _clean_win(cells):
+    """(win %, clean win %, % of episodes with a red-red collision); None for results from before these counts."""
+    if not cells or any("red_coll_wins" not in c for c in cells):
+        return None
+    n = sum(c["n"] for c in cells)
+    wins = sum(c["outcomes"].get("win", 0) for c in cells)
+    return (100.0 * wins / n, 100.0 * (wins - sum(c["red_coll_wins"] for c in cells)) / n,
+            100.0 * sum(c["red_coll_episodes"] for c in cells) / n)
+
+
 def cmd_report(args):
     d = json.load(open(args.results))
     cells = d["cells"]
@@ -209,6 +230,15 @@ def cmd_report(args):
         print(f"| {t} | " + " | ".join(row) + f" | **{pct(oc, n, 'win'):.1f}** | {pct(oc, n, 'loss'):.1f} | "
               f"{pct(oc, n, 'timeout'):.1f} | {su['blue_friendly_collisions'] / max(n, 1):.3f} | "
               f"{su['red_friendly_collisions'] / max(n, 1):.3f} | {su['crashes'] / max(n, 1):.3f} |")
+    if _clean_win(cells):
+        print("\n## Clean win % per scenario (episodes with a red-red collision not counted as wins)\n")
+        print("| target | " + " | ".join(scs_all) + " | all | win with them | episodes with red-red coll. % |")
+        print("|---" * (len(scs_all) + 4) + "|")
+        for t in targets:
+            row = [_clean_win([c for c in cells if c["target_label"] == t and c["scenario"] == sc]) for sc in scs_all]
+            win, clean, coll = _clean_win([c for c in cells if c["target_label"] == t])
+            print(f"| {t} | " + " | ".join(f"{r[1]:.0f}" if r else "-" for r in row)
+                  + f" | **{clean:.1f}** | {win:.1f} | {coll:.1f} |")
     print("\n## Win % per scenario group and red team\n")
     print("| target | group | " + " | ".join(rl) + " |")
     print("|---" * (len(rl) + 2) + "|")
@@ -246,7 +276,7 @@ def main():
     r = sub.add_parser("run")
     r.add_argument("--config", required=True)
     r.add_argument("--targets", nargs="+", required=True, help="label=path[.pt][:zero]")
-    r.add_argument("--reds", nargs="+", required=True, help="label=path.pt or bots=<set|a,b>")
+    r.add_argument("--reds", nargs="+", required=True, help="label=path.pt[:team] or bots=<set|a,b>")
     r.add_argument("--scenarios", nargs="+", help=f"NvM up to {MAX_SIDE}v{MAX_SIDE} (default: the nine 1-3 a side)")
     r.add_argument("--episodes", type=int, default=10, help="per (target, red, scenario, start kind)")
     r.add_argument("--seed", type=int, default=20261026)

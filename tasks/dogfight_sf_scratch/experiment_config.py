@@ -343,7 +343,8 @@ class DogfightExperimentConfig:
             allowed = {"scenarios", "red_anchor_paths", "red_mix", "team_kill_share", "team_death_share",
                        "team_win_bonus", "episode_time_s", "retarget_s", "target_mix",
                        "time_penalty_ratio", "ic_mix", "ic_noise", "energy_advantage",  # the last four: Exp 25
-                       "zero_team_inputs"}  # warm start: see team_zeroes_inputs
+                       "zero_team_inputs",  # warm start: see team_zeroes_inputs
+                       "red_team_anchor_paths", "red_single_anchor_paths", "red_history"}  # Exp 28 red teams
             unknown = set(self.team) - allowed
             if unknown:
                 raise ValueError(f"team: unknown keys {sorted(unknown)}")
@@ -353,9 +354,11 @@ class DogfightExperimentConfig:
                 raise ValueError("team.scenarios must name at least one scenario")
             if not self.league or self.engagement_rules != "v2" or self.noise is not None:
                 raise ValueError("team needs league, engagement_rules v2 and no noise")
-            for path in self.team.get("red_anchor_paths", []):
-                if not Path(path).exists():
-                    raise FileNotFoundError(f"team.red_anchor_paths '{path}' does not exist")
+            for key in ("red_anchor_paths", "red_team_anchor_paths", "red_single_anchor_paths"):
+                for path in self.team.get(key, []):
+                    if not Path(path).exists():
+                        raise FileNotFoundError(f"team.{key} '{path}' does not exist")
+            # red_history is checked by the env: the earlier stages' pools only exist where the curriculum is trained
         if self.reset_log_std is not None:
             if not self.init_from_checkpoint:
                 raise ValueError(

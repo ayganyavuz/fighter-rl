@@ -188,7 +188,8 @@ def test_zero_team_inputs_setting():
     from tasks.dogfight_sf_scratch.team_env_wrapper import TeamDogfightSFEnv
 
     configs = Path(__file__).parent / "configs"
-    teams = {p.stem: yaml.safe_load(p.read_text(encoding="utf-8")).get("team") for p in configs.glob("*.yaml")}
+    teams = {p.stem: yaml.safe_load(p.read_text(encoding="utf-8")).get("team") for p in configs.glob("*.yaml")
+             if not p.stem.startswith("exp28_")}  # Exp 28: test_exp28_team.py
     assert {name: team_zeroes_inputs(team) for name, team in teams.items() if team} == {
         "exp22_team": True, "exp25_team_t1": True, "exp25_team_t2": False, "exp25_team_t3": False,
         "exp25_team_t4": False}

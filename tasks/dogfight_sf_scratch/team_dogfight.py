@@ -39,6 +39,8 @@ random draws), so the reward code of this class can be compared step by step wit
 """
 
 import copy
+import glob
+import os
 from collections import deque
 
 import numpy as np
@@ -164,7 +166,8 @@ class TeamDogfightEnv(SelfPlayDogfightEnv):
     def __init__(self, n_blue=2, n_red=2, red_pool_dir="", red_anchor_paths=(), red_mix=None,
                  team_kill_share=50.0, team_death_share=-50.0, team_win_bonus=100.0, episode_time_s=450.0,
                  retarget_s=(10.0, 20.0), target_mix=(0.5, 0.25, 0.25), compat_1v1=False, time_penalty_ratio=False,
-                 ic_mix=None, ic_noise=None, energy_advantage=None, red_deterministic=False, **kwargs):
+                 ic_mix=None, ic_noise=None, energy_advantage=None, red_deterministic=False,
+                 red_team_anchor_paths=(), red_single_anchor_paths=(), red_history=(), **kwargs):
         if kwargs.get("engagement_rules", "v1") != "v2":
             raise ValueError("TeamDogfightEnv needs engagement_rules v2")
         if kwargs.get("noise_cfg") is not None or kwargs.get("noise_override") is not None:
@@ -173,13 +176,21 @@ class TeamDogfightEnv(SelfPlayDogfightEnv):
             raise ValueError("TeamDogfightEnv: red aircraft are flown by policies, no dummy_opponent")
         if compat_1v1 and (n_blue, n_red) != (1, 1):
             raise ValueError("compat_1v1 needs n_blue = n_red = 1")
-        if not red_pool_dir and not red_anchor_paths and not (red_mix or {}).get("bots"):
+        if not (red_pool_dir or red_anchor_paths or red_team_anchor_paths or red_single_anchor_paths
+                or (red_mix or {}).get("bots")):
             raise ValueError("TeamDogfightEnv needs red_pool_dir, red_anchor_paths and / or bots in red_mix")
         self.n_blue, self.n_red = int(n_blue), int(n_red)
         if not (1 <= self.n_blue <= self.MAX_SIDE and 1 <= self.n_red <= self.MAX_SIDE):
             raise ValueError(f"TeamDogfightEnv: 1-{self.MAX_SIDE} aircraft per side, got {n_blue}v{n_red}")
         self.compat_1v1 = bool(compat_1v1)
         self.red_anchor_paths = tuple(red_anchor_paths)
+        # Exp 28: team-trained anchors fly as they are (every size); 1v1 anchors only when there is a single red,
+        # since with their team inputs zeroed two of them cannot see (or avoid) each other
+        self.red_team_anchor_paths = tuple(red_team_anchor_paths)
+        self.red_single_anchor_paths = tuple(red_single_anchor_paths)
+        if set(self.red_team_anchor_paths) & set(self.red_anchor_paths + self.red_single_anchor_paths):
+            raise ValueError("a red anchor is either team-trained or 1v1, not both")
+        self.red_history_pools = self._history_pools(red_history, red_pool_dir)
         # share of the red teams per kind; a kind without opponents (empty pool, no anchors) falls back to
         # the next available one in RED_KINDS order
         mix = dict(red_mix or {"league": 0.6, "anchors": 0.4, "bots": 0.0})
@@ -450,11 +461,43 @@ class TeamDogfightEnv(SelfPlayDogfightEnv):
         self._prev_pos = {}
         self._update_targets()
 
+    @staticmethod
+    def _history_pools(dirs, red_pool_dir):
+        """Exp 28: the league snapshots of the earlier curriculum stages (their opponent_pool dirs, oldest first),
+        read once. Their snap_0 is left out: it is the stage before's end, in that stage's own pool (and at the first
+        stage a zeroed 1v1 policy)."""
+        if dirs and not red_pool_dir:
+            raise ValueError("red_history needs the league (red_pool_dir)")
+        pools = []
+        for d in dirs:
+            paths = [p for p in sorted(glob.glob(os.path.join(d, "snap_*.pt")))
+                     if os.path.basename(p) != "snap_000000000000.pt"]
+            if not paths:
+                raise FileNotFoundError(f"red_history: no snapshots in '{d}'")
+            pools.append(paths)
+        return pools
+
+    def _sample_league_path(self, own):
+        """A league snapshot. Without history: uniform over the run's pool. With it (Exp 28): first the stage, weighted
+        by its number squared (the current one counts most), then uniformly within it; the run's snap_0 is the end of
+        the stage before and counts there. A stage without snapshots yet is left out."""
+        if not self.red_history_pools:
+            return str(np.random.choice(own))
+        start = [p for p in own if os.path.basename(p) == "snap_000000000000.pt"]
+        groups = [list(g) for g in self.red_history_pools]
+        groups[-1] += start
+        groups.append([p for p in own if p not in start])
+        weights = np.array([(i + 1) ** 2 if g else 0 for i, g in enumerate(groups)], dtype=float)
+        group = groups[np.random.choice(len(groups), p=weights / weights.sum())]
+        return str(np.random.choice(group))
+
     def _sample_red_policy(self):
         """The red team of this episode (red_mix): one frozen policy for the whole team (a league snapshot or
         an anchor checkpoint) or the scripted bots (a behavior per aircraft)."""
         paths = self._list_opponent_paths() if self.league_pool_dir else []
-        available = {"league": bool(paths), "anchors": bool(self.red_anchor_paths), "bots": True}
+        zeroed = self.red_anchor_paths + (self.red_single_anchor_paths if self.n_red == 1 else ())
+        anchors = zeroed + self.red_team_anchor_paths
+        available = {"league": bool(paths), "anchors": bool(anchors), "bots": True}
         kind = self.RED_KINDS[np.random.choice(len(self.RED_KINDS), p=self.red_mix)]
         if not available[kind]:
             kind = next(k for k in self.RED_KINDS if available[k])
@@ -467,10 +510,11 @@ class TeamDogfightEnv(SelfPlayDogfightEnv):
                          else self.new_scripted_state(self.fdms[r]["position/h-sl-ft"]))
                 self._red_bots[r] = (behavior, state)
             return
-        path = str(np.random.choice(paths if kind == "league" else self.red_anchor_paths))
-        # league snapshots are the run's own (team-trained, snap_0 seeded zeroed); anchors are 1v1 policies
-        self._red_policy = (_load_opponent_policy(path) if kind == "league"
-                            else load_team_anchor(path, self.temporal_stack_lags))
+        path = self._sample_league_path(paths) if kind == "league" else str(np.random.choice(anchors))
+        # as they are: league snapshots (team-trained; at the first stage snap_0 is the zeroed 1v1 start) and team
+        # anchors. With the team inputs zeroed: the other (1v1) anchors.
+        self._red_policy = (load_team_anchor(path, self.temporal_stack_lags) if kind == "anchors" and path in zeroed
+                            else _load_opponent_policy(path))
         self._red_policy_path = path
         for r in self.red:
             self._obs_builders[r] = self._builder_for_policy(self._red_policy)

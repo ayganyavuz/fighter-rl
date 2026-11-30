@@ -344,12 +344,18 @@ class DogfightExperimentConfig:
                        "team_win_bonus", "episode_time_s", "retarget_s", "target_mix",
                        "time_penalty_ratio", "ic_mix", "ic_noise", "energy_advantage",  # the last four: Exp 25
                        "zero_team_inputs",  # warm start: see team_zeroes_inputs
-                       "red_team_anchor_paths", "red_single_anchor_paths", "red_history"}  # Exp 28 red teams
+                       "red_team_anchor_paths", "red_single_anchor_paths", "red_history",  # Exp 28 red teams
+                       "shared_damage", "offtarget_wez", "danger_others", "proximity_others"}  # Exp 28 rules / rewards
             unknown = set(self.team) - allowed
             if unknown:
                 raise ValueError(f"team: unknown keys {sorted(unknown)}")
             if "zero_team_inputs" in self.team and not isinstance(self.team["zero_team_inputs"], bool):
                 raise ValueError("team.zero_team_inputs must be true or false")
+            if not isinstance(self.team.get("shared_damage", False), bool):
+                raise ValueError("team.shared_damage must be true or false")
+            for key in ("offtarget_wez", "danger_others", "proximity_others"):
+                if not 0.0 <= self.team.get(key, 0.0) <= 1.0:
+                    raise ValueError(f"team.{key} must be in 0..1")
             if not self.team.get("scenarios"):
                 raise ValueError("team.scenarios must name at least one scenario")
             if not self.league or self.engagement_rules != "v2" or self.noise is not None:

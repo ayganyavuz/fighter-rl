@@ -27,7 +27,7 @@ from tasks.dogfight_sf_scratch.team_dogfight import TeamDogfightEnv
 MAX_BLUE = 3  # agent slots of the IPPO wrapper below (the learner's blues per env)
 MAX_SIDE = 10  # TeamDogfightEnv itself: up to 10 aircraft per side (evaluation, watching, the commander)
 TEAM_COUNTS = ("blue_kills", "red_kills", "blue_lost", "red_lost", "friendly_collisions", "enemy_collisions", "crashes",
-               "red_crashes")
+               "red_crashes", "blue_shared_kills", "red_shared_kills")
 
 
 def parse_scenarios(scenarios, max_blue=MAX_BLUE, max_red=3):

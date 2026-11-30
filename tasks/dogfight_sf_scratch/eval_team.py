@@ -40,7 +40,8 @@ GROUPS = {"outnumbering (2v1, 3v1, 3v2)": ("2v1", "3v1", "3v2"), "even (1v1, 2v2
 START_KINDS = ("formation", "pairs", "energy")
 BOT_SETS = {"pursuit": ["pure_pursuit", "lead_pursuit"]}
 STATS = ("blue_kills", "red_kills", "blue_lost", "red_lost", "friendly_collisions", "enemy_collisions", "crashes",
-         "red_crashes", "mutual_kills", "blue_friendly_collisions", "red_friendly_collisions")
+         "red_crashes", "mutual_kills", "blue_friendly_collisions", "red_friendly_collisions", "blue_shared_kills",
+         "red_shared_kills")
 LOG_STEPS = 60  # --collision-log: the last 4 s of every same-team pair before a friendly collision
 
 
@@ -60,7 +61,9 @@ def make_env(cfg, scenario, kind, red):
               team_win_bonus=t.get("team_win_bonus", 100.0), episode_time_s=t.get("episode_time_s", 450.0),
               retarget_s=tuple(t.get("retarget_s", (10.0, 20.0))), target_mix=tuple(t.get("target_mix", (0.5, 0.25, 0.25))),
               time_penalty_ratio=t.get("time_penalty_ratio", False), ic_mix={kind: 1.0}, ic_noise=t.get("ic_noise"),
-              energy_advantage=t.get("energy_advantage"), red_deterministic=True)
+              energy_advantage=t.get("energy_advantage"), red_deterministic=True,
+              shared_damage=t.get("shared_damage", False), offtarget_wez=t.get("offtarget_wez", 0.0),
+              danger_others=t.get("danger_others", 0.0), proximity_others=t.get("proximity_others", 0.0))
     if red.startswith("bots="):
         behaviors = BOT_SETS.get(red[5:], red[5:].split(","))
         return TeamDogfightEnv(n_blue=nb, n_red=nr, red_mix={"bots": 1.0}, scripted_behaviors=behaviors, **kw)
@@ -259,15 +262,17 @@ def cmd_report(args):
             row.append(f"{pct(oc, n, 'win'):.1f}")
         print(f"| {t} | " + " | ".join(row) + " |")
     print("\n## Per episode (all pooled)\n")
-    print("| target | blue kills | blue lost | red lost | friendly coll. | enemy coll. | crashes | red crashes | mutual | mean s |")
-    print("|---" * 10 + "|")
+    print("| target | blue kills | blue lost | red lost | friendly coll. | enemy coll. | crashes | red crashes | mutual "
+          "| blue shared kills | red shared kills | mean s |")
+    print("|---" * 12 + "|")
     for t in targets:
         sel = [c for c in cells if c["target_label"] == t]
         oc, su, n = _agg(sel)
         ms = np.average([c["mean_s"] for c in sel], weights=[c["n"] for c in sel])
         print(f"| {t} | " + " | ".join(f"{su[k] / n:.2f}" for k in ("blue_kills", "blue_lost", "red_lost")) + " | "
               + " | ".join(f"{su[k] / n:.3f}" for k in ("friendly_collisions", "enemy_collisions", "crashes", "red_crashes",
-                                                        "mutual_kills")) + f" | {ms:.0f} |")
+                                                        "mutual_kills", "blue_shared_kills", "red_shared_kills"))
+              + f" | {ms:.0f} |")
 
 
 def main():

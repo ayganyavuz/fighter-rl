@@ -1,5 +1,5 @@
 """Exp 28: the red teams (no zeroed policy as a team of two or more, team anchors as they are, earlier stages in the
-league), the clean-win count of eval_team and the four stage configs.
+league), the clean-win count of eval_team, shared damage, the multi-enemy reward terms and the four stage configs.
 
     python -m tasks.dogfight_sf_scratch.test_exp28_team
 """
@@ -13,7 +13,10 @@ import numpy as np
 import yaml
 
 from tasks.dogfight_sf_scratch import eval_team, team_dogfight
+from tasks.dogfight_sf_scratch.dogfight import SelfPlayDogfightEnv
 from tasks.dogfight_sf_scratch.team_dogfight import TeamDogfightEnv
+from tasks.dogfight_sf_scratch.test_exp25_team import _AlwaysInCone, _kwargs
+from tasks.dogfight_sf_scratch.test_team_dogfight import _env_kwargs, _pool_dir, _rollout
 
 CONFIG_DIR = Path(__file__).parent / "configs"
 TARGETS = "tasks/dogfight_sf_scratch/eval_pool/targets/"
@@ -130,6 +133,144 @@ def test_eval_team_red_modes_and_clean_win():
     assert eval_team._clean_win([{"n": 10, "outcomes": {}}]) is None and eval_team._clean_win([]) is None
 
 
+class _Areas(_AlwaysInCone):
+    """_AlwaysInCone with chosen presented areas per (shooter, target); 1.0 elsewhere."""
+    areas = {}
+
+    def _pair_geometry(self, a, b, d):
+        g = super()._pair_geometry(a, b, d)
+        g["area_opp"] = self.areas.get((a, b), 1.0)
+        return g
+
+
+class _NoseOnUs(_AlwaysInCone):
+    """Every enemy's nose on us (the danger penalty at its maximum)."""
+
+    def _pair_geometry(self, a, b, d):
+        g = super()._pair_geometry(a, b, d)
+        g.update(opp_ata_rad=0.0, aa_rad=np.pi)
+        return g
+
+
+class _OnTheirTail(_AlwaysInCone):
+    """Every enemy seen from behind (the full WEZ reward)."""
+
+    def _pair_geometry(self, a, b, d):
+        g = super()._pair_geometry(a, b, d)
+        g["aa_rad"] = 0.0
+        return g
+
+
+def _steps(cls, nb, nr, n, areas=None, **over):
+    """n steps of a head-on formation start; returns the env and every step's reward components of the blues."""
+    pool, path = _pool_dir()
+    env = cls(n_blue=nb, n_red=nr, red_pool_dir=pool, red_anchor_paths=[path], episode_time_s=30.0,
+              **{**_kwargs(), "collision_radius_ft": 1.0, "ic_mix": {"formation": 1.0}, **over})
+    env.areas = areas or {}
+    np.random.seed(3)
+    env.ic_mode = "neutral"
+    env.reset()
+    hold = np.array([0.0, 0.0, 0.5, 0.0], dtype=np.float32)
+    comps = []
+    for _ in range(n):
+        if not env.agents:
+            break
+        env.step({a: hold for a in env.agents})
+        comps.append({a: dict(env.reward_components[a]) for a in env.blue})
+    return env, comps
+
+
+def test_damage_adds_up_and_decays_in_proportion():
+    env = TeamDogfightEnv.__new__(TeamDogfightEnv)
+    env._kill_ctr = {("a", "x"): 0, ("b", "x"): 0}
+    assert env._add_damage("x", ["a", "b"], {"a": 1.0}) == 1.0
+    assert env._add_damage("x", ["a", "b"], {"a": 1.0, "b": 0.5}) == 2.5  # a 2, b 0.5
+    assert abs(env._add_damage("x", ["a", "b"], {}) - 1.5) < 1e-9  # -1 in all, not -1 each
+    assert abs(env._kill_ctr[("a", "x")] - 1.2) < 1e-9 and abs(env._kill_ctr[("b", "x")] - 0.3) < 1e-9
+    parts = env._take_damage("x", ["a", "b"])
+    assert abs(parts["a"] - 0.8) < 1e-9 and abs(parts["b"] - 0.2) < 1e-9 and sum(env._kill_ctr.values()) == 0
+    env._kill_ctr[("a", "x")] = 3.0  # one shooter: the per-pair rule
+    assert env._add_damage("x", ["a", "b"], {}) == 2.0
+    assert TeamDogfightEnv._worst_plus([], 0.5) == 0.0
+    assert TeamDogfightEnv._worst_plus([-3.0, -8.0], 0.5) == -9.5
+    assert TeamDogfightEnv._worst_plus([-3.0, -8.0], 0.0) == -8.0
+
+
+def test_two_blues_add_up_and_split_the_victory_reward():
+    env, comps = _steps(_AlwaysInCone, 2, 1, 10, shared_damage=True)
+    assert len(comps) == 3, len(comps)  # 2 per step, 5 to kill (a counter per pair takes 5 steps)
+    st = env.team_stats
+    assert st["blue_kills"] == 1 and st["blue_shared_kills"] == 1 and st["red_kills"] == 0, st
+    for a in env.blue:
+        assert abs(comps[-1][a]["victory_reward"] - 150.0) < 1e-9 and comps[-1][a]["team_reward"] == 100.0, comps[-1][a]
+
+
+def test_small_and_no_contribution():
+    r = "agent_4"  # 3v1: agent_3 does a small part (topped up to the team share), then none at all
+    env, comps = _steps(_Areas, 3, 1, 10, areas={("agent_3", r): 0.2}, shared_damage=True)
+    c = comps[-1]["agent_3"]
+    assert abs(c["victory_reward"] - 300.0 * 0.2 / 2.2) < 1e-9, c
+    assert abs(c["victory_reward"] + c["team_reward"] - 100.0 - 50.0) < 1e-9, c  # 100 = the win bonus
+    env, comps = _steps(_Areas, 3, 1, 10, areas={("agent_3", r): 0.0}, shared_damage=True)
+    c = comps[-1]["agent_3"]
+    assert c["victory_reward"] == 0.0 and c["team_reward"] == 150.0, c
+
+
+def test_tie_with_shared_damage():
+    # 1v1: both reach the threshold in the same step
+    env, _ = _steps(_AlwaysInCone, 1, 1, 10, shared_damage=True)
+    st = env.team_stats
+    assert st["mutual_kills"] == 1 and st["blue_kills"] == 0 and st["red_kills"] == 0, st
+    assert st["blue_lost"] == 1 and st["red_lost"] == 1, st
+    # 2v1: the red, shot down by both in step 3, completes its damage on agent_1 only: agent_1 ties and loses its
+    # part, agent_2 keeps its own
+    areas = {("agent_3", "agent_1"): 2.0, ("agent_3", "agent_2"): 0.0}
+    env, comps = _steps(_Areas, 2, 1, 10, areas=areas, shared_damage=True)
+    st = env.team_stats
+    assert st["mutual_kills"] == 1 and st["blue_kills"] == 1 and st["red_kills"] == 0 and st["blue_lost"] == 1, st
+    a, b = comps[-1]["agent_1"], comps[-1]["agent_2"]
+    assert a["victory_reward"] == 0.0 and a["defeat_penalty"] == 0.0, a
+    assert abs(b["victory_reward"] - 150.0) < 1e-9 and b["team_reward"] == -50.0 + 100.0, b
+    # both blues tie: nobody has a kill
+    env, _ = _steps(_Areas, 2, 1, 10, areas={("agent_3", "agent_1"): 2.0, ("agent_3", "agent_2"): 2.0},
+                    shared_damage=True)
+    st = env.team_stats
+    assert st["mutual_kills"] == 2 and st["blue_kills"] == 0 and st["red_kills"] == 0 and st["blue_lost"] == 2, st
+
+
+def test_two_reds_add_up_on_a_blue():
+    env, comps = _steps(_Areas, 1, 2, 10, areas={("agent_1", "agent_2"): 0.0, ("agent_1", "agent_3"): 0.0},
+                        shared_damage=True)
+    st = env.team_stats
+    assert len(comps) == 3 and st["red_kills"] == 1 and st["red_shared_kills"] == 1 and st["blue_lost"] == 1, st
+    assert comps[-1]["agent_1"]["defeat_penalty"] == -300.0
+
+
+def test_the_other_enemies_in_danger_and_wez_reward():
+    for cls, key, over, factor in ((_NoseOnUs, "danger_penalty", {"danger_others": 0.5}, 1.5),
+                                   (_OnTheirTail, "wez_reward", {"offtarget_wez": 0.25}, 1.25)):
+        _, one = _steps(cls, 1, 2, 1)
+        _, more = _steps(cls, 1, 2, 1, **over)
+        base = one[0]["agent_1"][key]
+        assert base != 0.0 and abs(more[0]["agent_1"][key] - factor * base) < 1e-9, (key, base, more[0]["agent_1"][key])
+
+
+def test_shared_damage_changes_nothing_in_1v1(seeds=(0, 1, 2, 3, 4, 5)):
+    pool, path = _pool_dir()
+    policy = team_dogfight._load_opponent_policy(path)
+    kw = _env_kwargs()
+    ref = SelfPlayDogfightEnv(league_pool_dir=pool, **kw)
+    team = TeamDogfightEnv(n_blue=1, n_red=1, red_pool_dir=pool, compat_1v1=True, team_kill_share=0.0,
+                           team_death_share=0.0, team_win_bonus=0.0, episode_time_s=180.0, shared_damage=True,
+                           offtarget_wez=0.25, danger_others=0.5, proximity_others=0.25, **kw)
+    for seed in seeds:
+        a, b = _rollout(ref, policy, seed), _rollout(team, policy, seed)
+        assert len(a) == len(b), (seed, len(a), len(b))
+        for t, (sa, sb) in enumerate(zip(a[1:], b[1:]), start=1):
+            assert abs(sa[0] - sb[0]) < 1e-9 and sa[1:3] == sb[1:3], (seed, t, sa[:3], sb[:3])
+            assert all(abs(sa[3][k] - sb[3][k]) < 1e-9 for k in sa[3]), (seed, t)
+
+
 def test_the_stage_configs_are_exp25_with_the_new_red_teams():
     if not (CONFIG_DIR / "exp28_team_t1.yaml").exists():
         print("skip: no exp28 configs yet")
@@ -143,7 +284,9 @@ def test_the_stage_configs_are_exp25_with_the_new_red_teams():
         a, b = old["team"], new["team"]
         assert {key for key in set(a) | set(b) if a.get(key) != b.get(key)} <= {
             "zero_team_inputs", "red_mix", "red_anchor_paths", "red_single_anchor_paths", "red_team_anchor_paths",
-            "red_history"}, k
+            "red_history", "shared_damage", "offtarget_wez", "danger_others", "proximity_others"}, k
+        assert (b["shared_damage"], b["offtarget_wez"], b["danger_others"], b["proximity_others"]) == (True, 0.25, 0.5,
+                                                                                                      0.25), k
         assert tuple(b["red_mix"][x] for x in ("league", "anchors", "bots")) == mix[k]
         assert abs(sum(b["red_mix"].values()) - 1.0) < 1e-9
         assert "red_anchor_paths" not in b and b["zero_team_inputs"] is (k == 1)

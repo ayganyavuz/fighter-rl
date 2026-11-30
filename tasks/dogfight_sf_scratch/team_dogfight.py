@@ -33,6 +33,19 @@ Exp 25 additions (all off by default, so Exp 22 behaves as before):
 - bots: the red aircraft draw from scripted_behaviors / scripted_weights (the pursuit bots fly their own AMLB
   flight layer against their nearest living blue).
 
+Exp 28 combat and reward settings (all off by default):
+- shared_damage: one damage total per aircraft instead of a separate counter per (shooter, enemy): every enemy
+  holding it in its kill cone adds to it (_kill_ctr keeps each shooter's part, their sum is the damage), it decays
+  by 1 only in a step without any hit (the parts shrink in proportion), and the aircraft is destroyed when the
+  total reaches the kill threshold. The victory reward of a blue kill is split by those parts; a contributing blue
+  whose part is below team_kill_share is topped up to it, the other living blues get team_kill_share as before. A
+  blue destroyed by reds it helped to shoot down in that same step (and by no other red) is a tie: its part is
+  taken back, no defeat penalty. With one shooter it is the per-pair rule;
+- offtarget_wez: this weight x the best WEZ reward among the enemies that are not the designated target;
+- danger_others: the danger penalty is the worst enemy's + this weight x the others';
+- proximity_others: the proximity penalty is the closest call's + this weight x the other aircraft's (friends
+  included).
+
 compat_1v1=True (N = M = 1 only) keeps the 1v1 env's reset, initial conditions and opponent driving (same
 random draws), so the reward code of this class can be compared step by step with SelfPlayDogfightEnv
 (test_team_env_matches_1v1). The team reward code is used in both modes.
@@ -167,7 +180,8 @@ class TeamDogfightEnv(SelfPlayDogfightEnv):
                  team_kill_share=50.0, team_death_share=-50.0, team_win_bonus=100.0, episode_time_s=450.0,
                  retarget_s=(10.0, 20.0), target_mix=(0.5, 0.25, 0.25), compat_1v1=False, time_penalty_ratio=False,
                  ic_mix=None, ic_noise=None, energy_advantage=None, red_deterministic=False,
-                 red_team_anchor_paths=(), red_single_anchor_paths=(), red_history=(), **kwargs):
+                 red_team_anchor_paths=(), red_single_anchor_paths=(), red_history=(), shared_damage=False,
+                 offtarget_wez=0.0, danger_others=0.0, proximity_others=0.0, **kwargs):
         if kwargs.get("engagement_rules", "v1") != "v2":
             raise ValueError("TeamDogfightEnv needs engagement_rules v2")
         if kwargs.get("noise_cfg") is not None or kwargs.get("noise_override") is not None:
@@ -197,6 +211,10 @@ class TeamDogfightEnv(SelfPlayDogfightEnv):
         if set(mix) - set(self.RED_KINDS) or any(v < 0 for v in mix.values()) or sum(mix.values()) <= 0:
             raise ValueError(f"red_mix: weights >= 0 over {self.RED_KINDS}, got {mix}")
         self.red_mix = np.array([mix.get(k, 0.0) for k in self.RED_KINDS], dtype=float) / sum(mix.values())
+        self.shared_damage = bool(shared_damage)
+        self.offtarget_wez = float(offtarget_wez)
+        self.danger_others = float(danger_others)
+        self.proximity_others = float(proximity_others)
         self.team_kill_share = float(team_kill_share)
         self.team_death_share = float(team_death_share)
         self.team_win_bonus = float(team_win_bonus)
@@ -457,7 +475,8 @@ class TeamDogfightEnv(SelfPlayDogfightEnv):
         self.team_stats = {"blue_kills": 0, "red_kills": 0, "blue_lost": 0, "red_lost": 0, "friendly_collisions": 0,
                            "enemy_collisions": 0, "crashes": 0,
                            "red_crashes": 0, "mutual_kills": 0,
-                           "blue_friendly_collisions": 0, "red_friendly_collisions": 0}
+                           "blue_friendly_collisions": 0, "red_friendly_collisions": 0,
+                           "blue_shared_kills": 0, "red_shared_kills": 0}  # kills with 2 or more contributors
         self._prev_pos = {}
         self._update_targets()
 
@@ -655,6 +674,39 @@ class TeamDogfightEnv(SelfPlayDogfightEnv):
         f = self.fdms[a]
         return np.array([f["position/ecef-x-ft"], f["position/ecef-y-ft"], f["position/ecef-z-ft"]])
 
+    @staticmethod
+    def _worst_plus(penalties, others_weight):
+        """The worst (most negative) of the penalties + others_weight x the sum of the rest; 0 without any."""
+        if not penalties:
+            return 0.0
+        worst = min(penalties)
+        return worst + others_weight * (sum(penalties) - worst)
+
+    def _add_damage(self, target, shooters, hits):
+        """shared_damage: this step's hits {shooter: presented-area fraction} on `target`. Without any, the total
+        decays by 1 and every shooter's part shrinks in proportion. Returns the total."""
+        keys = [(s, target) for s in shooters]
+        if hits:
+            for s, area in hits.items():
+                self._kill_ctr[(s, target)] += area
+        else:
+            held = [k for k in keys if self._kill_ctr[k] > 0]
+            if len(held) == 1:  # the per-pair rule, without a rounding error
+                self._kill_ctr[held[0]] = max(0, self._kill_ctr[held[0]] - 1)
+            elif held:
+                total = sum(self._kill_ctr[k] for k in held)
+                for k in held:
+                    self._kill_ctr[k] *= max(0.0, total - 1.0) / total
+        return sum(self._kill_ctr[k] for k in keys)
+
+    def _take_damage(self, target, shooters):
+        """shared_damage: the fraction of `target`'s damage each shooter did; the damage is then cleared."""
+        parts = {s: self._kill_ctr[(s, target)] for s in shooters if self._kill_ctr[(s, target)] > 0}
+        total = sum(parts.values())
+        for s in shooters:
+            self._kill_ctr[(s, target)] = 0
+        return {s: v / total for s, v in parts.items()}
+
     def _calculate_rewards_and_dones(self, actions):
         rewards = {a: 0.0 for a in self.possible_agents}
         terminations = {a: False for a in self.possible_agents}
@@ -687,6 +739,9 @@ class TeamDogfightEnv(SelfPlayDogfightEnv):
         self._update_targets()
         dt = self.substeps / self.sim_rate_hz
         died, kills, collided = set(), [], set()
+        hits_on_red = {}  # shared_damage: red -> {blue: presented-area fraction} this step
+        paid = {}  # shared_damage: shot-down red -> {blue: its part of the victory reward}
+        contributors = {}  # shared_damage: shot-down red -> the blues that did damage
         for agent_id in self.blue:
             if agent_id not in self._alive or agent_id not in self.agents:
                 continue
@@ -720,24 +775,40 @@ class TeamDogfightEnv(SelfPlayDogfightEnv):
                     geo[e] = (self._pair_geometry(agent_id, e, d_e), d_e)
             ata_deg_w = g["ata_rad"] * 180.0 / np.pi
             opp_ata_deg_w = g["opp_ata_rad"] * 180.0 / np.pi
-            danger_p = 0.0
+            dangers = []
             wez_reward = 0.0
             for e in [tgt] + [x for x in enemies if x != tgt]:
                 ge, d_e = geo[e]
                 if ge["in_rng"]:
                     opp_deg_e = opp_ata_deg_w if e == tgt else (np.pi - ge["aa_rad"]) * 180.0 / np.pi
-                    danger_p = min(danger_p, self.v2_danger(opp_deg_e) * self.reward_weights.get("danger_penalty", 0.0)
+                    dangers.append(self.v2_danger(opp_deg_e) * self.reward_weights.get("danger_penalty", 0.0)
                                    * ge["area_own"])
+            danger_p = self._worst_plus(dangers, self.danger_others)
             if g["in_rng"]:
                 wez_reward = self.v2_wez_reward(ata_deg_w, opp_ata_deg_w, self.opp_lock_deg, self.opp_ramp_end_deg) \
                     * self.reward_weights["wez_reward"] * g["area_opp"]
+            if self.offtarget_wez:  # the best shot at an enemy that is not the target
+                best = 0.0
+                for e in enemies:
+                    ge, _ = geo[e]
+                    if e != tgt and ge["in_rng"]:
+                        best = max(best, self.v2_wez_reward(ge["ata_rad"] * 180.0 / np.pi,
+                                                            (np.pi - ge["aa_rad"]) * 180.0 / np.pi,
+                                                            self.opp_lock_deg, self.opp_ramp_end_deg)
+                                   * self.reward_weights["wez_reward"] * ge["area_opp"])
+                wez_reward += self.offtarget_wez * best
             step_reward += danger_p + wez_reward
             self.reward_components[agent_id]["danger_penalty"] = danger_p
+            shots = {}  # shared_damage: enemy -> area fraction, counted below if we are still flying
             for e in enemies:
                 ge, d_e = geo[e]
                 a_deg = ata_deg_w if e == tgt else ge["ata_rad"] * 180.0 / np.pi
                 o_deg = opp_ata_deg_w if e == tgt else (np.pi - ge["aa_rad"]) * 180.0 / np.pi
                 ok = ge["in_rng"] and a_deg < self.KILL_CONE_DEG and o_deg >= self.opp_lock_deg
+                if self.shared_damage:
+                    if ok:
+                        shots[e] = ge["area_opp"]
+                    continue
                 self._kill_ctr[(agent_id, e)] = (self._kill_ctr[(agent_id, e)] + ge["area_opp"] if ok
                                                  else max(0, self._kill_ctr[(agent_id, e)] - 1))
             self.tracking_time[agent_id] = self._kill_ctr[(agent_id, tgt)]
@@ -771,6 +842,9 @@ class TeamDogfightEnv(SelfPlayDogfightEnv):
                 step_reward += out_of_bounds_p
                 terminations[agent_id] = True
                 died.add(agent_id)
+            elif self.shared_damage:  # the kills are decided once every blue's shots are in
+                for e, area in shots.items():
+                    hits_on_red.setdefault(e, {})[agent_id] = area
             else:
                 for e in enemies:
                     if e not in died and self._kill_ctr[(agent_id, e)] >= self.tracking_steps_to_win:
@@ -784,7 +858,7 @@ class TeamDogfightEnv(SelfPlayDogfightEnv):
             self.reward_components[agent_id]["victory_reward"] = vic_reward
 
             # proximity: the closest call among all other aircraft (the target term is the 1v1 one)
-            prox_p = self._proximity_penalty(agent_id, g, current_dist, closure_fps)
+            proximities = [self._proximity_penalty(agent_id, g, current_dist, closure_fps)]
             for o in others:
                 if o == tgt:
                     continue
@@ -794,7 +868,8 @@ class TeamDogfightEnv(SelfPlayDogfightEnv):
                                                       self.proximity_inner_ft, self.proximity_outer_ft)
                 risk = (self.cpa_severity(go["los_vector"], go["v2_vector"] - go["v1_vector"], self.cpa_full_ft, self.cpa_zero_ft)
                         if self.collision_risk == "cpa" else 0.0)
-                prox_p = min(prox_p, -10.0 * max(close, risk) * self.reward_weights.get("proximity_penalty", 0.0))
+                proximities.append(-10.0 * max(close, risk) * self.reward_weights.get("proximity_penalty", 0.0))
+            prox_p = self._worst_plus(proximities, self.proximity_others)
             step_reward += prox_p
             self.reward_components[agent_id]["collision_penalty"] = col_p
             self.reward_components[agent_id]["proximity_penalty"] = prox_p
@@ -811,9 +886,34 @@ class TeamDogfightEnv(SelfPlayDogfightEnv):
         # opponent lock at or below the kill cone (Exp 25) a red shot down this step still completes its kill in
         # the same step: on the blue that shot it, a tie for that pair (both lost, its victory reward taken back,
         # no defeat penalty), as the 1v1 mutual_kill; otherwise (lock > cone, Exp 22) the blue's kill comes first.
+        if self.shared_damage:
+            for e in self.red:
+                if e not in self._alive:
+                    continue
+                total = self._add_damage(e, self.blue, hits_on_red.get(e, {}))
+                if e not in hits_on_red or e in died or total < self.tracking_steps_to_win:
+                    continue
+                parts = self._take_damage(e, self.blue)
+                died.add(e)
+                contributors[e], paid[e] = set(parts), {}
+                for b, part in parts.items():
+                    if b in self._alive and b not in died:  # a blue that has left the fight is not paid
+                        vic = part * 100.0 * self.reward_weights["victory_reward"]
+                        paid[e][b] = vic
+                        rewards[b] += vic
+                        self.reward_components[b]["victory_reward"] += vic
+                kills.append((max(parts, key=parts.get), e))
+                self.team_stats["blue_shared_kills"] += len(parts) > 1
+            for b in self.blue:
+                if b in self._alive and self._targets.get(b) is not None:
+                    self.tracking_time[b] = self._kill_ctr[(b, self._targets[b])]
+
         mutual_possible = self.opp_lock_deg <= self.KILL_CONE_DEG
         shot_down = {e: s for s, e in kills}
-        for r in self.red:
+        if self.shared_damage:
+            self._shared_red_fire(dist, rewards, terminations, truncations, died, kills, shot_down,
+                                  mutual_possible, contributors, paid)
+        for r in (() if self.shared_damage else self.red):
             if r not in self._alive or (r in died and not (mutual_possible and r in shot_down)):
                 continue
             for b in self.blue:
@@ -874,7 +974,11 @@ class TeamDogfightEnv(SelfPlayDogfightEnv):
                     self._remove_next.add(d)
         living_blue = [b for b in self.blue if b in self._alive]
         for b in living_blue:
-            team_r = self.team_kill_share * sum(1 for s, e in kills if self.team[s] == "blue" and s != b)
+            if self.shared_damage:  # a contributor's own part counts towards its team_kill_share of that kill
+                team_r = sum(max(0.0, self.team_kill_share - paid[e].get(b, 0.0)) if self.team_kill_share > 0
+                             else self.team_kill_share for s, e in kills if self.team[s] == "blue")
+            else:
+                team_r = self.team_kill_share * sum(1 for s, e in kills if self.team[s] == "blue" and s != b)
             team_r += self.team_death_share * sum(1 for d in died if d in self.blue and d != b)
             if not any(r in self._alive for r in self.red) and not self.team_stats["red_crashes"]:
                 team_r += self.team_win_bonus
@@ -888,3 +992,39 @@ class TeamDogfightEnv(SelfPlayDogfightEnv):
 
         self._step_done = {a: bool(terminations.get(a) or truncations.get(a)) for a in self.possible_agents}
         return rewards, terminations, truncations
+
+    def _shared_red_fire(self, dist, rewards, terminations, truncations, died, kills, shot_down, mutual_possible,
+                         contributors, paid):
+        """shared_damage: the reds' hits on every blue, and the blues they destroy this step."""
+        shooters = [r for r in self.red if r in self._alive
+                    and not (r in died and not (mutual_possible and r in shot_down))]
+        for b in self.blue:
+            if b not in self._alive or b in died or terminations.get(b) or truncations.get(b):
+                continue
+            hits = {}
+            for r in shooters:
+                d_rb = dist(r, b)
+                gr = self._pair_geometry(r, b, d_rb)
+                if (self.WEZ_MIN_FT <= d_rb < self.WEZ_MAX_FT and np.degrees(gr["ata_n"]) < self.KILL_CONE_DEG
+                        and np.degrees(gr["opp_ata_n"]) >= self.opp_lock_deg):
+                    hits[r] = gr["area_opp"]
+            total = self._add_damage(b, self.red, hits)
+            if not hits or total < self.tracking_steps_to_win:
+                continue
+            self.team_stats["red_shared_kills"] += len(self._take_damage(b, self.red)) > 1
+            terminations[b] = True
+            died.add(b)
+            if all(r in contributors and b in contributors[r] for r in hits):  # a tie: only reds b shot down
+                for r in hits:
+                    vic = paid[r].pop(b, 0.0)
+                    rewards[b] -= vic
+                    self.reward_components[b]["victory_reward"] -= vic
+                    if not paid[r]:  # nobody else did it: neither side's kill, as in 1v1
+                        kills[:] = [k for k in kills if k[1] != r]
+                self.reward_components[b]["mutual_kill"] = 1.0
+                self.team_stats["mutual_kills"] += 1
+            else:
+                defeat_p = -100.0 * self.reward_weights["defeat_penalty"]
+                rewards[b] += defeat_p
+                self.reward_components[b]["defeat_penalty"] = defeat_p
+                kills.append((max(hits, key=hits.get), b))

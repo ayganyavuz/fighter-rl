@@ -3,8 +3,8 @@
 Durum: **kod yazıldı ve yerelde test edildi. Takım eğitimi henüz başlatılmadı** (Sample Factory yerelde kurulu değil), yani
 aşağıdakilerin hiçbirinin sonucu daha iyileştirdiği ölçülmedi.
 
-Karşılaştırma noktası Exp 25 (T1–T4 takım müfredatı). Senaryolar, adım bütçeleri, başlangıç türleri ve zaman cezası
-aynı kaldı.
+Karşılaştırma noktası Exp 25 (T1–T4 takım müfredatı). Senaryolar, adım bütçeleri, başlangıç türlerinin oranları
+(formasyon / karışık eşleşme / enerji) ve zaman cezası aynı kaldı; başlangıç geometrisi değişti (bölüm 4).
 
 ## 1. Eğitim düzeni (commit `c46dcef`, `c656a8a`)
 
@@ -86,16 +86,49 @@ hayatta kalan başka bir kırmızı da isabet ettirdiyse normal vurulmadır.
 
 0.25 / 0.5 / 0.25 **denenmemiş seçimlerdir**, bir ölçümden gelmiyor.
 
-## 4. Ayarlar ve geriye uyumluluk
+## 4. Başlangıç geometrisi (1v1'deki Exp 24.9)
 
-- Bölüm 2 ve 3'ün ayarları `team:` bloğunda; varsayılanları kapalı. Exp 22 ve Exp 25 config'leri eskisi gibi çalışır.
+**Sorun:** 1v1'de yaptığımız geometri çeşitliliği takıma geçmiyordu. Karışık eşleşmede savunma çifti hep tam arkadan
+7300 ft'ten başlıyordu; 1v1'de bu başlangıcın neredeyse baştan kaybedildiği görülmüştü (Exp 24.9). Takımın alt modeli
+(c1s1) yeni geometriyle eğitildi.
+
+| | Önce | Sonra |
+|---|---|---|
+| Offensive / defensive mesafe, karışık eşleşme | 7300 ft | 7000–20000 ft |
+| Offensive / defensive mesafe, formasyon | 6000–18000 ft | 7000–20000 ft |
+| Neutral mesafe, karışık eşleşme | 14600 ft | 10000–20000 ft |
+| Neutral mesafe, formasyon | 18000–90000 ft | 10000–40000 ft |
+| Rakibin tam ön / arkadan sapması | 0° | ±30° |
+| Yön sapması (`ic_noise.yaw_deg`, Exp 28) | ±15° | ±20° |
+| Formasyonda yön sapması kime | takıma ±15° + uçak başı ±15° | yalnız takıma ±20° (takım içinde ±3°) |
+| Formasyonda irtifa / hız farkı, uçak başı | ±%25 | ±%3 (takım bütün olarak ±%25) |
+| random / offensive / neutral / defensive | 55 / 10 / 15 / 20 | 35 / 15 / 25 / 25 |
+
+- Formasyon formasyon gibi başlasın: uçak başı gürültüyle aynı takımın burunları 30–40° ve irtifaları binlerce ft
+  ayrışıyordu. Artık sapmayı takım bütün olarak alıyor; iki takım ayrı ayrı çektiği için de kimse hep tam arkadan 0°
+  görmüyor. ±%3 denenmemiş bir seçim.
+- Enerji avantajı başlangıcında iki takım aynı irtifa ve hızdan başlar, sonra bir takıma avantaj eklenir; takım başı
+  ±%25 olsaydı avantaj tersine dönebilirdi.
+- Uçak başı ±%25 / ±20° yalnız karışık eşleşmede ve formasyonsuz "random" yerleşimde uygulanır.
+- Karışık eşleşmenin "random" geometrisi (5000–30000 ft, her yön) ve formasyonsuz "random" yerleşim değişmedi.
+- Formasyon neutral'ın 90000 ft'lik üst ucu bilinçliydi (`TEAM_TRAINING_DESIGN.md`: takımlar 3–15 nm arası), ama
+  400 kt'ta karşılaşmaya kadar ~67 s boş uçuş demekti; uzaktan atış silahı yok ve 1v1 neutral başlangıçları
+  10000–20000 ft. Aralık 10000–40000 ft yapıldı.
+- **Bu değişiklik ayara bağlı değil**, koda yazıldı (kullanıcı kararı: Exp 25'in aynen tekrarlanması gerekmiyor).
+  Exp 22 / 25 config'leri, `eval_team`, `watch_team` ve commander artık yeni geometriyle başlar. Yön sapması
+  ±20° yalnız Exp 28 yaml'larında; diğer config'ler kendi değerini kullanır.
+
+## 5. Ayarlar ve geriye uyumluluk
+
+- Bölüm 2 ve 3'ün ayarları `team:` bloğunda; varsayılanları kapalı. Exp 22 ve Exp 25 config'lerinde kurallar ve
+  ödüller eskisi gibidir (başlangıçlar değil, bölüm 4).
 - Yalnız `exp28_team_t1..t4.yaml` açar.
 - Yeni istatistikler: `blue_shared_kills`, `red_shared_kills` (2 veya daha fazla katkıcılı vuruşlar). TensorBoard'da
   `team/` altında ve `eval_team` raporunda.
 - **Eski sonuçlarla kıyas:** kurallar değiştiği için Exp 28 sayıları Exp 25 tablolarıyla doğrudan karşılaştırılamaz.
   Eski modeller de Exp 28 config'iyle yeniden test edilmeli.
 
-## 5. Değişmeyenler ve açık konular
+## 6. Değişmeyenler ve açık konular
 
 - **Zaman cezası** (kullanıcı bakacak): maç 450 sn olduğu için denk sayıda zaman aşımı ≈ −600, 3'e 1 üstünken ≈ −1600,
   1'e 3 azken ≈ −267. Vurulma −300, çarpışma −400; yani denk durumda berabere kalmak ölmekten pahalı.
@@ -104,14 +137,14 @@ hayatta kalan başka bir kırmızı da isabet ettirdiyse normal vurulmadır.
   kullandığı için etkilenmiyor; Exp 28 kurallarıyla eğitilecekse eklenmeli.
 - `watch_team.py`'daki "kill" göstergesi ortak hasarda hedefin toplam hasarını değil, o uçağın kendi payını gösterir.
 
-## 6. Testler
+## 7. Testler
 
 `test_exp28_team`, `test_team_dogfight`, `test_exp25_team`, `test_team_nvn` yerelde geçti (Windows'ta symlink yerine
 kopya, yerelde olmayan checkpoint'ler yerine başka bir modelle). Yeni testler: hasarın toplanması ve azalması, ödülün
 bölünmesi ve 50'ye tamamlama, karşılıklı vuruş, kırmızıların ortak hasarı, yeni ödül terimleri, ortak hasar açıkken
-1v1'in eskiyle aynı olması.
+1v1'in eskiyle aynı olması, başlangıç geometrisinin aralıkları ve payları.
 
-## 7. Başlatmadan önce
+## 8. Başlatmadan önce
 
 Cluster'da `eval_pool/targets` altında gerekenler: `e22_100M`, `e25_t3_final`, `e25_t4_final`, `e24_3_s14_50M`,
 `e24_2_s14_final`, `e21_s14`. T1'in başlangıcı: `train_dir/exp24_9f_c1s1_stage1_4_pfsp_switch_rollback_t0/final_policy.pt`.

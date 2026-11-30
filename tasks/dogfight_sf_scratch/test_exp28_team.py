@@ -271,6 +271,71 @@ def test_shared_damage_changes_nothing_in_1v1(seeds=(0, 1, 2, 3, 4, 5)):
             assert all(abs(sa[3][k] - sb[3][k]) < 1e-9 for k in sa[3]), (seed, t)
 
 
+def test_the_starts_have_the_1v1_geometry():
+    """Pairs and formations: offensive / defensive 7000-20000 ft, the opponent within 30 deg of our twelve / six
+    o'clock; pair neutrals 10000-20000 ft, formation neutrals as before; mode shares 35 / 15 / 25 / 25."""
+    env, _ = _steps(TeamDogfightEnv, 1, 1, 0, ic_noise=None)
+    modes = Counter()
+    original = env._start_offset
+
+    def recorded(mode, dist):
+        fwd, right = original(mode, dist)
+        modes[mode] += 1
+        lo, hi = (7000.0, 20000.0) if mode != "neutral" else bounds["neutral"]
+        assert lo <= dist <= hi and abs(np.hypot(fwd, right) - dist) < 1e-6, (mode, dist)
+        angle = np.degrees(np.arctan2(abs(right), -fwd if mode == "defensive" else fwd))
+        assert angle <= 30.0 + 1e-6, (mode, angle)
+        return fwd, right
+
+    env._start_offset = recorded
+    env.ic_mode = "mixed"
+    np.random.seed(0)
+    for bounds, draw in (({"neutral": (10000.0, 20000.0)}, env._pair_ics),
+                         ({"neutral": env.neutral_sep_ft}, env._formation_ics)):
+        modes.clear()
+        for _ in range(4000):
+            draw()
+        share = {m: n / 4000 for m, n in modes.items()}
+        assert all(abs(share[m] - w) < 0.03 for m, w in (("offensive", 0.15), ("neutral", 0.25), ("defensive", 0.25))), share
+    # the red formation really is where the offset says: 1v1, defensive, about astern
+    env.ic_mode = "defensive"
+    for _ in range(50):
+        ics = env._formation_ics()
+        north = (ics["agent_2"]["lat"] - ics["agent_1"]["lat"]) * team_dogfight.FT_PER_DEG
+        east = (ics["agent_2"]["long"] - ics["agent_1"]["long"]) * team_dogfight.FT_PER_DEG * np.cos(np.radians(37.619))
+        assert north < 0 and np.degrees(np.arctan2(abs(east), -north)) < 31.0, (north, east)
+    big, _ = _steps(TeamDogfightEnv, 4, 4, 0)
+    big.formation_style, big.ic_mode = "tactical", "mixed"  # the commander's formation starts
+    for _ in range(50):
+        assert set(big._formation_ics()) == set(big.sim_agents)
+
+
+def test_formations_stay_together_and_the_others_do_not():
+    """A formation: the same heading (+-3 deg) and about the same altitude and speed (+-3%) within a team, the teams
+    turned and set apart from each other; the formation-less random layout: every aircraft for itself."""
+    env, _ = _steps(TeamDogfightEnv, 3, 3, 0)
+    assert env.ic_noise is not None and env.ic_mix[0] == 1.0
+    turn = lambda yaw, ref: (yaw - ref + 180.0) % 360.0 - 180.0
+    np.random.seed(0)
+    for mode in ("neutral", "offensive", "defensive", "random"):
+        env.ic_mode = mode
+        team_turns, spreads = [], []
+        for _ in range(200):
+            ics = env._get_initial_conditions()
+            for team in (env.blue, env.red):
+                yaw = [turn(ics[a]["yaw"], ics[team[0]]["yaw"]) for a in team]
+                alt, vc = [ics[a]["alt"] for a in team], [ics[a]["vc"] for a in team]
+                spreads.append((max(yaw) - min(yaw), max(alt) / min(alt), max(vc) / min(vc)))
+            team_turns.append(turn(ics[env.blue[0]]["yaw"], 0.0))
+        yaw, alt, vc = (max(s[i] for s in spreads) for i in range(3))
+        if mode == "random":
+            assert yaw > 90.0 and alt > 1.3 and vc > 1.3, (yaw, alt, vc)
+        else:
+            assert yaw <= 6.0 + 1e-6 and alt <= 1.03 / 0.97 + 1e-6 and vc <= 1.03 / 0.97 + 1e-6, (mode, yaw, alt, vc)
+            spread = env.ic_noise["yaw_deg"]
+            assert max(np.abs(team_turns)) <= spread + 3.0 and np.std(team_turns) > spread / 3.0, (mode, team_turns[:5])
+
+
 def test_the_stage_configs_are_exp25_with_the_new_red_teams():
     if not (CONFIG_DIR / "exp28_team_t1.yaml").exists():
         print("skip: no exp28 configs yet")
@@ -284,7 +349,8 @@ def test_the_stage_configs_are_exp25_with_the_new_red_teams():
         a, b = old["team"], new["team"]
         assert {key for key in set(a) | set(b) if a.get(key) != b.get(key)} <= {
             "zero_team_inputs", "red_mix", "red_anchor_paths", "red_single_anchor_paths", "red_team_anchor_paths",
-            "red_history", "shared_damage", "offtarget_wez", "danger_others", "proximity_others"}, k
+            "red_history", "shared_damage", "offtarget_wez", "danger_others", "proximity_others", "ic_noise"}, k
+        assert b["ic_noise"] == {**a["ic_noise"], "yaw_deg": 20.0}, k
         assert (b["shared_damage"], b["offtarget_wez"], b["danger_others"], b["proximity_others"]) == (True, 0.25, 0.5,
                                                                                                       0.25), k
         assert tuple(b["red_mix"][x] for x in ("league", "anchors", "bots")) == mix[k]

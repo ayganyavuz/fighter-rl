@@ -69,10 +69,10 @@ def main():
     ap.add_argument("--scenario", default=None, help="force a scenario, e.g. 3v2 (default: the config's mix)")
     ap.add_argument("--red-kind", default=None, choices=TeamDogfightEnv.RED_KINDS, help="force the red team kind")
     ap.add_argument("--ic-mode", default=None, choices=("random", "neutral", "offensive", "defensive", "mixed"),
-                    help="the formation layout (neutral = the teams 18000-90000 ft apart, head-on)")
+                    help="the formation layout (neutral = the teams 10000-40000 ft apart, head-on)")
     ap.add_argument("--team-sep-ft", type=float, nargs=2, default=None, metavar=("MIN", "MAX"),
                     help="head-on (neutral) formation start: distance between the team centres, e.g. 100000 120000 "
-                    "(default 18000-90000; the nearest enemy beyond 150000 ft is out of bounds)")
+                    "(default 10000-40000; the nearest enemy beyond 150000 ft is out of bounds)")
     ap.add_argument("--wing-ft", type=float, nargs=2, default=None, metavar=("MIN", "MAX"),
                     help="formation starts: spacing between wingmen at 3 a side, x sqrt(team size / 3) (default 1500-6000)")
     ap.add_argument("--formation", default=None, choices=("simple", "tactical"),

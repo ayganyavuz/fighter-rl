@@ -171,7 +171,16 @@ def tactical_slots(n, gap_ft=(30000.0, 60000.0), stagger_ft=60000.0):
 class TeamDogfightEnv(SelfPlayDogfightEnv):
     RED_KINDS = ("league", "anchors", "bots")
     IC_KINDS = ("formation", "pairs", "energy")
-    PAIR_NEUTRAL_FT, PAIR_CLOSE_FT = 14600.0, 7300.0  # the 1v1 starts: 2 x / 1 x offset_deg (0.02 deg latitude)
+    # start geometry of the 1v1 Exp 24.9 (ic_geometry / ic_mixed_weights there), used by every team start. Shares of
+    # IC_MIXED_MODES (random, offensive, neutral, defensive); the opponent is turned by U(-+ angle) off our twelve /
+    # six o'clock. Each aircraft's heading error is ic_noise's yaw_deg.
+    TEAM_MIXED_WEIGHTS = (0.35, 0.15, 0.25, 0.25)
+    TAIL_DIST_FT = (7000.0, 20000.0)  # offensive / defensive: pairs and formations
+    PAIR_NEUTRAL_DIST_FT = (10000.0, 20000.0)  # pairs only; formation neutral: neutral_sep_ft
+    POSITION_ANGLE_DEG = 30.0
+    # formations stay formations: the ic_noise ranges move a whole team (altitude, speed, heading), its aircraft differ
+    # by this much in altitude and speed and by 3 deg in heading
+    FORMATION_SPREAD = 0.03
     MIN_START_SEP_FT = 1500.0  # at 3 a side; x sqrt(size factor) for larger teams (_min_sep_ft)
     MAX_SIDE = 10  # aircraft per side
     START_ENEMY_MARGIN_FT = 10000.0  # formation starts: every aircraft's nearest enemy within out_of_bounds_ft - this
@@ -223,7 +232,7 @@ class TeamDogfightEnv(SelfPlayDogfightEnv):
         self.target_mix = tuple(target_mix)
         self.time_penalty_ratio = bool(time_penalty_ratio)
         self.red_deterministic = bool(red_deterministic)  # eval_team.py: red policies act deterministically
-        self.neutral_sep_ft = (18000.0, 90000.0)  # head-on formation start: distance between the team centres (ft)
+        self.neutral_sep_ft = (10000.0, 40000.0)  # head-on formation start: distance between the team centres (ft)
         self.formation_wing_ft = (1500.0, 6000.0)  # formation starts: spacing between wingmen at 3 a side (ft)
         # "simple" (Exp 22 / 25: one vic or line abreast per team) or "tactical" (flights of 2-4 in combat formations,
         # tactical_slots); self.flights then holds each aircraft's flight label
@@ -306,7 +315,8 @@ class TeamDogfightEnv(SelfPlayDogfightEnv):
             ics = self._formation_ics()
         if kind == "pairs":
             self._active_ic_mode = "pairs"
-        if self.ic_noise is not None:
+        # pairs and the formation-less "random" layout: every aircraft for itself (a formation draws per team)
+        if self.ic_noise is not None and self._active_ic_mode in ("pairs", "random"):
             n = self.ic_noise
             for ic in ics.values():
                 ic["alt"] = max(4000.0, ic["alt"] * np.random.uniform(1.0 - n["alt_frac"], 1.0 + n["alt_frac"]))
@@ -360,7 +370,7 @@ class TeamDogfightEnv(SelfPlayDogfightEnv):
     def _pair_ics(self):
         """Mixed pairings (Exp 25): every blue gets a random red (each red used at least once while there are
         blues for it, a red left over pairs with a random blue); every pair starts in its own 1v1 geometry
-        (IC_MIXED_MODES / IC_MIXED_WEIGHTS, the 1v1 offsets), the pairs overlaid within +-15000 ft, every two
+        (IC_MIXED_MODES / TEAM_MIXED_WEIGHTS, _start_offset), the pairs overlaid within +-15000 ft, every two
         aircraft at least MIN_START_SEP_FT apart."""
         lat0, lon0 = 37.6190, -122.3749
         cos_lat = np.cos(np.radians(lat0))
@@ -371,13 +381,11 @@ class TeamDogfightEnv(SelfPlayDogfightEnv):
             pairs += [(str(np.random.choice(self.blue)), r) for r in reds[len(self.blue):]]
             pos, yaw = {}, {}  # north / east (ft), heading (deg)
             for b, r in pairs:
-                mode = str(np.random.choice(self.IC_MIXED_MODES, p=self.IC_MIXED_WEIGHTS))
-                if mode == "neutral":
-                    fwd, right, rel_yaw = self.PAIR_NEUTRAL_FT, 0.0, 180.0
-                elif mode == "offensive":
-                    fwd, right, rel_yaw = self.PAIR_CLOSE_FT, 0.0, 0.0
-                elif mode == "defensive":
-                    fwd, right, rel_yaw = -self.PAIR_CLOSE_FT, 0.0, 0.0
+                mode = str(np.random.choice(self.IC_MIXED_MODES, p=self.TEAM_MIXED_WEIGHTS))
+                if mode != "random":
+                    dist = self.PAIR_NEUTRAL_DIST_FT if mode == "neutral" else self.TAIL_DIST_FT
+                    fwd, right = self._start_offset(mode, np.random.uniform(*dist))
+                    rel_yaw = 180.0 if mode == "neutral" else 0.0
                 else:  # random: the red anywhere 5000-30000 ft away, any heading
                     rng, brg = np.random.uniform(5000.0, 30000.0), np.random.uniform(0.0, 2.0 * np.pi)
                     fwd, right, rel_yaw = rng * np.cos(brg), rng * np.sin(brg), np.random.uniform(0.0, 360.0)
@@ -406,10 +414,17 @@ class TeamDogfightEnv(SelfPlayDogfightEnv):
                     "lat": lat0 + pos[a][0] / FT_PER_DEG, "long": lon0 + pos[a][1] / (FT_PER_DEG * cos_lat)}
                 for a in self.sim_agents}
 
+    def _start_offset(self, mode, dist_ft):
+        """(forward, right) ft of the opponent from us: ahead (neutral, offensive) or astern (defensive), turned by
+        U(-+ POSITION_ANGLE_DEG)."""
+        angle = np.random.uniform(-self.POSITION_ANGLE_DEG, self.POSITION_ANGLE_DEG)
+        bearing = np.radians((180.0 if mode == "defensive" else 0.0) + angle)
+        return dist_ft * np.cos(bearing), dist_ft * np.sin(bearing)
+
     def _formation_ics(self):
         mode = self.ic_mode
         if mode == "mixed":
-            mode = np.random.choice(self.IC_MIXED_MODES, p=self.IC_MIXED_WEIGHTS)
+            mode = np.random.choice(self.IC_MIXED_MODES, p=self.TEAM_MIXED_WEIGHTS)
         self._active_ic_mode = mode
         lat0, lon0 = 37.6190, -122.3749
         lo, hi = 1.0 - self.IC_ENERGY_SPREAD, 1.0 + self.IC_ENERGY_SPREAD
@@ -430,13 +445,17 @@ class TeamDogfightEnv(SelfPlayDogfightEnv):
                         break
                 ics[a]["lat"], ics[a]["long"] = lat, lon
             return ics
-        sep = np.random.uniform(*self.neutral_sep_ft) if mode == "neutral" else np.random.uniform(6000.0, 18000.0)
-        # (team, centre latitude offset in ft, heading): neutral head-on, offensive blue behind red, defensive red behind blue
-        layout = {"neutral": (("blue", -sep / 2.0, 0.0), ("red", sep / 2.0, 180.0)),
-                  "offensive": (("blue", -sep, 0.0), ("red", 0.0, 0.0)),
-                  "defensive": (("blue", 0.0, 0.0), ("red", -sep, 0.0))}[mode]
+        sep = np.random.uniform(*(self.neutral_sep_ft if mode == "neutral" else self.TAIL_DIST_FT))
+        fwd_red, right_red = self._start_offset(mode, sep)  # red team centre from the blue one
+        blue_north = {"neutral": -sep / 2.0, "offensive": -sep, "defensive": 0.0}[mode]
+        # (team, centre north and east offset in ft, heading): neutral head-on, offensive blue behind red, defensive red
+        # behind blue
+        layout = (("blue", blue_north, 0.0, 0.0),
+                  ("red", blue_north + fwd_red, right_red, 180.0 if mode == "neutral" else 0.0))
         cos_lat = np.cos(np.radians(lat0))
-        for team, north, heading in layout:
+        noise = self.ic_noise or {"alt_frac": self.IC_ENERGY_SPREAD, "vc_frac": self.IC_ENERGY_SPREAD, "yaw_deg": 15.0}
+        close = (1.0 - self.FORMATION_SPREAD, 1.0 + self.FORMATION_SPREAD)
+        for team, north, east, heading in layout:
             members = self.blue if team == "blue" else self.red
             formation = str(np.random.choice(("vic", "abreast")))
             wing = np.random.uniform(*self.formation_wing_ft) * np.sqrt(self._size_factor())
@@ -446,14 +465,17 @@ class TeamDogfightEnv(SelfPlayDogfightEnv):
                 self.flights.update({a: f"{letters[k]} {names[k]}" for a, k in zip(members, flight_of)})
             else:
                 slots = formation_slots(len(members), formation, wing)
-            yaw_t = heading + np.random.uniform(-15.0, 15.0)
-            alt_t, vc_t = shared_alt * np.random.uniform(lo, hi), shared_vc * np.random.uniform(lo, hi)
-            c, s_ = np.cos(np.radians(yaw_t)), np.sin(np.radians(yaw_t))
+            heading += np.random.uniform(-noise["yaw_deg"], noise["yaw_deg"])  # the whole team together
+            alt_t = shared_alt * np.random.uniform(1.0 - noise["alt_frac"], 1.0 + noise["alt_frac"])
+            vc_t = shared_vc * np.random.uniform(1.0 - noise["vc_frac"], 1.0 + noise["vc_frac"])
+            if getattr(self, "_active_ic_kind", None) == "energy":
+                alt_t, vc_t = shared_alt, shared_vc  # level teams: only the advantage added afterwards sets them apart
+            c, s_ = np.cos(np.radians(heading)), np.sin(np.radians(heading))
             for a, (fwd, right) in zip(members, slots):
                 dn, de = fwd * c - right * s_, fwd * s_ + right * c  # forward along the heading, right of it
-                ics[a] = {"alt": alt_t + np.random.uniform(-200.0, 200.0), "vc": vc_t * np.random.uniform(0.98, 1.02),
-                          "pitch": 0.0, "roll": 0.0, "yaw": yaw_t + np.random.uniform(-3.0, 3.0),
-                          "lat": lat0 + (north + dn) / FT_PER_DEG, "long": lon0 + de / (FT_PER_DEG * cos_lat)}
+                ics[a] = {"alt": max(4000.0, alt_t * np.random.uniform(*close)), "vc": vc_t * np.random.uniform(*close),
+                          "pitch": 0.0, "roll": 0.0, "yaw": heading + np.random.uniform(-3.0, 3.0),
+                          "lat": lat0 + (north + dn) / FT_PER_DEG, "long": lon0 + (east + de) / (FT_PER_DEG * cos_lat)}
         return ics
 
     def _task_reset(self):

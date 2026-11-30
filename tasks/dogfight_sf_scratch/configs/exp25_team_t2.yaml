@@ -62,6 +62,7 @@ total_timesteps: 50000000  # agent samples (valid slots only), fixed budget per 
 init_from_checkpoint: tasks/dogfight_sf_scratch/train_dir/exp25_team_t1/final_policy.pt
 reset_log_std: null  # start from the loaded policy as is
 team:
+  zero_team_inputs: false  # team-trained warm start (T1); the Exp 25 run itself zeroed here too, fixed later
   scenarios: {"2v2": 0.2400, "3v2": 0.2400, "3v3": 0.1200, "2v1": 0.1500, "3v1": 0.1500, "1v1": 0.1000}
   red_anchor_paths:  # Exp 25: anchors that do not yield (E24.3@50M itself, E24.2, E22@100, E21)
     - tasks/dogfight_sf_scratch/eval_pool/targets/e24_3_s14_50M.pt

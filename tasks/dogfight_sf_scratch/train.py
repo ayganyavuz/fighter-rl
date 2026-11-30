@@ -28,7 +28,7 @@ from sample_factory.algo.utils.misc import ExperimentStatus
 from sample_factory.train import make_runner
 from sample_factory.utils.utils import str2bool
 
-from tasks.dogfight_sf_scratch.experiment_config import config_to_dict, load_experiment_config
+from tasks.dogfight_sf_scratch.experiment_config import config_to_dict, load_experiment_config, team_zeroes_inputs
 from tasks.dogfight_sf_scratch.observation import DEFAULT_LAGS
 from tasks.dogfight_sf_scratch.policy_net import load_policy
 from tasks.dogfight_sf_scratch.env_wrapper import DogfightSFEnv
@@ -125,7 +125,7 @@ def add_dogfight_args(parser):
     p.add_argument("--dogfight_pi_layers", type=int, nargs="*", default=[256, 128, 64])
     p.add_argument("--dogfight_vf_layers", type=int, nargs="*", default=[256, 256, 128])
     p.add_argument("--dogfight_zero_team_inputs", type=str2bool, default=False,
-                   help="warm start of a team run: zero the extra enemy / friend input weights")
+                   help="team run from a 1v1 policy: zero the extra enemy / friend input weights")
     p.add_argument("--dogfight_lags", type=int, nargs="*", default=list(DEFAULT_LAGS))
     p.add_argument("--dogfight_count_valid_only", type=str2bool, default=False,
                    help="env_steps count only valid samples (team runs: dead / empty slots excluded)")
@@ -192,7 +192,7 @@ def build_sf_argv(cfg, args, experiment, train_dir, pool_dir):
     if cfg.team is not None and cfg.init_from_checkpoint:
         if cfg.obs_version != "v3":
             raise ValueError("team runs use observation v3")
-        argv += ["--dogfight_zero_team_inputs=True", "--dogfight_lags",
+        argv += [f"--dogfight_zero_team_inputs={team_zeroes_inputs(cfg.team)}", "--dogfight_lags",
                  *map(str, cfg.temporal_stack_lags or DEFAULT_LAGS)]
     return argv
 
@@ -267,7 +267,7 @@ def main():
         # Seed the pool with the warm-start policy as-is (reset_log_std only
         # re-inflates the learner), mirroring ppo_training's snap_000000000000.zip.
         seed = load_policy(cfg.init_from_checkpoint, _activation_name(cfg))
-        if cfg.team is not None:  # the learner's own start: team inputs zeroed (model.py)
+        if cfg.team is not None and team_zeroes_inputs(cfg.team):  # 1v1 warm start: zeroed like the learner (model.py)
             seed = team_start_policy(seed, cfg.temporal_stack_lags or DEFAULT_LAGS)
         seed.save_pt(os.path.join(pool_dir, "snap_000000000000.pt"))
         extras = cfg.league_extra_seeds

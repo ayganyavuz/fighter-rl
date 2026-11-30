@@ -178,6 +178,35 @@ def test_zero_team_inputs():
     assert torch.equal(net.action_mean(xteam), before_pi) and torch.equal(net.value(xteam), before_v)
 
 
+def test_zero_team_inputs_setting():
+    """Only the 1v1 -> team step zeroes: explicit in every team config, no default, not passed to the env."""
+    from pathlib import Path
+
+    import yaml
+
+    from tasks.dogfight_sf_scratch.experiment_config import team_zeroes_inputs
+    from tasks.dogfight_sf_scratch.team_env_wrapper import TeamDogfightSFEnv
+
+    configs = Path(__file__).parent / "configs"
+    teams = {p.stem: yaml.safe_load(p.read_text(encoding="utf-8")).get("team") for p in configs.glob("*.yaml")}
+    assert {name: team_zeroes_inputs(team) for name, team in teams.items() if team} == {
+        "exp22_team": True, "exp25_team_t1": True, "exp25_team_t2": False, "exp25_team_t3": False,
+        "exp25_team_t4": False}
+    try:
+        team_zeroes_inputs({"scenarios": {"2v1": 1.0}})
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("a team block without zero_team_inputs must be refused")
+
+    pool, path = _pool_dir()
+    kw = _env_kwargs()
+    kw.pop("info_mode")
+    team_cfg = {"scenarios": {"2v1": 1.0}, "red_anchor_paths": [path], "zero_team_inputs": False}
+    TeamDogfightSFEnv(kw, team_cfg, pool, seed=3).reset()
+    assert team_cfg["zero_team_inputs"] is False  # the caller's dict is left alone
+
+
 def test_sf_wrapper_slots(episodes=4):
     """3 slots always; empty slots end on step 1 then stay inactive; a slot that ended reports done once;
     the team stats come once per episode; the wrapper resets itself with every slot active again."""

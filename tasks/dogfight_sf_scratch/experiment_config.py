@@ -342,10 +342,13 @@ class DogfightExperimentConfig:
         if self.team is not None:
             allowed = {"scenarios", "red_anchor_paths", "red_mix", "team_kill_share", "team_death_share",
                        "team_win_bonus", "episode_time_s", "retarget_s", "target_mix",
-                       "time_penalty_ratio", "ic_mix", "ic_noise", "energy_advantage"}  # the last four: Exp 25
+                       "time_penalty_ratio", "ic_mix", "ic_noise", "energy_advantage",  # the last four: Exp 25
+                       "zero_team_inputs"}  # warm start: see team_zeroes_inputs
             unknown = set(self.team) - allowed
             if unknown:
                 raise ValueError(f"team: unknown keys {sorted(unknown)}")
+            if "zero_team_inputs" in self.team and not isinstance(self.team["zero_team_inputs"], bool):
+                raise ValueError("team.zero_team_inputs must be true or false")
             if not self.team.get("scenarios"):
                 raise ValueError("team.scenarios must name at least one scenario")
             if not self.league or self.engagement_rules != "v2" or self.noise is not None:
@@ -361,6 +364,17 @@ class DogfightExperimentConfig:
                 )
             if self.reset_log_std <= 0:
                 raise ValueError("reset_log_std must be > 0 (it is a standard deviation)")
+
+
+def team_zeroes_inputs(team: dict) -> bool:
+    """Whether a team run zeroes the first-layer weights of the extra enemy / friend inputs of its warm start (the
+    learner and the league seed). True only for a 1v1-trained init_from_checkpoint, which never saw these inputs;
+    False for a team-trained one, whose learnt weights would be wiped. The weights do not tell the two apart (those of
+    a 1v1 policy are at their random init, not zero), so there is no default."""
+    if "zero_team_inputs" not in team:
+        raise ValueError("team.zero_team_inputs is missing: true if init_from_checkpoint is a 1v1 policy, "
+                         "false if it is team-trained")
+    return team["zero_team_inputs"]
 
 
 def load_experiment_config(name_or_path: str, eval_only: bool = False) -> DogfightExperimentConfig:

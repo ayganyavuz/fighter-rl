@@ -20,7 +20,7 @@ from pathlib import Path
 
 import numpy as np
 
-from tasks.dogfight_sf_scratch.experiment_config import load_experiment_config
+from tasks.dogfight_sf_scratch.experiment_config import load_experiment_config, team_zeroes_inputs
 from tasks.dogfight_sf_scratch.observation import nose_ned
 from tasks.dogfight_sf_scratch.policy_net import load_policy
 from tasks.dogfight_sf_scratch.observation import DEFAULT_LAGS
@@ -48,11 +48,16 @@ def env_kwargs(cfg):
                 kill_rule=cfg.kill_rule, kill_area_ref_m2=cfg.kill_area_ref_m2)
 
 
-def warm_start_pool(init_path, lags):
-    """A league pool as at training step 0: the warm-start policy (team inputs zeroed, as train.py seeds
-    it) as snap_000000000000."""
+def warm_start_policy(init_path, lags, zero):
+    """The warm-start policy as train.py starts it (zero = team.zero_team_inputs)."""
+    policy = load_policy(init_path)
+    return team_start_policy(policy, lags) if zero else policy
+
+
+def warm_start_pool(init_path, lags, zero):
+    """A league pool as at training step 0: the warm-start policy as snap_000000000000."""
     pool = tempfile.mkdtemp(prefix="watch_team_pool_")
-    team_start_policy(load_policy(init_path), lags).save_pt(os.path.join(pool, "snap_000000000000.pt"))
+    warm_start_policy(init_path, lags, zero).save_pt(os.path.join(pool, "snap_000000000000.pt"))
     return pool
 
 
@@ -95,6 +100,8 @@ def main():
     if cfg.team is None:
         raise SystemExit(f"{args.config} is not a team config")
     team_cfg = dict(cfg.team)
+    zero = team_zeroes_inputs(team_cfg)
+    del team_cfg["zero_team_inputs"]
     scenarios, weights = parse_scenarios(team_cfg.pop("scenarios"), MAX_SIDE, MAX_SIDE)
     if args.scenario:
         scenarios, weights = parse_scenarios({args.scenario: 1.0}, MAX_SIDE, MAX_SIDE)
@@ -107,9 +114,9 @@ def main():
         team_cfg["ic_mix"] = {args.ic_kind: 1.0}
     lags = cfg.temporal_stack_lags or DEFAULT_LAGS
     blue_path = args.blue or cfg.init_from_checkpoint
-    # the warm-start policy as training starts it (team inputs zeroed); a team-trained --blue as it is
-    blue = load_policy(blue_path) if args.blue else team_start_policy(load_policy(blue_path), lags)
-    pool = args.pool or warm_start_pool(cfg.init_from_checkpoint, lags)
+    # the warm-start policy as training starts it; a team-trained --blue as it is
+    blue = load_policy(blue_path) if args.blue else warm_start_policy(blue_path, lags, zero)
+    pool = args.pool or warm_start_pool(cfg.init_from_checkpoint, lags, zero)
     kw = env_kwargs(cfg)
     if args.ic_mode:
         kw["ic_mode"] = args.ic_mode

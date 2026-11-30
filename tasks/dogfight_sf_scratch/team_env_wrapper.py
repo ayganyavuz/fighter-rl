@@ -63,6 +63,7 @@ class TeamDogfightSFEnv(gym.Env):
         if seed is not None:
             np.random.seed(seed)
         team_cfg = dict(team_cfg)
+        team_cfg.pop("zero_team_inputs", None)  # a warm-start setting (train.py), not an env one
         self._scenarios, self._weights = parse_scenarios(team_cfg.pop("scenarios"))
         kw = {k: v for k, v in env_kwargs.items() if k not in ("league_pool_dir", "dummy_opponent")}
         # one env per scenario (FDMs only exist between resets, so the idle ones are cheap)

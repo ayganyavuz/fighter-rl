@@ -51,6 +51,7 @@ opp_lock_deg: 45  # Exp 20: no kill and no WEZ reward while the opponent's nose 
 proximity_all_aspects: true  # Exp 20: the 200-500 ft proximity penalty (0 -> -10 per step) also when we are behind the opponent
 collision_risk: cpa  # Exp 21: closest-point-of-approach warning (onset 5 s, 200 -> 800 ft) in any geometry, replaces the mutual head-on TTC term
 team:
+  zero_team_inputs: true  # 1v1 warm start (Exp 21)
   scenarios: {"2v1": 0.15, "3v1": 0.15, "2v2": 0.15, "3v2": 0.15, "2v3": 0.15, "3v3": 0.15, "1v1": 0.10}
   # anchors (red_mix.anchors): 26 frozen checkpoints, any observation format (v3 308 / v2 294 / legacy SB3).
   # Not in git: copied next to the run (eval_pool/ is gitignored).

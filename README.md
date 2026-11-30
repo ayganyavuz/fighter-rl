@@ -2,7 +2,7 @@
 
 Reinforcement learning project for training F-16 agents to perform air-to-air dogfighting, 1v1 and in teams, using [JSBSim](https://github.com/JSBSim-Team/jsbsim) for flight dynamics and PPO for training, via [Sample Factory](https://github.com/alex-petrenko/sample-factory) (the current trainer) or [Stable-Baselines3](https://github.com/DLR-RM/stable-baselines3) (the original one).
 
-![A 2v1 team fight in the Rerun viewer](docs/images/team_dogfight_rerun.png)
+![A 2v1 team fight in the Rerun viewer](reports/images/team_dogfight_rerun.png)
 
 *A 2v1 in the Rerun viewer (`watch_team.py`). Two blue aircraft fly the Exp 21 final policy against a red anchor, an old SB3 checkpoint. Each aircraft shows its kill cone, its designated target and its kill counter on that target.*
 
@@ -35,7 +35,7 @@ Every stage warm-starts from the previous stage's final policy. `EXPERIMENTS.md`
   - The own and target frames are stacked at lags `(100, 50, 2, 1, 0)` steps.
   - Angles are measured from the aircraft nose.
   - In 1v1 the extra-enemy and friend slots are zeros, with their flags set to 0.
-  - See `OBSERVATION_DESIGN.md` and `inputs.pdf`.
+  - See `reports/OBSERVATION_DESIGN.md` and `reports/inputs.docx`.
 - **Action (4-dim, continuous [-1, 1]):** aileron, elevator, throttle, rudder, with first-order actuator lag.
 
 ### Team training (Stage 1.5)
@@ -49,7 +49,7 @@ Team training is shared-policy IPPO: every blue aircraft runs the same policy on
   - 30%: 26 anchor checkpoints (Exp 11–21, v3 / v2 / legacy SB3 observations);
   - 10%: the scripted bots.
 
-Design: `TEAM_TRAINING_DESIGN.md`, `TEAM_ENGAGEMENT.md`.
+Design: `reports/TEAM_TRAINING_DESIGN.md`, `reports/TEAM_ENGAGEMENT.md`.
 
 ## Structure
 
@@ -61,7 +61,7 @@ tasks/
   dogfight/                 Original 28-dim env, SB3 self-play training and evaluation
   dogfight_sf/              Sample Factory trainer for the original env
   rollout_debug.py          Episode debugger: JSON telemetry + PNG plots
-docs/images/                README figures
+reports/                    Design documents; README figures in images/
 ```
 
 ## Training

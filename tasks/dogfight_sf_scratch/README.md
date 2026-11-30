@@ -2,9 +2,9 @@
 
 Sample Factory trainer + environment for the **v2 observation** (294-dim, multi-agent-ready),
 trained from scratch. Independent copy of `tasks/dogfight` + `tasks/dogfight_sf`; the old
-packages are untouched. Design: `OBSERVATION_DESIGN.md`, plan: `TEAM_ENGAGEMENT.md`.
+packages are untouched. Design: `reports/OBSERVATION_DESIGN.md`, plan: `reports/TEAM_ENGAGEMENT.md`.
 
-- `observation.py`: the 45 per-frame features (inputs.pdf) and the slot / lag layout
+- `observation.py`: the 45 per-frame features (`reports/inputs.docx`) and the slot / lag layout
   `[own(23) x5 | target(22) x5 | enemy_1(22) | enemy_2(22) | friend_1(10) | friend_2(10) | flags(5)]`,
   lags `(100, 50, 2, 1, 0)`. The env is still 1v1: the extra slots are zeros with flag 0.
 - `dogfight.py`: `SelfPlayDogfightEnv` (old env, `_get_obs` now delegates to `observation.py`; `obs_version="v1"` restores the original 28 x 4 observation (observation A/B, old checkpoints);

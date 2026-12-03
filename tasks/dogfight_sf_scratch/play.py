@@ -55,7 +55,9 @@ AB_THROTTLE = 0.5  # JSBSim F-16: throttle-pos = 2 x command, above 1.0 is after
 # instructor autopilot gains (JSBSim F-16 FBW: aileron = roll-rate command, elevator = g command, negative = pull)
 PULL_FULL_DEG = 6.0  # pitch error (aim above the nose, in the body x-z plane) for a full pull
 PUSH_MAX = 0.35  # the autopilot never pushes harder (negative g)
-ROLL_FULL_DEG = 40.0  # roll error for full aileron
+ROLL_FULL_DEG = 25.0  # roll error for full aileron (was 40: a faster roll-in)
+PULL_ROLL_FULL_DEG, PULL_ROLL_ZERO_DEG = 45.0, 135.0  # roll and pull: full pull while the aim is within 45 deg of
+# the lift plane, none from 135 deg (was a linear fade 0 -> 90 deg, i.e. roll first, then pull)
 AIM_LIFT = 0.05  # virtual lift of the aim (~3 deg): near the nose the roll target leans to wings level
 
 def body_from_ned(phi, theta, psi):
@@ -82,8 +84,8 @@ def instructor(fdm, aim_ned):
     roll_err = np.degrees(np.arctan2(b[1], -b[2] + AIM_LIFT))  # angle of the aim around the nose, from the canopy
     pitch_err = np.degrees(np.arctan2(-b[2], b[0]))  # > 0: aim above the nose (canopy side)
     aileron = np.clip(roll_err / ROLL_FULL_DEG, -1.0, 1.0)
-    # pull once the aim is roughly in the lift plane (not while still rolling towards it)
-    in_plane = np.clip(1.0 - abs(roll_err) / 90.0, 0.0, 1.0)
+    # roll and pull: keep pulling while rolling the aim into the lift plane, only stop when it is far off it
+    in_plane = np.clip(1.0 - (abs(roll_err) - PULL_ROLL_FULL_DEG) / (PULL_ROLL_ZERO_DEG - PULL_ROLL_FULL_DEG), 0.0, 1.0)
     elevator = np.clip(-max(pitch_err, 0.0) / PULL_FULL_DEG * in_plane + max(-pitch_err, 0.0) / PULL_FULL_DEG, -1.0, PUSH_MAX)
     return float(aileron), float(elevator), off
 

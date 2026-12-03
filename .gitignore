@@ -19,3 +19,5 @@ tasks/dogfight_sf_scratch/play_records/
 tasks/dogfight_sf_scratch/eval_results/han/exp23*.jsonl
 tasks/dogfight_sf_scratch/eval_results/exp23*_noise.json
 trajs/train_dir/
+tasks/dogfight_sf_scratch/eval_results
+tasks/dogfight_sf_scratch/commander/train_dir

@@ -389,7 +389,9 @@ def test_the_stage_configs_are_exp25_with_the_new_red_teams():
         a, b = old["team"], new["team"]
         assert {key for key in set(a) | set(b) if a.get(key) != b.get(key)} <= {
             "zero_team_inputs", "red_mix", "red_anchor_paths", "red_single_anchor_paths", "red_team_anchor_paths",
-            "red_history", "shared_damage", "offtarget_wez", "danger_others", "proximity_others", "ic_noise", "ic_mix"}, k
+            "red_history", "shared_damage", "offtarget_wez", "danger_others", "proximity_others", "ic_noise", "ic_mix"} | ({"scenarios"} if k >= 3 else set()), k
+        assert abs(b["scenarios"]["1v1"] - {1: 0.2, 2: 0.1, 3: 0.1, 4: 0.125}[k]) < 1e-9, k
+        assert abs(sum(b["scenarios"].values()) - 1.0) < 1e-3, k
         assert b["ic_mix"] == {"formation": 0.4, "pairs": 0.3, "energy": 0.2, "pincer": 0.1}, k
         assert b["ic_noise"] == {**a["ic_noise"], "yaw_deg": 20.0}, k
         assert (b["shared_damage"], b["offtarget_wez"], b["danger_others"], b["proximity_others"]) == (True, 0.25, 0.5,

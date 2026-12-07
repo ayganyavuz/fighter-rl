@@ -38,7 +38,15 @@ Karşılaştırma noktası Exp 25 (T1–T4 takım müfredatı). Senaryolar, adı
 - İleri aşamalarda geçmişli lig zaten çeşitlilik verdiği için çapa ve bot payı azaltıldı (Exp 25: 50 / 35 / 15).
 - T1, E24.3@50M yerine son 1v1 modelinden (Exp 24.9f-c1s1) başlar.
 
-### 1.5 Temiz galibiyet
+### 1.5 1v1 payı
+
+- **Sorun:** Exp 25'te 1v1 galibiyeti 62'den 45'e düştü. 250M adımın yalnız ~%4'ü 1v1 örneğiydi (tek mavi olduğu
+  için örnek payı bölüm payından düşük); T3 ve T4'te %3'ün altında. T4'ün %6.25'i T3'ün %5'inden fazlaydı, ama bu yalnız
+  "diğerleri eşit" kuralından geliyordu.
+- **Değişiklik:** 1v1 bölüm payı T3'te %5 → %10 (diğerleri orantılı küçüldü), T4'te %6.25 → %12.5 (3v3 %50 → %45,
+  kalan yedi senaryo eşit, ~%6.1). T1 (%20) ve T2 (%10) aynı. Sayılar denenmemiş seçimler.
+
+### 1.6 Temiz galibiyet
 `eval_team.py` artık kırmızı-kırmızı çarpışması olan bölümleri ayrıca sayıyor ("clean win"). `yol:team` yazılan kırmızı
 model sıfırlanmadan uçar. Kazancın rakibin hatasından gelip gelmediği böyle görülür.
 

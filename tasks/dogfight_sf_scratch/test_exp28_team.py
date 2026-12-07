@@ -383,8 +383,11 @@ def test_the_stage_configs_are_exp25_with_the_new_red_teams():
     mix = {1: (0.55, 0.30, 0.15), 2: (0.625, 0.25, 0.125), 3: (0.70, 0.20, 0.10), 4: (0.775, 0.15, 0.075)}
     for k in range(1, 5):
         old, new = _read(f"exp25_team_t{k}"), _read(f"exp28_team_t{k}")
+        rw_old, rw_new = old["reward_weights"], new["reward_weights"]
+        assert {key for key in set(rw_old) | set(rw_new) if rw_old.get(key) != rw_new.get(key)} == {"time_penalty"}, k
+        assert abs(rw_new["time_penalty"] - 0.4 * rw_old["time_penalty"]) < 1e-5, k
         assert {key for key in set(old) | set(new) if old.get(key) != new.get(key)} == {
-            "name", "notes", "team"} | ({"init_from_checkpoint"} if k == 1 or old["init_from_checkpoint"] != new[
+            "name", "notes", "team", "reward_weights"} | ({"init_from_checkpoint"} if k == 1 or old["init_from_checkpoint"] != new[
             "init_from_checkpoint"] else set()), k
         a, b = old["team"], new["team"]
         assert {key for key in set(a) | set(b) if a.get(key) != b.get(key)} <= {

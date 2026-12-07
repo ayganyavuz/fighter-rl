@@ -3,8 +3,8 @@
 Durum: **kod yazıldı ve yerelde test edildi. Takım eğitimi henüz başlatılmadı** (Sample Factory yerelde kurulu değil), yani
 aşağıdakilerin hiçbirinin sonucu daha iyileştirdiği ölçülmedi.
 
-Karşılaştırma noktası Exp 25 (T1–T4 takım müfredatı). Senaryolar, adım bütçeleri, başlangıç türlerinin oranları
-(formasyon / karışık eşleşme / enerji) ve zaman cezası aynı kaldı; başlangıç geometrisi değişti (bölüm 4).
+Karşılaştırma noktası Exp 25 (T1–T4 takım müfredatı). Aşamalar ve adım bütçeleri aynı kaldı; 1v1 payı (bölüm 1.5),
+zaman cezası (bölüm 3.1), başlangıç geometrisi ve türleri (bölüm 4) değişti.
 
 ## 1. Eğitim düzeni (commit `c46dcef`, `c656a8a`)
 
@@ -94,6 +94,27 @@ hayatta kalan başka bir kırmızı da isabet ettirdiyse normal vurulmadır.
 
 0.25 / 0.5 / 0.25 **denenmemiş seçimlerdir**, bir ölçümden gelmiyor.
 
+### 3.1 Zaman cezası × 0.4
+
+**Sorun:** 1v1'de zaman aşımı (180 sn) vurulmayla eşit fiyatlanmıştı (−300). Takım maçı 450 sn olunca denk durumda
+zaman aşımı −600'e çıktı; 1v3 dışında her senaryoda berabere kalmak vurulmaktan (−300) ve çarpışmaktan (−400) pahalıydı.
+Model berabere kalmaktansa ölmeyi tercih edebilirdi.
+
+**Değişiklik:** `time_penalty` 2.963 → 1.185 (× 0.4), yalnız Exp 28 yaml'larında; sayı oranıyla çarpma aynen duruyor.
+
+| Zaman aşımı, mavi başına | Önce | Sonra |
+|---|---|---|
+| 3v1 | −1600 | −700 |
+| 2v1 | −1100 | −500 |
+| 3v2 | −850 | −400 |
+| 1v1, 2v2, 3v3 | −600 | −300 (= vurulma) |
+| 2v3 | −433 | −233 |
+| 1v2 | −350 | −200 |
+| 1v3 | −267 | −167 |
+
+1v3'e özel sıfır ceza ya da oyalama ödülü konmadı (kullanıcıyla karar): pozitif zaman ödülü pasifliği ve kaçmayı
+ödüllendirir.
+
 ## 4. Başlangıç geometrisi (1v1'deki Exp 24.9)
 
 **Sorun:** 1v1'de yaptığımız geometri çeşitliliği takıma geçmiyordu. Karışık eşleşmede savunma çifti hep tam arkadan
@@ -168,8 +189,6 @@ dönük olmadan üretiyordu.
 
 ## 6. Değişmeyenler ve açık konular
 
-- **Zaman cezası** (kullanıcı bakacak): maç 450 sn olduğu için denk sayıda zaman aşımı ≈ −600, 3'e 1 üstünken ≈ −1600,
-  1'e 3 azken ≈ −267. Vurulma −300, çarpışma −400; yani denk durumda berabere kalmak ölmekten pahalı.
 - **+100 takım primi** kırmızılar birbiriyle çarpışsa da veriliyor (şimdilik böyle).
 - **Commander** (`commander/env.py`) yeni dört ayarı env'e geçirmiyor. Şu anki commander config'leri `exp25_team_t1`
   kullandığı için etkilenmiyor; Exp 28 kurallarıyla eğitilecekse eklenmeli.

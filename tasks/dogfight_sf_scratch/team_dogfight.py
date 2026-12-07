@@ -170,7 +170,7 @@ def tactical_slots(n, gap_ft=(30000.0, 60000.0), stagger_ft=60000.0):
 
 class TeamDogfightEnv(SelfPlayDogfightEnv):
     RED_KINDS = ("league", "anchors", "bots")
-    IC_KINDS = ("formation", "pairs", "energy")
+    IC_KINDS = ("formation", "pairs", "energy", "pincer")
     # start geometry of the 1v1 Exp 24.9 (ic_geometry / ic_mixed_weights there), used by every team start. Shares of
     # IC_MIXED_MODES (random, offensive, neutral, defensive); the opponent is turned by U(-+ angle) off our twelve /
     # six o'clock. Each aircraft's heading error is ic_noise's yaw_deg.
@@ -181,6 +181,12 @@ class TeamDogfightEnv(SelfPlayDogfightEnv):
     # formations stay formations: the ic_noise ranges move a whole team (altitude, speed, heading), its aircraft differ
     # by this much in altitude and speed and by 3 deg in heading
     FORMATION_SPREAD = 0.03
+    # pincer starts (Exp 28): 2 or 3 enemies, each 7000-20000 ft from the aircraft in the middle and within this angle of
+    # its tail (behind it, or at most a little ahead of its wing line), nose on it. Angles between attackers are
+    # measured around the tail: 2 attackers 50-180 deg apart; 3 spread, every two >= 50 deg apart; 3 as 2 + 1, the two
+    # <= 20 deg apart (flying together), the one >= 70 deg from their middle.
+    PINCER_MAX_TAIL_DEG = 110.0
+    PINCER_SPLIT_DEG, PINCER_PAIR_DEG, PINCER_SINGLE_DEG = 50.0, 20.0, 70.0
     MIN_START_SEP_FT = 1500.0  # at 3 a side; x sqrt(size factor) for larger teams (_min_sep_ft)
     MAX_SIDE = 10  # aircraft per side
     START_ENEMY_MARGIN_FT = 10000.0  # formation starts: every aircraft's nearest enemy within out_of_bounds_ft - this
@@ -307,16 +313,20 @@ class TeamDogfightEnv(SelfPlayDogfightEnv):
             return super()._get_initial_conditions()
         kind = self.IC_KINDS[np.random.choice(len(self.IC_KINDS), p=self.ic_mix)]
         self._active_ic_kind = kind
-        ics = self._pair_ics() if kind == "pairs" else self._formation_ics()
+        ics = self._pincer_ics() if kind == "pincer" else None
+        if kind == "pincer" and ics is None:  # 1v1: nobody to make a pincer with
+            kind = self._active_ic_kind = "pairs"
+        if ics is None:
+            ics = self._pair_ics() if kind == "pairs" else self._formation_ics()
         for _ in range(50):  # redraw until every two are apart and every aircraft's nearest enemy is in bounds
-            if kind == "pairs" or (self._min_start_gap(ics) >= self._min_sep_ft()
+            if kind in ("pairs", "pincer") or (self._min_start_gap(ics) >= self._min_sep_ft()
                                    and self._max_nearest_enemy(ics) <= self.out_of_bounds_ft - self.START_ENEMY_MARGIN_FT):
                 break
             ics = self._formation_ics()
         if kind == "pairs":
             self._active_ic_mode = "pairs"
-        # pairs and the formation-less "random" layout: every aircraft for itself (a formation draws per team)
-        if self.ic_noise is not None and self._active_ic_mode in ("pairs", "random"):
+        # pairs, pincers and the formation-less "random" layout: every aircraft for itself (a formation draws per team)
+        if self.ic_noise is not None and (kind in ("pairs", "pincer") or self._active_ic_mode == "random"):
             n = self.ic_noise
             for ic in ics.values():
                 ic["alt"] = max(4000.0, ic["alt"] * np.random.uniform(1.0 - n["alt_frac"], 1.0 + n["alt_frac"]))
@@ -367,19 +377,25 @@ class TeamDogfightEnv(SelfPlayDogfightEnv):
               for a, ic in ics.items()}
         return max(min(np.linalg.norm(xy[a] - xy[e]) for e in xy if self.team[e] != self.team[a]) for a in xy)
 
-    def _pair_ics(self):
+    def _pair_ics(self, group=None):
         """Mixed pairings (Exp 25): every blue gets a random red (each red used at least once while there are
         blues for it, a red left over pairs with a random blue); every pair starts in its own 1v1 geometry
         (IC_MIXED_MODES / TEAM_MIXED_WEIGHTS, _start_offset), the pairs overlaid within +-15000 ft, every two
-        aircraft at least MIN_START_SEP_FT apart."""
+        aircraft at least MIN_START_SEP_FT apart. group: a function drawing the positions / headings of some aircraft
+        placed first (the pincer); the others are paired among themselves, a leftover one with any placed enemy."""
         lat0, lon0 = 37.6190, -122.3749
         cos_lat = np.cos(np.radians(lat0))
         shared_alt, shared_vc = np.random.uniform(10000.0, 20000.0), np.random.uniform(350.0, 450.0)
         for _ in range(100):
-            reds = list(np.random.permutation(self.red))
-            pairs = [(b, reds[i % len(reds)]) for i, b in enumerate(np.random.permutation(self.blue))]
-            pairs += [(str(np.random.choice(self.blue)), r) for r in reds[len(self.blue):]]
-            pos, yaw = {}, {}  # north / east (ft), heading (deg)
+            pos, yaw = group() if group else ({}, {})  # north / east (ft), heading (deg)
+            blues = list(np.random.permutation([b for b in self.blue if b not in pos]))
+            reds = list(np.random.permutation([r for r in self.red if r not in pos]))
+            if blues and reds:
+                pairs = [(b, reds[i % len(reds)]) for i, b in enumerate(blues)]
+                pairs += [(str(np.random.choice(self.blue)), r) for r in reds[len(blues):]]
+            else:
+                pairs = [(b, str(np.random.choice(self.red))) for b in blues]
+                pairs += [(str(np.random.choice(self.blue)), r) for r in reds]
             for b, r in pairs:
                 mode = str(np.random.choice(self.IC_MIXED_MODES, p=self.TEAM_MIXED_WEIGHTS))
                 if mode != "random":
@@ -413,6 +429,47 @@ class TeamDogfightEnv(SelfPlayDogfightEnv):
                     "pitch": 0.0, "roll": 0.0, "yaw": float(yaw[a] % 360.0),
                     "lat": lat0 + pos[a][0] / FT_PER_DEG, "long": lon0 + pos[a][1] / (FT_PER_DEG * cos_lat)}
                 for a in self.sim_agents}
+
+    def _pincer_ics(self):
+        """Pincer start (Exp 28): one aircraft (blue or red, half each when both are possible) with 2 or 3 enemies coming
+        at it from behind (PINCER_* rules; 3 only if that side has 3, then half 2, half 3, and of the 3 half spread,
+        half 2 + 1); the others as mixed pairings. None in 1v1."""
+        sides = [team for team, enemies in (("blue", self.red), ("red", self.blue)) if len(enemies) >= 2]
+        if not sides:
+            return None
+        side = str(np.random.choice(sides))  # the team of the aircraft in the middle
+        middle = str(np.random.choice(self.blue if side == "blue" else self.red))
+        enemies = list(self.red if side == "blue" else self.blue)
+        n = 3 if len(enemies) >= 3 and np.random.random() < 0.5 else 2
+        layout = "two" if n == 2 else str(np.random.choice(("spread", "2+1")))
+        attackers = [str(a) for a in np.random.permutation(enemies)[:n]]
+        self._pincer = {"middle": middle, "attackers": attackers, "layout": layout}
+        self._active_ic_mode = f"pincer_{side}"
+
+        def group():
+            angles = self._pincer_angles(layout)
+            pos, yaw = {middle: np.zeros(2)}, {middle: np.random.uniform(0.0, 360.0)}
+            for a, angle in zip(attackers, angles):
+                compass = np.radians(yaw[middle] + 180.0 + angle)  # clockwise from the middle aircraft's tail
+                pos[a] = np.random.uniform(*self.TAIL_DIST_FT) * np.array([np.cos(compass), np.sin(compass)])
+                yaw[a] = np.degrees(compass) + 180.0  # nose on the middle aircraft (the per-aircraft noise comes later)
+            return pos, yaw
+
+        return self._pair_ics(group)
+
+    def _pincer_angles(self, layout):
+        """The attackers' angles off the tail (deg) for a pincer layout, drawn until they meet the rules."""
+        lim = self.PINCER_MAX_TAIL_DEG
+        while True:
+            if layout == "2+1":
+                mid, gap = np.random.uniform(-lim, lim), np.random.uniform(0.0, self.PINCER_PAIR_DEG)
+                angles = [mid - gap / 2.0, mid + gap / 2.0, np.random.uniform(-lim, lim)]
+                ok = abs(angles[2] - mid) >= self.PINCER_SINGLE_DEG
+            else:
+                angles = list(np.random.uniform(-lim, lim, size=2 if layout == "two" else 3))
+                ok = min(np.diff(sorted(angles))) >= self.PINCER_SPLIT_DEG
+            if ok and max(abs(x) for x in angles) <= lim:
+                return angles
 
     def _start_offset(self, mode, dist_ft):
         """(forward, right) ft of the opponent from us: ahead (neutral, offensive) or astern (defensive), turned by

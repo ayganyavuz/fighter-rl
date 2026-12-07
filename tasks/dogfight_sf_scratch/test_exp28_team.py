@@ -336,6 +336,46 @@ def test_formations_stay_together_and_the_others_do_not():
             assert max(np.abs(team_turns)) <= spread + 3.0 and np.std(team_turns) > spread / 3.0, (mode, team_turns[:5])
 
 
+def test_pincer_starts():
+    """The middle aircraft, its 2 or 3 attackers behind it (within 110 deg of its tail, 7000-20000 ft, nose on it) in
+    the three layouts; who can be in the middle per scenario; 1v1 falls back to mixed pairings."""
+    wrap = lambda x: (x + 180.0) % 360.0 - 180.0
+    np.random.seed(1)
+    for (nb, nr), sides in (((3, 3), {"blue", "red"}), ((2, 1), {"red"}), ((1, 2), {"blue"}), ((3, 1), {"red"})):
+        env, _ = _steps(TeamDogfightEnv, nb, nr, 0, ic_noise=None, ic_mix={"pincer": 1.0})
+        seen, layouts = set(), Counter()
+        for _ in range(300):
+            ics = env._get_initial_conditions()
+            p = env._pincer
+            mid, att = p["middle"], p["attackers"]
+            seen.add(env.team[mid])
+            layouts[p["layout"]] += 1
+            assert env._active_ic_kind == "pincer" and len(att) in (2, 3)
+            xy = {a: np.array([(ic["lat"] - 37.619) * team_dogfight.FT_PER_DEG,
+                               (ic["long"] + 122.3749) * team_dogfight.FT_PER_DEG * np.cos(np.radians(37.619))])
+                  for a, ic in ics.items()}
+            tail = {}
+            for a in att:
+                d = xy[a] - xy[mid]
+                compass = np.degrees(np.arctan2(d[1], d[0]))
+                tail[a] = wrap(compass - ics[mid]["yaw"] - 180.0)
+                assert abs(tail[a]) <= 110.0 + 1e-6 and 7000.0 - 1 <= np.hypot(*d) <= 20000.0 + 1, (tail[a], np.hypot(*d))
+                assert abs(wrap(ics[a]["yaw"] - compass - 180.0)) < 1e-6  # nose on the middle aircraft
+            t = sorted(tail[a] for a in att)
+            if p["layout"] == "two":
+                assert 50.0 - 1e-6 <= t[1] - t[0], t
+            elif p["layout"] == "spread":
+                assert min(np.diff(t)) >= 50.0 - 1e-6, t
+            else:
+                pair = sorted(tail[a] for a in att[:2])
+                assert pair[1] - pair[0] <= 20.0 + 1e-6 and abs(tail[att[2]] - sum(pair) / 2) >= 70.0 - 1e-6, t
+        assert seen == sides, ((nb, nr), seen)
+        assert set(layouts) == ({"two", "spread", "2+1"} if nb == 3 else {"two"}), ((nb, nr), layouts)
+    env, _ = _steps(TeamDogfightEnv, 1, 1, 0, ic_mix={"pincer": 1.0})
+    env._get_initial_conditions()
+    assert env._active_ic_kind == "pairs"
+
+
 def test_the_stage_configs_are_exp25_with_the_new_red_teams():
     if not (CONFIG_DIR / "exp28_team_t1.yaml").exists():
         print("skip: no exp28 configs yet")
@@ -349,7 +389,8 @@ def test_the_stage_configs_are_exp25_with_the_new_red_teams():
         a, b = old["team"], new["team"]
         assert {key for key in set(a) | set(b) if a.get(key) != b.get(key)} <= {
             "zero_team_inputs", "red_mix", "red_anchor_paths", "red_single_anchor_paths", "red_team_anchor_paths",
-            "red_history", "shared_damage", "offtarget_wez", "danger_others", "proximity_others", "ic_noise"}, k
+            "red_history", "shared_damage", "offtarget_wez", "danger_others", "proximity_others", "ic_noise", "ic_mix"}, k
+        assert b["ic_mix"] == {"formation": 0.4, "pairs": 0.3, "energy": 0.2, "pincer": 0.1}, k
         assert b["ic_noise"] == {**a["ic_noise"], "yaw_deg": 20.0}, k
         assert (b["shared_damage"], b["offtarget_wez"], b["danger_others"], b["proximity_others"]) == (True, 0.25, 0.5,
                                                                                                       0.25), k

@@ -37,7 +37,7 @@ from tasks.dogfight_sf_scratch.team_env_wrapper import MAX_SIDE, parse_scenarios
 SCENARIOS = ("1v1", "2v1", "3v1", "2v2", "3v2", "3v3", "1v2", "2v3", "1v3")
 GROUPS = {"outnumbering (2v1, 3v1, 3v2)": ("2v1", "3v1", "3v2"), "even (1v1, 2v2, 3v3)": ("1v1", "2v2", "3v3"),
           "outnumbered (1v2, 2v3, 1v3)": ("1v2", "2v3", "1v3")}
-START_KINDS = ("formation", "pairs", "energy")
+START_KINDS = ("formation", "pairs", "energy", "pincer")  # pincer: not in 1v1
 BOT_SETS = {"pursuit": ["pure_pursuit", "lead_pursuit"]}
 STATS = ("blue_kills", "red_kills", "blue_lost", "red_lost", "friendly_collisions", "enemy_collisions", "crashes",
          "red_crashes", "mutual_kills", "blue_friendly_collisions", "red_friendly_collisions", "blue_shared_kills",
@@ -172,7 +172,8 @@ def cmd_run(args):
     scenarios = args.scenarios or SCENARIOS
     parse_scenarios({s: 1.0 for s in scenarios}, MAX_SIDE, MAX_SIDE)  # validates the sizes
     tasks = [(args.config, tp, rp, sc, k, args.episodes, args.seed, args.collision_log)
-             for tp in targets.values() for rp in reds.values() for sc in scenarios for k in START_KINDS]
+             for tp in targets.values() for rp in reds.values() for sc in scenarios for k in START_KINDS
+             if not (k == "pincer" and sc == "1v1")]
     labels = {v: k for k, v in targets.items()}
     rlabels = {v: k for k, v in reds.items()}
     print(f"{len(tasks)} cells x {args.episodes} episodes on {args.procs} procs", flush=True)
@@ -253,11 +254,12 @@ def cmd_report(args):
                 row.append(f"{pct(oc, n, 'win'):.0f}")
             print(f"| {t} | {g} | " + " | ".join(row) + " |")
     print("\n## Win % per start kind\n")
-    print("| target | " + " | ".join(START_KINDS) + " |")
-    print("|---" * (len(START_KINDS) + 1) + "|")
+    kinds = [k for k in START_KINDS if any(c["kind"] == k for c in cells)]
+    print("| target | " + " | ".join(kinds) + " |")
+    print("|---" * (len(kinds) + 1) + "|")
     for t in targets:
         row = []
-        for k in START_KINDS:
+        for k in kinds:
             oc, su, n = _agg([c for c in cells if c["target_label"] == t and c["kind"] == k])
             row.append(f"{pct(oc, n, 'win'):.1f}")
         print(f"| {t} | " + " | ".join(row) + " |")

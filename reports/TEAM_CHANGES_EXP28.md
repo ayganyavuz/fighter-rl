@@ -118,6 +118,36 @@ hayatta kalan başka bir kırmızı da isabet ettirdiyse normal vurulmadır.
   Exp 22 / 25 config'leri, `eval_team`, `watch_team` ve commander artık yeni geometriyle başlar. Yön sapması
   ±20° yalnız Exp 28 yaml'larında; diğer config'ler kendi değerini kullanır.
 
+### 4.1 Kıskaç başlangıcı (yeni başlangıç türü)
+
+**Neden:** takım dövüşünün kendine özgü durumu bir uçağın iki ya da üç düşman tarafından arkadan sıkıştırılması.
+Ortadaki uçak birine dönerse diğerine sırtını verir; saldıran taraf için de hedefi farklı yönlerden sıkıştırmak klasik
+taktik ve ortak hasarın ödüllendirdiği şey. Karışık eşleşme bunu yalnız tesadüfen ve iki saldıranın burnu ortadakine
+dönük olmadan üretiyordu.
+
+| | Değer |
+|---|---|
+| Başlangıç türleri | formasyon %40, karışık eşleşme %30 (önce %40), enerji %20, **kıskaç %10** |
+| Ortadaki uçak | mavi ya da kırmızı, ikisi de mümkünse yarı yarıya; rastgele yöne uçar |
+| Saldıran sayısı | 2; saldıran tarafta 3 uçak varsa yarı yarıya 2 veya 3 |
+| Saldıranların yeri | ortadakinin kuyruğundan en fazla ±110°, her biri 7000–20000 ft |
+| Saldıranların burnu | ortadakine dönük; üstüne uçak başı ±20° yön sapması (karışık eşleşmedeki gibi) |
+| 2 saldıran | aralarında 50°–180° |
+| 3 saldıran, hepsi ayrı yönden (yarı yarıya) | her ikisi arasında en az 50° |
+| 3 saldıran, 2 + 1 (yarı yarıya) | ikili aralarında en fazla 20° (birlikte uçan çift), tekli ikilinin ortasından en az 70° |
+| Diğer uçaklar | karışık eşleşme gibi çiftlere; artan biri yerleşmiş bir düşmana bağlanır |
+| İrtifa / hız | uçak başı ±%25, karışık eşleşmedeki gibi |
+
+- Açılar kuyruğun etrafından ölçülür. ±110°: saldıranlar arkada ya da en fazla kanat hizasının biraz önünde; önden
+  gelen olursa kıskaç değil kafa kafaya olur.
+- **Ortadaki uçağın saldıranlara doğru uçtuğu sürüm yok** (kullanıcıyla karar): kafa kafaya başlangıçlar formasyon ve
+  karışık eşleşmenin neutral'ında zaten var, alan kuralıyla önden atış da çok yavaş.
+- Senaryoya göre: 2v1 / 3v1'de yalnız kırmızı ortada, 1v2 / 1v3'te yalnız mavi; 1v1'de kıskaç olmaz, karışık eşleşmeye
+  düşer.
+- Kıskaç yalnız Exp 28 yaml'larında açık (`ic_mix.pincer`). `eval_team` de artık her senaryoda kıskaç başlangıcını
+  ayrıca dener (1v1 hariç); değerlendirme bu yüzden yaklaşık üçte bir uzar.
+- ±110°, 50°, 20°, 70°, %10 ve yarı yarıya paylar denenmemiş seçimlerdir.
+
 ## 5. Ayarlar ve geriye uyumluluk
 
 - Bölüm 2 ve 3'ün ayarları `team:` bloğunda; varsayılanları kapalı. Exp 22 ve Exp 25 config'lerinde kurallar ve

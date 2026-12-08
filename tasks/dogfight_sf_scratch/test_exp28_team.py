@@ -402,8 +402,11 @@ def test_the_stage_configs_are_exp25_with_the_new_red_teams():
         assert tuple(b["red_mix"][x] for x in ("league", "anchors", "bots")) == mix[k]
         assert abs(sum(b["red_mix"].values()) - 1.0) < 1e-9
         assert "red_anchor_paths" not in b and b["zero_team_inputs"] is (k == 1)
-        assert b["red_single_anchor_paths"] == [f"{TARGETS}{n}.pt" for n in ("e24_3_s14_50M", "e24_2_s14_final",
-                                                                            "e21_s14")]
+        runs = "tasks/dogfight_sf_scratch/train_dir/"
+        assert b["red_single_anchor_paths"] == [
+            f"{runs}exp24_9f_c1s1_stage1_4_pfsp_switch_rollback_t0/final_policy.pt",
+            f"{runs}exp24_9f_stage1_4_pfsp_switch_rollback_t0/final_policy.pt",
+            f"{TARGETS}e24_3_s14_50M.pt", f"{TARGETS}e21_s14.pt"], k
         assert b["red_team_anchor_paths"] == [f"{TARGETS}{n}.pt" for n in ("e22_100M", "e25_t3_final", "e25_t4_final")]
         assert b.get("red_history", []) == [f"tasks/dogfight_sf_scratch/train_dir/exp28_team_t{i}/opponent_pool"
                                             for i in range(1, k)]

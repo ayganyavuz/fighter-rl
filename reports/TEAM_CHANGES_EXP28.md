@@ -20,7 +20,9 @@ zaman cezası (bölüm 3.1), başlangıç geometrisi ve türleri (bölüm 4) de�
   sayıca üstün senaryolardaki kazancının büyük kısmı buradan geliyordu.
 - **Değişiklik:**
   - Takımda eğitilmiş çapalar (E22@100M, Exp 25 T3 ve T4) olduğu gibi uçar, her takım boyutunda (`red_team_anchor_paths`).
-  - 1v1 çapaları (E24.3@50M, E24.2, E21) yalnız tek kırmızıya karşı (`red_single_anchor_paths`).
+  - 1v1 çapaları yalnız tek kırmızıya karşı (`red_single_anchor_paths`): c1s1 final (başlangıç modeli), 24.9f final,
+    E24.3@50M (Exp 25'in başlangıç modeli), E21 (başka soy). Zayıf rakip ihtiyacını botlar karşıladığı için E24.3
+    Stage 1.2 finali çıkarıldı. 24.8.3, 24.7, 24.4b finalleri ve E22@100 değerlendirme için dışarıda tutuldu.
 
 ### 1.3 Eski aşamalar ligden düşüyordu
 - **Sorun:** her aşamada lig yalnız o aşamanın snapshot'larından oluşuyordu.
@@ -203,5 +205,6 @@ bölünmesi ve 50'ye tamamlama, karşılıklı vuruş, kırmızıların ortak ha
 
 ## 8. Başlatmadan önce
 
-Cluster'da `eval_pool/targets` altında gerekenler: `e22_100M`, `e25_t3_final`, `e25_t4_final`, `e24_3_s14_50M`,
-`e24_2_s14_final`, `e21_s14`. T1'in başlangıcı: `train_dir/exp24_9f_c1s1_stage1_4_pfsp_switch_rollback_t0/final_policy.pt`.
+Cluster'da gerekenler: `eval_pool/targets/` altında `e22_100M`, `e25_t3_final`, `e25_t4_final`, `e24_3_s14_50M`, `e21_s14`;
+`train_dir/` altında `exp24_9f_c1s1_stage1_4_pfsp_switch_rollback_t0/final_policy.pt` (T1'in başlangıcı ve 1v1 çapası),
+`exp24_9f_stage1_4_pfsp_switch_rollback_t0/final_policy.pt`.

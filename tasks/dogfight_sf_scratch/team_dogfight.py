@@ -297,6 +297,9 @@ class TeamDogfightEnv(SelfPlayDogfightEnv):
         self._red_bots = {}
         self._prev_pos = {}
         self.team_stats = {}
+        # every living aircraft's state at the end of each step (max lag + 1 steps): a new target's observation history
+        # is rebuilt from it (_on_target_change), so it is never a copy of the current frame
+        self._state_hist = deque(maxlen=max(self.temporal_stack_lags) + 1)
 
     @staticmethod
     def _fresh_eval_metrics():
@@ -557,6 +560,7 @@ class TeamDogfightEnv(SelfPlayDogfightEnv):
                            "blue_friendly_collisions": 0, "red_friendly_collisions": 0,
                            "blue_shared_kills": 0, "red_shared_kills": 0}  # kills with 2 or more contributors
         self._prev_pos = {}
+        self._state_hist.clear()
         self._update_targets()
 
     @staticmethod
@@ -661,7 +665,7 @@ class TeamDogfightEnv(SelfPlayDogfightEnv):
                 new = self._choose_target(a, enemies)
                 self._retarget_at[a] = now + np.random.uniform(*self.retarget_s)
             if new != cur and cur is not None:
-                self._on_target_change(a)
+                self._on_target_change(a, new)
             self._targets[a] = new
 
     def _choose_target(self, a, enemies):
@@ -676,9 +680,15 @@ class TeamDogfightEnv(SelfPlayDogfightEnv):
             return min(enemies, key=lambda e: min(geometry(st[e], st[m], nose=True)["ata"] for m in mates))
         return str(np.random.choice(enemies))
 
-    def _on_target_change(self, a):
-        """A new target: fresh observation history and target-relative state (closing, offensive trend)."""
-        self._obs_builders[a].reset()
+    def _on_target_change(self, a, new):
+        """A new target: its observation history rebuilt from the recorded states (as if it had been the target all
+        along; the own frames kept in step), fresh target-relative reward state (closing, offensive trend). A builder
+        without rebuild (pre-v2 legacy formats) starts its history afresh."""
+        builder = self._obs_builders[a]
+        if hasattr(builder, "retarget"):
+            builder.retarget([(s[a], s[new]) for s in self._state_hist if a in s and new in s])
+        else:
+            builder.reset()
         if a in self.blue:
             self._prev_dist[a] = 0.0
             self._prev_offensive_score[a] = None
@@ -686,6 +696,17 @@ class TeamDogfightEnv(SelfPlayDogfightEnv):
             self._offensive_score_history[a].clear()
 
     # ------------------------------------------------------------ simulation
+    def reset(self, seed=None, options=None):
+        out = super().reset(seed=seed, options=options)
+        if not self.compat_1v1:
+            self._record_states()
+        return out
+
+    def _record_states(self):
+        """The states every observation of this step was built from (the blues' at the end of the step, the reds' at
+        the start of the next one: the same states)."""
+        self._state_hist.append({a: read_state(self.fdms[a]) for a in self.sim_agents if a in self._alive and a in self.fdms})
+
     def step(self, actions):
         if self.compat_1v1:
             return super().step(actions)
@@ -694,7 +715,9 @@ class TeamDogfightEnv(SelfPlayDogfightEnv):
         self._remove_next = set()
         if actions:
             self._drive_reds()
-        return BaseEnv.step(self, actions)
+        out = BaseEnv.step(self, actions)
+        self._record_states()
+        return out
 
     def _drive_reds(self):
         for r in self.red:

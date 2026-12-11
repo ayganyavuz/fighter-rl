@@ -289,6 +289,23 @@ class ObservationBuilder:
         self._tgt_hist = deque(maxlen=depth)
         self._prev = {}
 
+    def retarget(self, past):
+        """A new target: rebuild the own and target history as if it had been the target all along. `past` holds the
+        (own, target) state pairs of the steps before this one, oldest first (up to max lag + 1: the oldest one then
+        only gives the next one its closure / ata rate). The own frames are rebuilt too: their energy difference is
+        to the target. The rates of the extra enemy and friend slots are kept (keyed by aircraft)."""
+        depth = max(max(self.lags), 1)
+        self._own_hist, self._tgt_hist = deque(maxlen=depth), deque(maxlen=depth)
+        prev = None
+        for own, target in past:
+            geo = geometry(own, target, nose=self.version == "v3")
+            self._tgt_hist.append(_clean(enemy_features(own, target, geo, prev, self.dt, fine=self.version == "v3")))
+            self._own_hist.append(_clean(own_features(own, target)))
+            prev = (geo["ata"], geo["dist"])
+        self._prev.pop("target", None)
+        if prev is not None:
+            self._prev["target"] = prev
+
     def _stack(self, hist, current):
         frames = []
         for lag in self.lags:

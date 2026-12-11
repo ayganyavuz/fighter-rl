@@ -52,6 +52,28 @@ zaman cezası (bölüm 3.1), başlangıç geometrisi ve türleri (bölüm 4) de�
 `eval_team.py` artık kırmızı-kırmızı çarpışması olan bölümleri ayrıca sayıyor ("clean win"). `yol:team` yazılan kırmızı
 model sıfırlanmadan uçar. Kazancın rakibin hatasından gelip gelmediği böyle görülür.
 
+### 1.7 Hedef değişince gözlem geçmişi (Exp 28 sonrası, 2026-12-11)
+
+- **Sorun:** hedef değişince (10–20 sn'de bir ya da hedef ölünce) gözlem oluşturucu sıfırlanıyordu. Hem hedef hem
+  **kendi** geçmişimiz siliniyor, eksik eski kareler (lag 50 = 3.3 sn, lag 100 = 6.7 sn) şimdiki kareyle
+  dolduruluyordu; model bunu "son 6.7 sn hiçbir şey değişmedi" diye görüyordu. Tek kırmızılı maçlarda (1v1, T1) hiç
+  olmuyor, birden çok kırmızıyla oluyor.
+- **Ölçüm** (yerelde, Exp 28 kuralları, iki tarafta E25 T4, senaryo başına 20 bölüm): mavi adımlarının lag 100'ü
+  bozuk olanı 3v3'te %21, 3v2'de %15, 2v2'de %12 (lag 50: %11 / %7 / %6). Değişimlerin ~%75'i zamanlayıcıdan, ~%25'i
+  hedefin ölmesinden. Aşama karışımıyla T2'de adımların ~%9'u, T4'te ~%12'si. Gerçek ama orta büyüklükte bir kusur; T2'deki
+  düşüşü tek başına açıkladığını gösteren bir kanıt yok.
+- **Değişiklik:** ortam her adımın sonunda bütün canlı uçakların durumunu saklar (son 101 adım). Hedef değişince yeni
+  hedefin geçmişi bu kayıtlardan, sanki baştan beri hedefmiş gibi yeniden hesaplanır (kendi kareleri de, çünkü enerji
+  farkı hedefe göre; yaklaşma ve ATA değişim hızları dahil). Ek düşman ve dost yuvalarının hız değerleri artık
+  silinmiyor. Gözlemin yapısı (308) değişmedi; 1v1 ve tek kırmızılı maçlar birebir aynı. Eski biçimli (v2 öncesi)
+  kırmızı politikalarda eski davranış (sıfırlama) duruyor.
+- **Ayara bağlı değil**, kodda: her takım koşusu, `eval_team`, `watch_team` ve commander etkilenir. Exp 28 bu
+  düzeltmeden önce eğitildi.
+- **T2b** (`exp28_team_t2b`): T2'nin aynı config'le, aynı T1 finalinden düzeltilmiş kodla tekrarı; tek fark bu
+  düzeltme. Hipotez: düşüşün nedeni buysa T2b'nin finali sabit değerlendirmede (1v1 ve 3v3) T1'in seviyesinde kalır,
+  T2'nin finali gibi düşmez (genelde T1 67.0, T2 61.4). T2b de T2 kadar düşerse neden başka yerdedir. Tek seed; birkaç
+  puanlık farklar gürültü sayılır.
+
 ## 2. Vuruş kuralı: ortak hasar (`shared_damage`)
 
 **Sorun:** her (atan, hedef) çiftinin ayrı sayacı vardı. İki mavi aynı kırmızıya aynı anda ateş etse de sayaçlar

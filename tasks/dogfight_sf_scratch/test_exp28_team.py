@@ -376,6 +376,43 @@ def test_pincer_starts():
     assert env._active_ic_kind == "pairs"
 
 
+def test_a_new_target_comes_with_its_own_history():
+    """After a target change the own and target blocks are what a builder that had followed the new target all along
+    gives (no copies of the current frame, the own frames kept), and the lag-100 frame really is from 100 steps ago."""
+    from tasks.dogfight_sf_scratch.observation import OWN_DIM, ObservationBuilder, enemy_dim
+    pool, path = _pool_dir()
+    policy = team_dogfight._load_opponent_policy(path)
+    env = TeamDogfightEnv(n_blue=2, n_red=2, red_pool_dir=pool, red_anchor_paths=[path], episode_time_s=60.0,
+                          **{**_kwargs(), "ic_mix": {"formation": 1.0}})
+    env.retarget_s = (1000.0, 1000.0)  # no timed change: the test makes its own
+    a = "agent_1"
+    for seed in range(20):
+        np.random.seed(seed)
+        env.ic_mode = "neutral"
+        obs, _ = env.reset()
+        for _ in range(130):
+            if not env.agents:
+                break
+            obs, *_ = env.step({b: policy.predict(obs[b], deterministic=True)[0] for b in env.agents})
+        if a in env.agents and all(r in env._alive for r in env.red):
+            break
+    else:
+        raise AssertionError("no episode with everybody alive after 130 steps")
+    new = next(r for r in env.red if r != env._targets[a])
+    current = env._state_hist.pop()  # as inside a step: the retarget comes before the step's states are recorded
+    ref = ObservationBuilder(env.temporal_stack_lags, dt=env.substeps / env.sim_rate_hz, version="v3")
+    for s in env._state_hist:
+        ref.build(s[a], s[new])
+    want = ref.build(current[a], current[new])
+    env._on_target_change(a, new)
+    env._targets[a] = new
+    got = env._get_obs(a)
+    n_lags, width = len(env.temporal_stack_lags), OWN_DIM + enemy_dim("v3")
+    assert np.allclose(got[:width * n_lags], want[:width * n_lags], atol=1e-6)
+    tgt = got[OWN_DIM * n_lags:width * n_lags].reshape(n_lags, -1)
+    assert not np.allclose(tgt[0], tgt[-1]), "the lag-100 target frame is a copy of the current one"
+
+
 def test_the_stage_configs_are_exp25_with_the_new_red_teams():
     if not (CONFIG_DIR / "exp28_team_t1.yaml").exists():
         print("skip: no exp28 configs yet")

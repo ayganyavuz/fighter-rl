@@ -151,8 +151,9 @@ def main():
         import rerun as rr
 
         rr.init("F16_Dogfight_Arena", spawn=True)
-        rr.log("radar/agent_0/model", rr.Asset3D(path=str(REPO_ROOT / "static/f16.glb")))
-        rr.log("radar/agent_1/model", rr.Asset3D(path=str(REPO_ROOT / "static/f16.glb")))
+        model = next(p for p in (REPO_ROOT / "static/f16_gearup.glb", REPO_ROOT / "static/f16.glb") if p.exists())  # gear up when present
+        rr.log("radar/agent_0/model", rr.Asset3D(path=str(model)))
+        rr.log("radar/agent_1/model", rr.Asset3D(path=str(model)))
         rr.log("bilgi", rr.TextDocument(f"MAVI (A0): {args.blue}\nKIRMIZI (A1): {args.red}\nconfig: {args.config}"), static=True)
 
     tally = {}

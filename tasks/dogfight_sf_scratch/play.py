@@ -523,7 +523,7 @@ def replay_rerun(path, spawn=True, model_scale=1.0):
     rec.log("bilgi", rr.TextDocument(f"{Path(path).name}\nYOU (blue) vs {meta['red']} (red)\n{meta['banner']}\n"
                                      f"start {meta['ic']}, collision {meta['collision_ft']:.0f} ft"), static=True)
     for name in ("agent_0", "agent_1"):
-        rec.log(f"radar/{name}/model", rr.Asset3D(path=str(REPO_ROOT / "static/f16.glb")), static=True)
+        rec.log(f"radar/{name}/model", rr.Asset3D(path=str(next(p for p in (REPO_ROOT / "static/f16_gearup.glb", REPO_ROOT / "static/f16.glb") if p.exists()))), static=True)
     origin = d["a"][0, 0], d["a"][0, 1]
     lon_to_m = LAT_TO_M * np.cos(np.radians(origin[0]))
     trails = {"agent_0": [], "agent_1": []}

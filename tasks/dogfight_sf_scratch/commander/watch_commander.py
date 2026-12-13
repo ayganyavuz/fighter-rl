@@ -80,7 +80,8 @@ def main():
         f"deterministic: {args.deterministic} | allow_nav: {not args.no_nav}"
     ), static=True)
 
-    model_path = next((p for p in (REPO_ROOT / "static/f16_light.glb", REPO_ROOT / "static/f16.glb") if p.exists()))
+    model_path = next((p for p in (REPO_ROOT / "static/f16_gearup_light.glb", REPO_ROOT / "static/f16_gearup.glb", REPO_ROOT / "static/f16_light.glb",
+         REPO_ROOT / "static/f16.glb") if p.exists()))  # gear up and light when present
     trail_steps = int(args.trail_s * 15) if args.trail_s > 0 else None
     clock = 0
 

@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import json
 import os
+import shutil
 import subprocess
 
 from tasks.dogfight_sf_scratch import rollback_eval, team_pfsp_eval
@@ -70,7 +71,10 @@ def run_c2(policy_path, c2, out_dir, tag, procs):
     os.makedirs(out_dir, exist_ok=True)
     out = os.path.join(out_dir, f"{tag}_c2.json")
     holdouts = dict(c2.get("holdouts", {}))
-    subprocess.run(rollback_eval.eval_command(c2["eval_config"], policy_path, c2["start"], out, c2.get("episodes", 150),
+    # a copy under its own name: eval_matchups --no-self skips a target whose path is an opponent's (T0 = c1s1, a holdout)
+    target = os.path.join(out_dir, f"{tag}_policy.pt")
+    shutil.copy2(policy_path, target)
+    subprocess.run(rollback_eval.eval_command(c2["eval_config"], target, c2["start"], out, c2.get("episodes", 150),
                                               procs, holdouts), check=True)
     with open(out, encoding="utf-8") as f:
         cells = json.load(f)["cells"]

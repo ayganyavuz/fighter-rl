@@ -218,6 +218,14 @@ def copy_pool_history(dirs, dest):
     return out
 
 
+def sliced_shutdown_ok(status, ran, sliced, steps, total_steps):
+    """Exp 29: Sample Factory sometimes fails while stopping (its _on_everything_stopped runs twice: 'list' object has no
+    attribute 'items') after the training itself finished. A slice whose run started and whose newest checkpoint reached
+    --total-steps is done; any other failure stays a failure."""
+    return (sliced and ran and status != ExperimentStatus.SUCCESS and steps is not None and total_steps is not None
+            and steps >= total_steps)
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("experiment_yaml", help="tasks/dogfight_sf_scratch/configs/<name>.yaml name, or a path")
@@ -367,7 +375,8 @@ def main():
                                    args.eval_episodes, args.eval_procs)
         runner.register_observer(bot_eval)
     status = runner.init()
-    if status == ExperimentStatus.SUCCESS:
+    ran = status == ExperimentStatus.SUCCESS
+    if ran:
         status = runner.run()
     for observer in (gate, bot_eval, early_exit):
         if observer is not None:
@@ -376,6 +385,10 @@ def main():
     final_path = os.path.join(run_dir, "final_policy.pt")
     steps = export_latest_checkpoint(Learner.checkpoint_dir(sf_cfg, 0), final_path, _activation_name(cfg))
     print(f"final policy ({steps} env steps) -> {final_path}")
+    if sliced_shutdown_ok(status, ran, args.sliced, steps, args.total_steps):
+        print(f"sliced: Sample Factory ended with status {status} after the slice reached its steps ({steps} >= "
+              f"{args.total_steps}): a shutdown error, the slice counts as done")
+        status = ExperimentStatus.SUCCESS
     if args.sliced and steps is not None:
         # the slice's snapshot: staged, joins the pool through the gate during the next slice (rollback_store.save_slice keeps it)
         checkpoint = max(glob.glob(os.path.join(Learner.checkpoint_dir(sf_cfg, 0), "checkpoint_*.pth")),

@@ -13,6 +13,14 @@ CONFIG_DIR = Path(__file__).parent / "configs"
 PFSP_DEFAULTS = dict(mix_bot=0.5, bot_base=0.7, bot_floor=0.02, bot_episodes=100, power=2.0, floor=0.02, episodes=60,
                      smoothing=0.5, prior=0.5, max_share=0.25, anchor_min_share=None)
 PFSP_KEYS = tuple(PFSP_DEFAULTS) + ("workers",)
+# Exp 29 team PFSP (team_pfsp_gate.py): the shared keys of the 1v1 gate plus how strength and difficulty are measured
+TEAM_PFSP_DEFAULTS = dict(mix_bot=0.5, bot_floor=0.02, power=2.0, floor=0.02, episodes=80, smoothing=0.5, prior=0.5,
+                          max_share=0.25, strength_episodes=8, strength_scenarios=["2v2", "3v3", "1v2", "2v3"],
+                          scenarios=["2v2", "3v3", "1v2", "2v3"], strength_anchors=[], base_policy=None)
+TEAM_PFSP_KEYS = tuple(TEAM_PFSP_DEFAULTS) + ("workers",)
+# Exp 29 team rollback (team_rollback_policy.py / team_rollback_runner.py, TEAM_CHANGES_EXP28.md section 9)
+TEAM_ROLLBACK_DEFAULTS = dict(slices=5, max_rollbacks=3, deltas=[0.0, 0.2, 0.4], top_k=3, max_v1_drop=5.0,
+                              log_std_cap=-0.6, t0_policy=None, c1=None, c2=None)
 # Sliced rollback training (rollback_policy.py / rollback_runner.py, Exp 24.8, ROLLBACK_DESIGN.md); the rules are
 # rollback_policy.RollbackParams, the rest is the controller's: max_total_steps (env steps of all attempts together),
 # eval_episodes (per opponent x start set), eval_config (the evaluation rules, as Eval X3), log_std_cap
@@ -185,6 +193,9 @@ class DogfightExperimentConfig:
     # Exp 24.8: train in league_snapshot_freq slices, evaluate after each one and roll back when the scores drift (keys and
     # defaults: ROLLBACK_DEFAULTS). Needs pfsp. Run with rollback_runner.py, not train.py. None = off.
     rollback: dict | None = None
+    # Exp 29: the team curriculum's sliced training with rollbacks (keys and defaults: TEAM_ROLLBACK_DEFAULTS; c1 = the team
+    # evaluation, c2 = the 1v1 one). Needs team and pfsp. Run with team_rollback_runner.py. None = off.
+    team_rollback: dict | None = None
     # Team training (Exp 22, TEAM_TRAINING_DESIGN.md): N blue learners (shared policy, Sample Factory
     # multi-agent, team_env_wrapper.TeamDogfightSFEnv) against M red aircraft flown by the league.
     # Keys: scenarios ({"2v1": weight, ...}, drawn per episode) plus TeamDogfightEnv arguments
@@ -297,12 +308,21 @@ class DogfightExperimentConfig:
                     if not 0.0 <= float(self.pool_gate.get(key, -1)) <= 1.0:
                         raise ValueError(f"pool_gate.{key} must be in [0, 1]")
         if self.pfsp is not None:
-            unknown = set(self.pfsp) - set(PFSP_KEYS)
+            team_pfsp = self.team is not None
+            unknown = set(self.pfsp) - set(TEAM_PFSP_KEYS if team_pfsp else PFSP_KEYS)
             if unknown:
                 raise ValueError(f"pfsp: unknown keys {sorted(unknown)}")
-            if not self.league or self.team is not None or self.pool_gate is not None:
-                raise ValueError("pfsp needs league mode, no team and no pool_gate")
-            p = {**PFSP_DEFAULTS, **self.pfsp}
+            if not self.league or self.pool_gate is not None:
+                raise ValueError("pfsp needs league mode and no pool_gate")
+            p = {**PFSP_DEFAULTS, **(TEAM_PFSP_DEFAULTS if team_pfsp else {}), **self.pfsp}
+            if team_pfsp:
+                if not p["strength_anchors"] or not p["base_policy"]:
+                    raise ValueError("team pfsp: strength_anchors and base_policy are needed")
+                for path in list(p["strength_anchors"]) + [p["base_policy"]]:
+                    if not Path(path).exists():
+                        raise FileNotFoundError(f"team pfsp: '{path}' does not exist")
+                if min(p["strength_episodes"], p["episodes"]) < 1 or not p["scenarios"] or not p["strength_scenarios"]:
+                    raise ValueError("team pfsp: strength_episodes, episodes >= 1 and scenario lists not empty")
             if not (0.0 <= p["mix_bot"] <= 1.0 and 0.0 <= p["bot_base"] < 1.0 and 0.0 <= p["prior"] <= 1.0
                     and 0.0 < p["smoothing"] <= 1.0 and 0.0 < p["max_share"] <= 1.0):
                 raise ValueError("pfsp: mix_bot, prior in [0, 1], bot_base in [0, 1), smoothing, max_share in (0, 1]")
@@ -345,7 +365,10 @@ class DogfightExperimentConfig:
                        "time_penalty_ratio", "ic_mix", "ic_noise", "energy_advantage",  # the last four: Exp 25
                        "zero_team_inputs",  # warm start: see team_zeroes_inputs
                        "red_team_anchor_paths", "red_single_anchor_paths", "red_history",  # Exp 28 red teams
-                       "shared_damage", "offtarget_wez", "danger_others", "proximity_others"}  # Exp 28 rules / rewards
+                       "shared_damage", "offtarget_wez", "danger_others", "proximity_others",  # Exp 28 rules / rewards
+                       "outnumbered_time_free", "outnumbered_kill_slope", "outnumbered_kill_max",  # Exp 29 rewards
+                       "outnumbering_loss_scale", "reward_breakdown", "switch_prob", "switch_bot_s", "switch_other_s",
+                       "pool_history"}  # Exp 29: switching and the earlier stages copied into the pool
             unknown = set(self.team) - allowed
             if unknown:
                 raise ValueError(f"team: unknown keys {sorted(unknown)}")
@@ -358,6 +381,11 @@ class DogfightExperimentConfig:
                     raise ValueError(f"team.{key} must be in 0..1")
             if not self.team.get("scenarios"):
                 raise ValueError("team.scenarios must name at least one scenario")
+            for key in ("outnumbered_time_free", "outnumbering_loss_scale", "reward_breakdown"):
+                if not isinstance(self.team.get(key, False), bool):
+                    raise ValueError(f"team.{key} must be true or false")
+            if self.team.get("pool_history") and (self.pfsp is None or self.team.get("red_history")):
+                raise ValueError("team.pool_history needs the pfsp league and no red_history")
             if not self.league or self.engagement_rules != "v2" or self.noise is not None:
                 raise ValueError("team needs league, engagement_rules v2 and no noise")
             for key in ("red_anchor_paths", "red_team_anchor_paths", "red_single_anchor_paths"):
@@ -365,6 +393,30 @@ class DogfightExperimentConfig:
                     if not Path(path).exists():
                         raise FileNotFoundError(f"team.{key} '{path}' does not exist")
             # red_history is checked by the env: the earlier stages' pools only exist where the curriculum is trained
+        if self.team_rollback is not None:
+            unknown = set(self.team_rollback) - set(TEAM_ROLLBACK_DEFAULTS)
+            if unknown:
+                raise ValueError(f"team_rollback: unknown keys {sorted(unknown)}")
+            if self.team is None or self.pfsp is None:
+                raise ValueError("team_rollback needs team and the pfsp league")
+            r = {**TEAM_ROLLBACK_DEFAULTS, **self.team_rollback}
+            if r["slices"] < 1 or r["max_rollbacks"] < 1 or len(r["deltas"]) < r["max_rollbacks"] or r["top_k"] < 1 \
+                    or r["max_v1_drop"] < 0 or r["log_std_cap"] >= 0:
+                raise ValueError("team_rollback: slices, max_rollbacks, top_k >= 1, deltas per rollback, max_v1_drop >= 0, "
+                                 "log_std_cap < 0")
+            if not r["t0_policy"] or not isinstance(r["c1"], dict) or not isinstance(r["c2"], dict):
+                raise ValueError("team_rollback: t0_policy, c1 and c2 are needed")
+            if set(r["c1"]) - {"reds", "scenarios", "episodes", "outnumbering_loss"} or not r["c1"].get("reds") \
+                    or not r["c1"].get("scenarios"):
+                raise ValueError("team_rollback.c1: keys reds ({label: path[:team]}), scenarios, episodes, outnumbering_loss")
+            if set(r["c2"]) - {"eval_config", "start", "holdouts", "episodes", "defensive_weight"} \
+                    or not r["c2"].get("start") or not r["c2"].get("eval_config"):
+                raise ValueError("team_rollback.c2: keys eval_config, start, holdouts, episodes, defensive_weight")
+            paths = [r["t0_policy"], r["c2"]["start"], *r["c2"].get("holdouts", {}).values(),
+                     *(v.split(":")[0] for v in r["c1"]["reds"].values() if not v.startswith("bots="))]
+            for path in paths:
+                if not Path(path).exists():
+                    raise FileNotFoundError(f"team_rollback: '{path}' does not exist")
         if self.reset_log_std is not None:
             if not self.init_from_checkpoint:
                 raise ValueError(
@@ -405,7 +457,7 @@ def load_experiment_config(name_or_path: str, eval_only: bool = False) -> Dogfig
     raw["activation_fn"] = ACTIVATIONS[raw["activation_fn"]]
     if eval_only:
         for key in ("init_from_checkpoint", "league", "symmetric_wez", "reset_log_std", "league_extra_seeds", "team",
-                    "noise", "pool_gate", "pfsp", "switching", "rollback"):
+                    "noise", "pool_gate", "pfsp", "switching", "rollback", "team_rollback"):
             raw.pop(key, None)
     return DogfightExperimentConfig(**raw)
 

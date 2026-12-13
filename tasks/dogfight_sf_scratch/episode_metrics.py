@@ -12,6 +12,7 @@ REWARD_KEYS = (
     "out_of_bounds_penalty", "victory_reward", "defeat_penalty", "opponent_crash",
     "danger_penalty", "collision_penalty", "proximity_penalty", "roll_penalty",
     "low_altitude_penalty", "time_penalty", "energy_trend_penalty", "recovery_reward", "truncation_penalty",
+    "danger_worst", "danger_others", "proximity_enemy", "proximity_friend",  # Exp 29 team telemetry (team reward_breakdown)
 )
 
 METRIC_KEYS = (

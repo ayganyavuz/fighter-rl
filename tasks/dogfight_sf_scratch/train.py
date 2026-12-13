@@ -197,6 +197,27 @@ def build_sf_argv(cfg, args, experiment, train_dir, pool_dir):
     return argv
 
 
+def copy_pool_history(dirs, dest):
+    """Exp 29: the league snapshots of the earlier stages (their opponent_pool dirs, oldest first; snap_0, a stage's start, and
+    their own copied history left out), copied under names unique across the stages (<stage dir>_<file stem>.pt) so they
+    join this stage's pool as league_extra_seeds (snap_legacy_<name>.pt) and go through the PFSP gate's first round."""
+    import glob
+    import shutil
+    os.makedirs(dest, exist_ok=True)
+    out = []
+    for d in dirs:
+        stage = os.path.basename(os.path.dirname(os.path.normpath(d)))
+        paths = [p for p in sorted(glob.glob(os.path.join(d, "snap_*.pt")))
+                 if os.path.basename(p) != "snap_000000000000.pt" and not os.path.basename(p).startswith("snap_legacy_")]
+        if not paths:
+            raise FileNotFoundError(f"team.pool_history: no snapshots in '{d}'")
+        for p in paths:
+            target = os.path.join(dest, f"{stage}_{os.path.splitext(os.path.basename(p))[0]}.pt")
+            shutil.copy2(p, target)
+            out.append(target)
+    return out
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("experiment_yaml", help="tasks/dogfight_sf_scratch/configs/<name>.yaml name, or a path")
@@ -231,9 +252,14 @@ def main():
     # the staged snapshot goes through the gate while this slice trains. Both need the PFSP league.
     ap.add_argument("--sliced", action="store_true")
     ap.add_argument("--resume", action="store_true")
+    # Exp 29 (team_rollback_runner.py): a rollback to the start of a stage starts again from this policy file (the init
+    # checkpoint with a raised log_std) instead of the config's init_from_checkpoint
+    ap.add_argument("--init-from", default=None)
     args = ap.parse_args()
 
     cfg = load_experiment_config(args.experiment_yaml)
+    if args.init_from:
+        cfg.init_from_checkpoint = args.init_from
     experiment = args.run_name or f"{cfg.name}_{datetime.now().strftime('%Y%m%d_%H%M%S')}"
     run_dir = os.path.join(args.train_dir, experiment)
     pool_dir = os.path.join(run_dir, "opponent_pool")
@@ -250,6 +276,12 @@ def main():
                         cfg.pool_gate.get("workers", args.eval_procs), cfg.pool_gate.get("ic_episodes"), log=print,
                         seed_min_win=cfg.pool_gate.get("seed_min_win"), weighting=cfg.pool_gate.get("weighting"),
                         weights_file=weights_path(pool_dir))
+    elif cfg.pfsp is not None and cfg.team is not None:  # Exp 29: the team gate (team_pfsp_gate.py)
+        from tasks.dogfight_sf_scratch.team_pfsp_gate import TeamPfspGate
+        gate = TeamPfspGate(run_dir, args.experiment_yaml, pool_dir, weights_path(pool_dir),
+                            cfg.pfsp.get("workers", args.eval_procs),
+                            params={k: v for k, v in cfg.pfsp.items() if k != "workers"}, ic_mix=cfg.team.get("ic_mix"),
+                            init_path=cfg.init_from_checkpoint, log=print)
     elif cfg.pfsp is not None:  # pfsp_gate.py: the pool is drawn with 0.5 P_bot + 0.5 P_PFSP, nobody is rejected
         gate = PfspGate(run_dir, args.experiment_yaml, pool_dir, weights_path(pool_dir),
                         cfg.pfsp.get("workers", args.eval_procs),
@@ -270,7 +302,9 @@ def main():
         if cfg.team is not None and team_zeroes_inputs(cfg.team):  # 1v1 warm start: zeroed like the learner (model.py)
             seed = team_start_policy(seed, cfg.temporal_stack_lags or DEFAULT_LAGS)
         seed.save_pt(os.path.join(pool_dir, "snap_000000000000.pt"))
-        extras = cfg.league_extra_seeds
+        extras = list(cfg.league_extra_seeds)
+        if cfg.team is not None and cfg.team.get("pool_history"):
+            extras += copy_pool_history(cfg.team["pool_history"], os.path.join(run_dir, "history_seeds"))
         if gate is not None:
             # the same test as for the snapshots, once, with every core idle; the init policy is only scored
             scores = gate.check(list(extras) + [cfg.init_from_checkpoint], workers=args.num_workers,

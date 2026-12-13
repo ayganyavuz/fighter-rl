@@ -87,8 +87,8 @@ def main():
     ap.add_argument("--episodes", type=int, default=5)
     ap.add_argument("--model-scale", type=float, default=1.0,
                     help="F-16 model size in the scene, x true size (default 1 = real 15 m; e.g. 5 to see it from far)")
-    ap.add_argument("--model", default=None, help="aircraft model (default static/f16_light.glb when present, else "
-                    "static/f16.glb; make the light one with tasks.dogfight_sf_scratch.light_glb)")
+    ap.add_argument("--model", default=None, help="aircraft model (default the first present of static/f16_gearup_light.glb, "
+                    "f16_gearup.glb, f16_light.glb, f16.glb; make the light one with tasks.dogfight_sf_scratch.light_glb)")
     ap.add_argument("--trail-s", type=float, default=8.0, help="length of the trails in seconds (0 = whole episode)")
     ap.add_argument("--speed", type=float, default=2.0, help="2.0 = test.py pacing, 1.0 = real time, 0 = as fast as possible")
     ap.add_argument("--seed", type=int, default=0)
@@ -103,6 +103,7 @@ def main():
     zero = team_zeroes_inputs(team_cfg)
     del team_cfg["zero_team_inputs"]
     team_cfg.pop("red_history", None)  # the viewer flies its own pool, the earlier stages' pools may not be here
+    team_cfg.pop("pool_history", None)
     scenarios, weights = parse_scenarios(team_cfg.pop("scenarios"), MAX_SIDE, MAX_SIDE)
     if args.scenario:
         scenarios, weights = parse_scenarios({args.scenario: 1.0}, MAX_SIDE, MAX_SIDE)
@@ -144,7 +145,8 @@ def main():
         rr.log("bilgi", rr.TextDocument(f"config: {args.config}\nMAVI: {blue_path}\nlig havuzu: {pool}"), static=True)
 
     model = Path(args.model) if args.model else next(
-        (p for p in (REPO_ROOT / "static/f16_light.glb", REPO_ROOT / "static/f16.glb") if p.exists()))
+        (p for p in (REPO_ROOT / "static/f16_gearup_light.glb", REPO_ROOT / "static/f16_gearup.glb", REPO_ROOT / "static/f16_light.glb",
+         REPO_ROOT / "static/f16.glb") if p.exists()))  # gear up and light when present
     trail_steps = int(args.trail_s * 15) if args.trail_s > 0 else None
     np.random.seed(args.seed)
     tally, clock = {}, 0

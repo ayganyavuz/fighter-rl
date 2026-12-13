@@ -46,6 +46,18 @@ Exp 28 combat and reward settings (all off by default):
 - proximity_others: the proximity penalty is the closest call's + this weight x the other aircraft's (friends
   included).
 
+Exp 29 settings (all off by default; TEAM_CHANGES_EXP28.md, section 9):
+- outnumbered_time_free: no time penalty while the blues are outnumbered (living blues / living reds < 1);
+- outnumbered_kill_slope / outnumbered_kill_max: a blue kill while outnumbered is worth victory x min(max, 1 + slope x
+  (living reds / living blues - 1)) (0.5 / 2.0: 2v3 x1.25, 1v2 x1.5, 1v3 x2);
+- outnumbering_loss_scale: the team death share x (living blues / living reds) while the blues outnumber the reds;
+- reward_breakdown: telemetry only, the danger and proximity penalties also split into danger_worst / danger_others and
+  proximity_enemy / proximity_friend;
+- switch_prob / switch_bot_s / switch_other_s: the 1v1 switching (Exp 24.4) for the whole red team: in that share of the
+  episodes the red team is redrawn at random times (segments of switch_bot_s seconds when every red flies one of the six
+  old scripted bots, switch_other_s otherwise), never the one flying now;
+- the league is drawn with the pool weights of the PFSP gate when the run has one (pool_weights_path), uniformly otherwise.
+
 compat_1v1=True (N = M = 1 only) keeps the 1v1 env's reset, initial conditions and opponent driving (same
 random draws), so the reward code of this class can be compared step by step with SelfPlayDogfightEnv
 (test_team_env_matches_1v1). The team reward code is used in both modes.
@@ -58,6 +70,7 @@ from collections import deque
 
 import numpy as np
 
+from tasks.dogfight_sf_scratch import pool_weights
 from tasks.dogfight_sf_scratch.base_env import BaseEnv
 from tasks.dogfight_sf_scratch.dogfight import SelfPlayDogfightEnv, _load_opponent_policy
 from tasks.dogfight_sf_scratch.pursuit_bot import make_pursuit_bot
@@ -196,7 +209,10 @@ class TeamDogfightEnv(SelfPlayDogfightEnv):
                  retarget_s=(10.0, 20.0), target_mix=(0.5, 0.25, 0.25), compat_1v1=False, time_penalty_ratio=False,
                  ic_mix=None, ic_noise=None, energy_advantage=None, red_deterministic=False,
                  red_team_anchor_paths=(), red_single_anchor_paths=(), red_history=(), shared_damage=False,
-                 offtarget_wez=0.0, danger_others=0.0, proximity_others=0.0, **kwargs):
+                 offtarget_wez=0.0, danger_others=0.0, proximity_others=0.0, outnumbered_time_free=False,
+                 outnumbered_kill_slope=0.0, outnumbered_kill_max=1.0, outnumbering_loss_scale=False,
+                 reward_breakdown=False, switch_prob=0.0, switch_bot_s=(5.0, 20.0), switch_other_s=(30.0, 80.0),
+                 **kwargs):
         if kwargs.get("engagement_rules", "v1") != "v2":
             raise ValueError("TeamDogfightEnv needs engagement_rules v2")
         if kwargs.get("noise_cfg") is not None or kwargs.get("noise_override") is not None:
@@ -230,6 +246,20 @@ class TeamDogfightEnv(SelfPlayDogfightEnv):
         self.offtarget_wez = float(offtarget_wez)
         self.danger_others = float(danger_others)
         self.proximity_others = float(proximity_others)
+        self.outnumbered_time_free = bool(outnumbered_time_free)
+        self.outnumbered_kill_slope, self.outnumbered_kill_max = float(outnumbered_kill_slope), float(outnumbered_kill_max)
+        if self.outnumbered_kill_slope < 0 or self.outnumbered_kill_max < 1:
+            raise ValueError("outnumbered_kill_slope >= 0 and outnumbered_kill_max >= 1")
+        self.outnumbering_loss_scale = bool(outnumbering_loss_scale)
+        self.reward_breakdown = bool(reward_breakdown)
+        self.team_switch_prob = float(switch_prob)
+        self.team_switch_bot_s, self.team_switch_other_s = tuple(map(float, switch_bot_s)), tuple(map(float, switch_other_s))
+        if not 0.0 <= self.team_switch_prob <= 1.0:
+            raise ValueError("switch_prob must be in [0, 1]")
+        for lo_hi in (self.team_switch_bot_s, self.team_switch_other_s):
+            if len(lo_hi) != 2 or not 0.0 < lo_hi[0] <= lo_hi[1]:
+                raise ValueError("switch_bot_s / switch_other_s must be [lo, hi] with 0 < lo <= hi (seconds)")
+        self._red_switch_t = None
         self.team_kill_share = float(team_kill_share)
         self.team_death_share = float(team_death_share)
         self.team_win_bonus = float(team_win_bonus)
@@ -275,6 +305,8 @@ class TeamDogfightEnv(SelfPlayDogfightEnv):
         self.action_spaces = {a: box for a in self.blue}
         self.observation_spaces = {a: obs_space for a in self.blue}
         keys = list(self.reward_components["agent_1"]) + ["team_reward"]
+        if reward_breakdown:
+            keys += ["danger_worst", "danger_others", "proximity_enemy", "proximity_friend"]
         self.reward_components = {a: dict.fromkeys(keys, 0.0) for a in self.blue}
         self.tracking_time = {a: 0 for a in self.blue}
         self.eval_metrics = {a: self._fresh_eval_metrics() for a in self.sim_agents}
@@ -558,7 +590,11 @@ class TeamDogfightEnv(SelfPlayDogfightEnv):
                            "enemy_collisions": 0, "crashes": 0,
                            "red_crashes": 0, "mutual_kills": 0,
                            "blue_friendly_collisions": 0, "red_friendly_collisions": 0,
-                           "blue_shared_kills": 0, "red_shared_kills": 0}  # kills with 2 or more contributors
+                           "blue_shared_kills": 0, "red_shared_kills": 0,  # kills with 2 or more contributors
+                           "red_switches": 0}
+        self._red_switch_t = None
+        if not self.compat_1v1 and self.team_switch_prob > 0.0 and np.random.random() < self.team_switch_prob:
+            self._red_switch_t = self._red_segment_end()
         self._prev_pos = {}
         self._state_hist.clear()
         self._update_targets()
@@ -583,6 +619,8 @@ class TeamDogfightEnv(SelfPlayDogfightEnv):
         """A league snapshot. Without history: uniform over the run's pool. With it (Exp 28): first the stage, weighted
         by its number squared (the current one counts most), then uniformly within it; the run's snap_0 is the end of
         the stage before and counts there. A stage without snapshots yet is left out."""
+        if getattr(self, "_pool_weights_path", ""):  # Exp 29: the PFSP gate's weights (the earlier stages are copied into the pool)
+            return pool_weights.choose(own, self._pool_weights_path)
         if not self.red_history_pools:
             return str(np.random.choice(own))
         start = [p for p in own if os.path.basename(p) == "snap_000000000000.pt"]
@@ -596,30 +634,77 @@ class TeamDogfightEnv(SelfPlayDogfightEnv):
     def _sample_red_policy(self):
         """The red team of this episode (red_mix): one frozen policy for the whole team (a league snapshot or
         an anchor checkpoint) or the scripted bots (a behavior per aircraft)."""
+        kind, choice = self._draw_red()
+        self._red_kind = kind
+        self._apply_red(kind, choice, keep_builders=False)
+
+    def _draw_red(self):
+        """(kind, choice) of a red team draw (red_mix): choice = the policy path, or {red: behavior} for the bots."""
         paths = self._list_opponent_paths() if self.league_pool_dir else []
-        zeroed = self.red_anchor_paths + (self.red_single_anchor_paths if self.n_red == 1 else ())
-        anchors = zeroed + self.red_team_anchor_paths
+        anchors = self._red_zeroed() + self.red_team_anchor_paths
         available = {"league": bool(paths), "anchors": bool(anchors), "bots": True}
         kind = self.RED_KINDS[np.random.choice(len(self.RED_KINDS), p=self.red_mix)]
         if not available[kind]:
             kind = next(k for k in self.RED_KINDS if available[k])
-        self._red_kind = kind
+        if kind == "bots":
+            return kind, {r: str(np.random.choice(self.scripted_behaviors, p=self.scripted_probs)) for r in self.red}
+        return kind, self._sample_league_path(paths) if kind == "league" else str(np.random.choice(anchors))
+
+    def _red_zeroed(self):
+        """The anchors flown with their team inputs zeroed: the 1v1 anchors, the single-red ones only against one red."""
+        return self.red_anchor_paths + (self.red_single_anchor_paths if self.n_red == 1 else ())
+
+    def _apply_red(self, kind, choice, keep_builders):
+        """Fly the drawn red team. keep_builders (a switch): a policy keeps the reds' observation builders when their layout
+        fits (the history goes on), else they start afresh."""
         self._red_policy, self._red_policy_path, self._red_bots = None, None, {}
         if kind == "bots":
             for r in self.red:
-                behavior = str(np.random.choice(self.scripted_behaviors, p=self.scripted_probs))
+                if r not in self.fdms:
+                    continue
+                behavior = choice[r]
                 state = (make_pursuit_bot(behavior, self.crash_alt_ft) if behavior in self.PURSUIT_BEHAVIORS
                          else self.new_scripted_state(self.fdms[r]["position/h-sl-ft"]))
                 self._red_bots[r] = (behavior, state)
             return
-        path = self._sample_league_path(paths) if kind == "league" else str(np.random.choice(anchors))
+        path = choice
         # as they are: league snapshots (team-trained; at the first stage snap_0 is the zeroed 1v1 start) and team
         # anchors. With the team inputs zeroed: the other (1v1) anchors.
-        self._red_policy = (load_team_anchor(path, self.temporal_stack_lags) if kind == "anchors" and path in zeroed
+        self._red_policy = (load_team_anchor(path, self.temporal_stack_lags) if kind == "anchors" and path in self._red_zeroed()
                             else _load_opponent_policy(path))
         self._red_policy_path = path
         for r in self.red:
-            self._obs_builders[r] = self._builder_for_policy(self._red_policy)
+            builder = self._builder_for_policy(self._red_policy)
+            old = self._obs_builders.get(r)
+            if not (keep_builders and old is not None and type(old) is type(builder)
+                    and getattr(old, "dim", None) == getattr(builder, "dim", None)):
+                self._obs_builders[r] = builder
+
+    # ------------------------------------------------------------- Exp 29: switching
+    SWITCH_REDRAWS = 10
+
+    def _red_segment_end(self):
+        """Sim time at which the red team's segment ends: switch_bot_s when every red flies one of the six old scripted
+        bots, switch_other_s otherwise (pursuit bots, policies)."""
+        old_bots = bool(self._red_bots) and all(b in self.SCRIPTED_BEHAVIORS for b, _ in self._red_bots.values())
+        return self._sim_time() + float(np.random.uniform(*(self.team_switch_bot_s if old_bots else self.team_switch_other_s)))
+
+    def _red_key(self):
+        if self._red_bots:
+            return ("bots", tuple(sorted((r, b) for r, (b, _) in self._red_bots.items())))
+        return ("policy", self._red_policy_path)
+
+    def _switch_reds(self):
+        """A segment of a switching episode is over: a fresh red team draw, not the one flying now."""
+        current = self._red_key()
+        for _ in range(self.SWITCH_REDRAWS):
+            kind, choice = self._draw_red()
+            key = ("bots", tuple(sorted(choice.items()))) if kind == "bots" else ("policy", choice)
+            if key != current:
+                break
+        self._apply_red(kind, choice, keep_builders=True)
+        self.team_stats["red_switches"] += 1
+        self._red_switch_t = self._red_segment_end()
 
     def _builder_for_policy(self, policy):
         """The observation a frozen policy was trained on, from its input width: pre-v2 legacy formats,
@@ -714,6 +799,8 @@ class TeamDogfightEnv(SelfPlayDogfightEnv):
             self.fdms.pop(a, None)
         self._remove_next = set()
         if actions:
+            if self._red_switch_t is not None and self._sim_time() >= self._red_switch_t:
+                self._switch_reds()
             self._drive_reds()
         out = BaseEnv.step(self, actions)
         self._record_states()
@@ -723,7 +810,9 @@ class TeamDogfightEnv(SelfPlayDogfightEnv):
         for r in self.red:
             if r not in self._alive or self._targets.get(r) is None:
                 continue
-            if self._red_kind == "bots":
+            if self._red_bots:
+                if self._red_switch_t is not None:  # a switching episode: the builder follows the fight for a policy segment
+                    self._get_obs(r)
                 blues = [b for b in self.blue if b in self._alive]
                 own = self._ecef(r)
                 d = {b: np.linalg.norm(self._ecef(b) - own) for b in blues}
@@ -837,6 +926,11 @@ class TeamDogfightEnv(SelfPlayDogfightEnv):
 
         n_red_alive = sum(1 for a in living if self.team[a] == "red")
         ratio = sum(1 for a in living if self.team[a] == "blue") / max(n_red_alive, 1)
+        # Exp 29: a kill while outnumbered is worth more, a teammate lost while outnumbering costs more (this step's counts)
+        kill_scale = 1.0
+        if self.outnumbered_kill_slope > 0.0 and 0.0 < ratio < 1.0:
+            kill_scale = min(self.outnumbered_kill_max, 1.0 + self.outnumbered_kill_slope * (1.0 / ratio - 1.0))
+        loss_scale = ratio if self.outnumbering_loss_scale and ratio > 1.0 else 1.0
 
         self._update_targets()
         dt = self.substeps / self.sim_rate_hz
@@ -863,10 +957,12 @@ class TeamDogfightEnv(SelfPlayDogfightEnv):
                                           "opp_ata_n_rad": g["opp_ata_n"], "dist_ft": current_dist}
             step_reward = self._shaping_reward(agent_id, g, actions, current_dist, distance_delta)
             if self.time_penalty_ratio:
-                # Exp 25: waiting costs more while we outnumber them (living blues / living reds, this step)
+                # Exp 25: waiting costs more while we outnumber them (living blues / living reds, this step); Exp 29: free
+                # while outnumbered
+                scale = 0.0 if self.outnumbered_time_free and ratio < 1.0 else ratio
                 time_p = self.reward_components[agent_id]["time_penalty"]
-                step_reward += (ratio - 1.0) * time_p
-                self.reward_components[agent_id]["time_penalty"] = ratio * time_p
+                step_reward += (scale - 1.0) * time_p
+                self.reward_components[agent_id]["time_penalty"] = scale * time_p
 
             # WEZ reward against the target; danger from the most threatening enemy; a kill counter per enemy
             enemies = [e for e in living if self.team[e] == "red"]
@@ -886,6 +982,10 @@ class TeamDogfightEnv(SelfPlayDogfightEnv):
                     dangers.append(self.v2_danger(opp_deg_e) * self.reward_weights.get("danger_penalty", 0.0)
                                    * ge["area_own"])
             danger_p = self._worst_plus(dangers, self.danger_others)
+            if self.reward_breakdown:
+                worst = min(dangers) if dangers else 0.0
+                self.reward_components[agent_id]["danger_worst"] = worst
+                self.reward_components[agent_id]["danger_others"] = danger_p - worst
             if g["in_rng"]:
                 wez_reward = self.v2_wez_reward(ata_deg_w, opp_ata_deg_w, self.opp_lock_deg, self.opp_ramp_end_deg) \
                     * self.reward_weights["wez_reward"] * g["area_opp"]
@@ -950,7 +1050,7 @@ class TeamDogfightEnv(SelfPlayDogfightEnv):
             else:
                 for e in enemies:
                     if e not in died and self._kill_ctr[(agent_id, e)] >= self.tracking_steps_to_win:
-                        vic_reward += 100.0 * self.reward_weights["victory_reward"]
+                        vic_reward += 100.0 * self.reward_weights["victory_reward"] * kill_scale
                         died.add(e)
                         kills.append((agent_id, e))
                         self._kill_ctr[(agent_id, e)] = 0
@@ -961,6 +1061,7 @@ class TeamDogfightEnv(SelfPlayDogfightEnv):
 
             # proximity: the closest call among all other aircraft (the target term is the 1v1 one)
             proximities = [self._proximity_penalty(agent_id, g, current_dist, closure_fps)]
+            prox_friend = [False]  # the target term is an enemy's
             for o in others:
                 if o == tgt:
                     continue
@@ -971,7 +1072,13 @@ class TeamDogfightEnv(SelfPlayDogfightEnv):
                 risk = (self.cpa_severity(go["los_vector"], go["v2_vector"] - go["v1_vector"], self.cpa_full_ft, self.cpa_zero_ft)
                         if self.collision_risk == "cpa" else 0.0)
                 proximities.append(-10.0 * max(close, risk) * self.reward_weights.get("proximity_penalty", 0.0))
+                prox_friend.append(self.team[o] == "blue")
             prox_p = self._worst_plus(proximities, self.proximity_others)
+            if self.reward_breakdown:  # each term at its weight in prox_p (the worst at 1, the others at proximity_others)
+                worst = int(np.argmin(proximities))
+                part = [v if i == worst else self.proximity_others * v for i, v in enumerate(proximities)]
+                self.reward_components[agent_id]["proximity_friend"] = sum(v for v, f in zip(part, prox_friend) if f)
+                self.reward_components[agent_id]["proximity_enemy"] = sum(v for v, f in zip(part, prox_friend) if not f)
             step_reward += prox_p
             self.reward_components[agent_id]["collision_penalty"] = col_p
             self.reward_components[agent_id]["proximity_penalty"] = prox_p
@@ -1000,7 +1107,7 @@ class TeamDogfightEnv(SelfPlayDogfightEnv):
                 contributors[e], paid[e] = set(parts), {}
                 for b, part in parts.items():
                     if b in self._alive and b not in died:  # a blue that has left the fight is not paid
-                        vic = part * 100.0 * self.reward_weights["victory_reward"]
+                        vic = part * 100.0 * self.reward_weights["victory_reward"] * kill_scale
                         paid[e][b] = vic
                         rewards[b] += vic
                         self.reward_components[b]["victory_reward"] += vic
@@ -1081,7 +1188,7 @@ class TeamDogfightEnv(SelfPlayDogfightEnv):
                              else self.team_kill_share for s, e in kills if self.team[s] == "blue")
             else:
                 team_r = self.team_kill_share * sum(1 for s, e in kills if self.team[s] == "blue" and s != b)
-            team_r += self.team_death_share * sum(1 for d in died if d in self.blue and d != b)
+            team_r += self.team_death_share * loss_scale * sum(1 for d in died if d in self.blue and d != b)
             if not any(r in self._alive for r in self.red) and not self.team_stats["red_crashes"]:
                 team_r += self.team_win_bonus
             rewards[b] += team_r

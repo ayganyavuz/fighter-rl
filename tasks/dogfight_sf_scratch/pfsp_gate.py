@@ -114,12 +114,14 @@ def eval_command(spec_path, out_path, workers):
 
 
 class PfspGate:
+    DEFAULTS = DEFAULTS
+
     def __init__(self, run_dir, config_name, pool_dir, weights_file, workers, params=None, launch=subprocess.Popen,
                  run=subprocess.run, log=print):
-        unknown = set(params or {}) - set(DEFAULTS)
+        unknown = set(params or {}) - set(self.DEFAULTS)
         if unknown:
             raise ValueError(f"pfsp: unknown keys {sorted(unknown)}")
-        self.p = {**DEFAULTS, **(params or {})}
+        self.p = {**self.DEFAULTS, **(params or {})}
         self.run_dir, self.config_name, self.pool_dir = run_dir, config_name, pool_dir
         self.weights_file, self.workers = weights_file, int(workers)
         self.launch, self.run, self.log = launch, run, log
@@ -133,6 +135,29 @@ class PfspGate:
         self.queue = []  # (label, staged path, pool path)
         self.running = None  # (process, label, staged path, pool path, results file, opponent names, start time)
         self.closing = False  # set by finish()
+
+    # ------------------------------------------------------------------ what is measured (team_pfsp_gate overrides these)
+    def _strength_jobs(self, target, target_path):
+        """The matches that measure how strong `target` is (1v1: against the bots)."""
+        return bot_jobs(target, target_path, self.p["bot_episodes"])
+
+    def _strength(self, counts, target):
+        """(strength or None, its details) of `target` from the results."""
+        rates = bot_rates(counts, target, self.p["bot_episodes"])
+        return bot_score(rates), rates
+
+    def _strength_weight(self, score):
+        return pool_weights.weight_of(score, self.p["bot_base"], self.p["bot_floor"])
+
+    def _member_jobs(self, target, target_path, name, member_path):
+        """`target` against the pool member `name` (the learner's win rate against it)."""
+        return [make_job(target, target_path, name, member_path, self.p["episodes"])]
+
+    def _command(self, spec_path, out_path, workers):
+        return eval_command(spec_path, out_path, workers)
+
+    def _counts(self, out_path):
+        return win_counts(out_path)
 
     # ------------------------------------------------------------------ helpers
     def _prepare(self, jobs, tag):
@@ -163,8 +188,7 @@ class PfspGate:
     def weights(self):
         """({name: sampling probability}, {name: the numbers behind it}) of the members now."""
         p, names = self.p, sorted(self.members)
-        w_bot = {n: None if self.members[n]["bot"] is None else
-                 pool_weights.weight_of(self.members[n]["bot"], p["bot_base"], p["bot_floor"]) for n in names}
+        w_bot = {n: None if self.members[n]["bot"] is None else self._strength_weight(self.members[n]["bot"]) for n in names}
         known = sorted(w for w in w_bot.values() if w is not None)
         fill = float(known[len(known) // 2]) if known else 1.0  # a member without a bot score: the median of the others
         w_bot = {n: fill if w is None else w for n, w in w_bot.items()}
@@ -215,6 +239,12 @@ class PfspGate:
         return labels
 
     # ------------------------------------------------------------------ the first round, before training
+    def _extra_check_jobs(self):
+        return []
+
+    def _after_check(self, counts):
+        pass
+
     def check(self, paths, workers=None, exempt=()):
         """Blocking: every seed opponent in `paths` plays the bots, and the learner's start policy (the single path in `exempt`,
         the init policy) plays all of them. Nobody is rejected. Returns {path: (bot score or None, True)}."""
@@ -223,17 +253,18 @@ class PfspGate:
         init = list(exempt)[0]
         sources = {INIT_NAME if path == init else f"snap_legacy_{os.path.splitext(os.path.basename(path))[0]}.pt": path
                    for path in paths}
-        jobs = [j for name, src in sources.items() for j in bot_jobs(name, src, self.p["bot_episodes"])]
-        jobs += [make_job(LEARNER_START, init, name, src, self.p["episodes"]) for name, src in sources.items()]
+        jobs = [j for name, src in sources.items() for j in self._strength_jobs(name, src)]
+        jobs += [j for name, src in sources.items() for j in self._member_jobs(LEARNER_START, init, name, src)]
+        jobs += self._extra_check_jobs()
         spec_path, out_path = self._prepare(jobs, "seeds")
         t0 = time.time()
-        code = self.run(eval_command(spec_path, out_path, workers or self.workers), stdout=subprocess.DEVNULL).returncode
-        counts = win_counts(out_path) if code == 0 else {}
+        code = self.run(self._command(spec_path, out_path, workers or self.workers), stdout=subprocess.DEVNULL).returncode
+        counts = self._counts(out_path) if code == 0 else {}
+        self._after_check(counts)
         measured = self._measured(counts, LEARNER_START, sources)
         result = {}
         for name, src in sources.items():
-            rates = bot_rates(counts, name, self.p["bot_episodes"])
-            score = bot_score(rates)
+            score, rates = self._strength(counts, name)
             self.members[name] = {"bot": score, "p": self.p["prior"]}
             self._blend(name, measured.get(name))
             result[src] = (score, True)
@@ -256,11 +287,11 @@ class PfspGate:
             return
         label, staged, pool = self.queue.pop(0)
         names = sorted(self.members)  # the opponents are the members at the moment the evaluation starts
-        jobs = bot_jobs(label, staged, self.p["bot_episodes"])
-        jobs += [make_job(label, staged, name, os.path.join(self.pool_dir, name), self.p["episodes"]) for name in names]
+        jobs = self._strength_jobs(label, staged)
+        jobs += [j for name in names for j in self._member_jobs(label, staged, name, os.path.join(self.pool_dir, name))]
         spec_path, out_path = self._prepare(jobs, label)
         with open(os.path.join(self.work_dir, f"{label}.log"), "w") as log_file:  # the child keeps its own copy
-            proc = self.launch(eval_command(spec_path, out_path, self.workers), stdout=subprocess.DEVNULL, stderr=log_file)
+            proc = self.launch(self._command(spec_path, out_path, self.workers), stdout=subprocess.DEVNULL, stderr=log_file)
         self.running = (proc, label, staged, pool, out_path, names, time.time())
         self.log(f"[pfsp_gate] evaluating {label}: {len(jobs)} matchups ({len(names)} pool members + the bots) on "
                  f"{self.workers} workers")
@@ -272,10 +303,9 @@ class PfspGate:
         if self.running is not None and self.running[0].poll() is not None:
             proc, label, staged, pool, out_path, names, t0 = self.running
             self.running = None
-            counts = win_counts(out_path) if proc.returncode == 0 else {}
+            counts = self._counts(out_path) if proc.returncode == 0 else {}
             measured = self._measured(counts, label, names)
-            rates = bot_rates(counts, label, self.p["bot_episodes"])
-            score = bot_score(rates)
+            score, rates = self._strength(counts, label)
             ok = proc.returncode == 0 and score is not None and len(measured) == len(names)
             note = "ok" if ok else f"evaluation failed or incomplete (exit {proc.returncode}): admitted"
             for name, rate in measured.items():

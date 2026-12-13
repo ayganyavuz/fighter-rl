@@ -1,0 +1,143 @@
+name: exp29_team_t4
+reward_weights:
+  survival_reward: 0.0
+  g_limit_penalty: 1.0
+  action_penalty: 1.0
+  offensive_reward: 1.0
+  delta_energy_reward: 0.1
+  distance_reward: 0.0  # Exp 17: no closing reward after Stage 1.1
+  wez_reward: 1.0
+  crash_penalty: 3.0  # Exp 19: x3 (+-300 / -300)
+  out_of_bounds_penalty: 2.0  # Exp 29: -100 (Exp 28: -50; the cheapest escape while outnumbered)
+  victory_reward: 3.0  # Exp 19: x3 (+-300 / -300)
+  defeat_penalty: 3.0  # Exp 19: x3 (+-300 / -300)
+  danger_penalty: 1.0
+  collision_penalty: 4.0  # Exp 24.1: -400, worse than a timeout or a defeat (-300) (Exp 19-24: 3.0)
+  proximity_penalty: 1.0
+  roll_penalty: 5.0  # Exp 17: raised from 1.0
+  low_altitude_penalty: 1.0
+  time_penalty: 1.185185  # Exp 28: x 0.4 of Exp 24.1's 2.962963: -200 over a full 450 s team episode (6750 steps), with the truncation penalty an even timeout costs -300, a defeat (Exp 25: -600)
+  energy_trend_penalty: 1.0
+  recovery_reward: 1.0
+  truncation_penalty: 1.0  # Exp 24.1: -100 when the episode runs out of time
+offensive_gate_outer_ft: 30000.0
+offensive_gate_span_ft: 24000.0
+activation_fn: relu
+net_arch:
+  pi: [256, 128, 64]
+  vf: [256, 256, 128]
+lr: 0.00015  # Exp 29: halved (Exp 28: 0.0003), less forgetting / drift from a warm start
+n_steps: 1024
+n_epochs: 5
+batch_size: 16384
+gamma: 0.99
+clip_reward: 10.0
+temporal_stack_lags: [100, 50, 2, 1, 0]
+ent_coef: 0.003  # Exp 15 ran 0.001; Exp 17 raises it (see EXPERIMENTS.md, Exp 17 third change)
+dummy_opponent: false
+opponent_behavior: straight  # ignored in league mode
+ic_mode: mixed
+league: true
+league_snapshot_freq: 5000000
+symmetric_wez: true
+action_bound_penalty: 0.1  # Exp 17: -0.1 * sum max(0,|raw|-1)^2 on aileron / elevator / rudder
+engagement_rules: v2  # Exp 19: nose-based ATA, 500-3000 ft / 3 deg kill cone, graded WEZ reward and danger
+obs_version: v3  # Exp 19: nose-based ATA / AA + tanh(ATA / 8 deg) features
+tracking_steps_to_win: 5  # Exp 19: 5 consecutive kill-cone steps (Exp 17: 16)
+opp_lock_deg: 0  # Exp 24.3: no opponent lock, every shot counts; the presented area (kill_rule area) makes a head-on shot slow instead (Exp 24 / 24.2: 5, Exp 20-23: 45)
+kill_rule: area  # Exp 24.3: the kill counter adds the target's presented area along the line of sight / 50.7 m^2 per step in the cone (-1 outside, 5 to win): planform 5 steps, side 10, nose-on ~50; WEZ reward x the same fraction, danger penalty x our own (presented_area.py)
+proximity_all_aspects: true  # Exp 20: the 200-500 ft proximity penalty (0 -> -10 per step) also when we are behind the opponent
+collision_risk: cpa  # Exp 21: closest-point-of-approach warning (onset 5 s, 200 -> 800 ft) in any geometry, replaces the mutual head-on TTC term
+collision_radius_ft: 200  # Exp 24.2: a 200 ft safety margin in training (closest approach within the step, -400) (Exp 24 / 24.1: 50)
+eval_collision_radius_ft: 50  # Exp 24.2: every evaluation (early-exit gates, final bot evaluation) at the realistic 50 ft
+proximity_inner_ft: 200  # Exp 24.2: proximity band back to 500 -> 200 ft (Exp 21; Exp 24 / 24.1: 350 -> 50)
+proximity_outer_ft: 500
+cpa_full_ft: 200  # Exp 24.2: CPA warning full at a 200 ft miss, 0 at 800 ft (Exp 21; Exp 24 / 24.1: 50 / 650)
+cpa_zero_ft: 800
+bot_wez: true  # Exp 24: every bot has the kill rule too (a bot hold of the 3 deg cone for 5 steps is our defeat); Exp 23 and earlier: bots never scored outside league mode
+scripted_behaviors: [straight, weaving, defensive, aggressive, jinking, break_extend, pure_pursuit, lead_pursuit]  # Exp 24: + the pure / lead pursuit attackers (pursuit_bot.py; lead pursuit beyond 10,000 ft, pure inside, tuned (pursuit_bot.TUNED))
+scripted_weights: [1, 1, 1, 1, 1, 1, 6, 6]  # Exp 24.1: 1/3 pure_pursuit, 1/3 lead_pursuit, 1/3 the six old bots (1/18 each), normalised
+num_vec_envs: 128  # x 3 agent slots: 128 * 1024 * 3 = 393216 samples per update = 24 x 16384 (Exp 22)
+total_timesteps: 25000000  # Exp 29: 5 slices of 5M at most (team_rollback.slices); team_rollback_runner.py drives it
+init_from_checkpoint: tasks/dogfight_sf_scratch/train_dir/exp29_team_t3/rollback_best.pt
+reset_log_std: null  # start from the loaded policy as is
+team:
+  zero_team_inputs: false  # team-trained warm start (T3)
+  scenarios: {"3v3": 0.4500, "1v1": 0.1250, "2v1": 0.0607, "3v1": 0.0607, "2v2": 0.0607, "3v2": 0.0607, "1v2": 0.0607, "2v3": 0.0607, "1v3": 0.0607}  # Exp 28: 3v3 45%, 1v1 12.5%, the other seven equal (Exp 25: 3v3 50%, the other eight equal)
+  red_single_anchor_paths:  # 1v1 anchors, only against a single red (team inputs zeroed); c1s1, 24.4b, 24.7 finals in the 1v1 evaluation (team_rollback.c2)
+    - tasks/dogfight_sf_scratch/train_dir/exp24_9f_c1_stage1_4_pfsp_switch_rollback_t0/final_policy.pt  # c1 (seed 0) final; c1s1 is in the 1v1 evaluation
+    - tasks/dogfight_sf_scratch/train_dir/exp24_9f_stage1_4_pfsp_switch_rollback_t0/final_policy.pt  # 24.9f final
+    - tasks/dogfight_sf_scratch/eval_pool/targets/e24_3_s14_50M.pt  # E24.3 Stage 1.4 at 50M (Exp 25's start model)
+    - tasks/dogfight_sf_scratch/eval_pool/targets/e21_s14.pt  # another lineage (Exp 21)
+  red_team_anchor_paths:  # Exp 29: team-trained anchors, flown as they are, every size; E25T4, E28 T2b final, E28 T1@30M in the team evaluation (team_rollback.c1)
+    - tasks/dogfight_sf_scratch/eval_pool/targets/e22_100M.pt  # E22@100
+    - tasks/dogfight_sf_scratch/eval_pool/targets/e25_t3_final.pt  # Exp 25 T3
+    - tasks/dogfight_sf_scratch/eval_pool/targets/e28_t1_final.pt  # Exp 28 T1 final
+    - tasks/dogfight_sf_scratch/eval_pool/targets/e28_t2_15M.pt  # Exp 28 T2 at 15M
+  pool_history:  # Exp 29: the earlier stages' snapshots, copied into the pool, drawn by PFSP
+    - tasks/dogfight_sf_scratch/train_dir/exp29_team_t1/opponent_pool
+    - tasks/dogfight_sf_scratch/train_dir/exp29_team_t2/opponent_pool
+    - tasks/dogfight_sf_scratch/train_dir/exp29_team_t3/opponent_pool
+  red_mix: {league: 0.775, anchors: 0.15, bots: 0.075}  # Exp 28: per stage anchors -5, bots -2.5 points, the rest league
+  shared_damage: true  # Exp 28: one damage total per aircraft, every shooter adds; victory reward split by damage done
+  offtarget_wez: 0.25  # Exp 28: + this x the best WEZ reward on an enemy that is not the target
+  danger_others: 0.25  # Exp 29: danger = worst enemy + this x the others (Exp 28: 0.5)
+  proximity_others: 0.25  # Exp 28: proximity = closest call + this x the other aircraft (friends included)
+  outnumbered_time_free: true  # Exp 29: no time penalty while outnumbered
+  outnumbered_kill_slope: 0.5  # Exp 29: a kill while outnumbered x min(2, 1 + 0.5 (reds / blues - 1)): 2v3 375, 1v2 450, 1v3 600
+  outnumbered_kill_max: 2.0
+  outnumbering_loss_scale: true  # Exp 29: the team death share x (blues / reds) while outnumbering: 3v1 -150, 2v1 -100, 3v2 -75
+  reward_breakdown: true  # Exp 29 telemetry: danger worst / others, proximity enemy / friend
+  switch_prob: 0.4  # Exp 29: the whole red team is redrawn during 40% of the episodes (1v1 Exp 24.4: 50%)
+  switch_bot_s: [5.0, 20.0]  # segment length when every red flies one of the six old scripted bots
+  switch_other_s: [30.0, 80.0]  # pursuit bots and policies
+  team_kill_share: 50.0  # to each other living blue on every blue kill
+  team_death_share: -50.0  # to each other living blue on every blue loss
+  team_win_bonus: 100.0  # to the living blues when the red team is gone, unless a red crashed
+  episode_time_s: 450.0
+  retarget_s: [10.0, 20.0]
+  target_mix: [0.5, 0.25, 0.25]  # nearest / most threatening / random
+  time_penalty_ratio: true  # Exp 25: time penalty x (living blues / living reds) every step
+  ic_mix: {formation: 0.4, pairs: 0.3, energy: 0.2, pincer: 0.1}  # formations / mixed 1v1 pairings / one team higher or faster / 2-3 enemies behind one aircraft (Exp 25: 0.4 / 0.4 / 0.2, no pincer)
+  ic_noise: {alt_frac: 0.25, vc_frac: 0.25, yaw_deg: 20.0}  # per aircraft, every start (Exp 25: 15; 20 as the 1v1 Exp 24.9)
+pfsp:  # Exp 29 (team_pfsp_gate.py): the pool drawn with 0.5 strength + 0.5 difficulty, capped at 25% per member
+  strength_anchors:  # strength: the member as blue against these (as they are), win rate - T0's
+    - tasks/dogfight_sf_scratch/eval_pool/targets/e22_100M.pt
+    - tasks/dogfight_sf_scratch/eval_pool/targets/e25_t3_final.pt
+    - tasks/dogfight_sf_scratch/eval_pool/targets/e28_t1_final.pt
+    - tasks/dogfight_sf_scratch/eval_pool/targets/e28_t2_15M.pt
+  strength_scenarios: ["2v2", "3v3", "1v2", "2v3"]
+  strength_episodes: 8  # per anchor and scenario
+  base_policy: tasks/dogfight_sf_scratch/train_dir/exp24_9f_c1s1_stage1_4_pfsp_switch_rollback_t0/final_policy.pt  # T0 (team inputs zeroed): the base of the strength weight
+  scenarios: ["2v2", "3v3", "1v2", "2v3"]  # difficulty: the newest snapshot as blue against every member as red
+  episodes: 80  # per member, over the scenarios
+team_rollback:  # Exp 29 (team_rollback_runner.py, TEAM_CHANGES_EXP28.md section 9)
+  slices: 5  # 25M accepted progress per stage
+  max_rollbacks: 3
+  deltas: [0.0, 0.2, 0.4]  # log_std raise of the 1st / 2nd / 3rd rollback, capped at log_std_cap
+  top_k: 3  # both references: the mean of the best 3 accepted scores (T0's to start with)
+  max_v1_drop: 5.0  # 1v1 >= its reference - min(5, team - team reference)
+  log_std_cap: -0.6
+  t0_policy: tasks/dogfight_sf_scratch/train_dir/exp24_9f_c1s1_stage1_4_pfsp_switch_rollback_t0/final_policy.pt
+  c1:  # the team score: held-out team opponents, never in training
+    reds:
+      E25T4: tasks/dogfight_sf_scratch/eval_pool/targets/e25_t4_final.pt:team
+      E28T2b: tasks/dogfight_sf_scratch/eval_pool/targets/e28_t2b_final.pt:team
+      E28T1@30M: tasks/dogfight_sf_scratch/eval_pool/targets/e28_t1_30M.pt:team
+    scenarios: ["2v1", "3v1", "3v2", "2v2", "3v3", "1v2", "2v3", "1v3"]  # three groups, equally weighted
+    episodes: 10  # per opponent and scenario, start kinds in the training ratio
+    outnumbering_loss: true  # outnumbering scenarios: win - timeout - loss % (blues lost)
+  c2:  # the 1v1 score: the 1v1 rollback evaluation (rollback_eval.py)
+    eval_config: exp24_9_eval_wide
+    start: tasks/dogfight_sf_scratch/train_dir/exp24_3_stage1_2_mixed/final_policy.pt  # the Stage 1.2 final ("S1.2-start" group)
+    holdouts:
+      c1s1: tasks/dogfight_sf_scratch/train_dir/exp24_9f_c1s1_stage1_4_pfsp_switch_rollback_t0/final_policy.pt
+      E24.4b-final: tasks/dogfight_sf_scratch/train_dir/exp24_4b_stage1_4_switch/final_policy.pt
+      E24.7-final: tasks/dogfight_sf_scratch/train_dir/exp24_7_stage1_4_anchored/final_policy.pt
+      E28T2b: tasks/dogfight_sf_scratch/eval_pool/targets/e28_t2b_final.pt
+    episodes: 150  # per opponent and start set
+    defensive_weight: 1.5
+notes: >
+  Exp 29 stage T4: the Exp 28 team curriculum with 25M stages and rollbacks (two references: team and 1v1),
+  the PFSP league, switching red teams, a halved learning rate and the outnumbered / outnumbering reward changes.
+  TEAM_CHANGES_EXP28.md, section 9. Run all four stages with team_rollback_runner.py.

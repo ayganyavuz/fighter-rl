@@ -197,10 +197,13 @@ def build_sf_argv(cfg, args, experiment, train_dir, pool_dir):
     return argv
 
 
-def copy_pool_history(dirs, dest):
+def copy_pool_history(dirs, dest, skip=None):
     """Exp 29: the league snapshots of the earlier stages (their opponent_pool dirs, oldest first; snap_0, a stage's start, and
     their own copied history left out), copied under names unique across the stages (<stage dir>_<file stem>.pt) so they
-    join this stage's pool as league_extra_seeds (snap_legacy_<name>.pt) and go through the PFSP gate's first round."""
+    join this stage's pool as league_extra_seeds (snap_legacy_<name>.pt) and go through the PFSP gate's first round.
+    skip: this stage's start policy (init_from_checkpoint). A snapshot with the same bytes is left out: the start is
+    already in the pool as snap_000000000000.pt (a stage's output, rollback_best.pt, is a copy of one of its snapshots)."""
+    import filecmp
     import glob
     import shutil
     os.makedirs(dest, exist_ok=True)
@@ -212,6 +215,10 @@ def copy_pool_history(dirs, dest):
         if not paths:
             raise FileNotFoundError(f"team.pool_history: no snapshots in '{d}'")
         for p in paths:
+            if skip is not None and os.path.isfile(skip) and filecmp.cmp(p, skip, shallow=False):
+                print(f"pool_history: skipped {stage}/{os.path.basename(p)} (the same file as the start policy, "
+                      f"already snap_000000000000.pt)")
+                continue
             target = os.path.join(dest, f"{stage}_{os.path.splitext(os.path.basename(p))[0]}.pt")
             shutil.copy2(p, target)
             out.append(target)
@@ -312,7 +319,8 @@ def main():
         seed.save_pt(os.path.join(pool_dir, "snap_000000000000.pt"))
         extras = list(cfg.league_extra_seeds)
         if cfg.team is not None and cfg.team.get("pool_history"):
-            extras += copy_pool_history(cfg.team["pool_history"], os.path.join(run_dir, "history_seeds"))
+            extras += copy_pool_history(cfg.team["pool_history"], os.path.join(run_dir, "history_seeds"),
+                                        skip=cfg.init_from_checkpoint)
         if gate is not None:
             # the same test as for the snapshots, once, with every core idle; the init policy is only scored
             scores = gate.check(list(extras) + [cfg.init_from_checkpoint], workers=args.num_workers,

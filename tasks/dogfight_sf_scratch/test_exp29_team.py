@@ -66,6 +66,18 @@ def test_the_first_slice_is_never_skipped():
     assert d.kind == "continue" and e.target == (d.attempt, 2)
 
 
+def test_the_output_is_the_last_accepted_slice():
+    """Exp 29 T2 on: the stage's output is its last accepted slice, not the highest team score (the luckiest measurement)."""
+    e = _engine()
+    assert e.output() is None
+    assert e.on_eval(1, 60, 72).kind == "continue"
+    d = e.on_eval(2, 50, 72)
+    assert d.kind == "continue", d.reason
+    assert (e.best.step, e.output().step, e.output().team) == (1, 2, 50)
+    e.on_eval(3, 40, 72)  # rejected: the output stays
+    assert e.output().step == 2
+
+
 def test_the_1v1_rule_and_its_cap():
     e = _engine()
     assert e.v1_floor(43) == 71.0 and e.v1_floor(46) == 68.0 and e.v1_floor(60) == 66.0 and e.v1_floor(40) == 71.0
@@ -104,7 +116,7 @@ def test_the_controller_over_two_stages():
                 eval_fn=lambda stage, spec, path, tag: (*next(scores), {}),
                 restore_fn=lambda stage, a, s, delta: calls.append(("restore", stage, a, s, delta)),
                 reset_fn=lambda stage, a, delta: calls.append(("reset", stage, a, delta)),
-                finish_fn=lambda stage, engine: calls.append(("finish", stage, engine.best and engine.best.step)),
+                finish_fn=lambda stage, engine: calls.append(("finish", stage, engine.output() and engine.output().step)),
                 t0_spec="t0:zero", log=lambda m: None)
             assert ctl.run() == 0
         finally:
@@ -244,6 +256,29 @@ def test_the_team_score():
     assert abs(score - (200 / 3 + 50 + 0) / 3) < 1e-9
     assert c1_score(lines, outnumbering_loss=False)[1]["scenarios"]["3v1"] == 100.0
     assert [group_of(s) for s in ("3v2", "2v2", "2v3")] == ["outnumbering", "even", "outnumbered"]
+
+
+def test_the_pool_history_leaves_out_the_start_policy():
+    from tasks.dogfight_sf_scratch.train import copy_pool_history
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        files = {"exp_t1": {"snap_000000000000.pt": b"t0", "snap_000005000000.pt": b"a", "snap_000010000000.pt": b"out1"},
+                 "exp_t2": {"snap_000000000000.pt": b"out1", "snap_000005000000.pt": b"b", "snap_legacy_x.pt": b"a",
+                            "snap_000010000000.pt": b"out2"}}
+        for stage, snaps in files.items():
+            (root / stage / "opponent_pool").mkdir(parents=True)
+            for name, data in snaps.items():
+                (root / stage / "opponent_pool" / name).write_bytes(data)
+        dirs = [str(root / s / "opponent_pool") for s in files]
+        start = root / "rollback_best.pt"  # the T3 start: T2's output, a copy of one of T2's snapshots
+        start.write_bytes(b"out2")
+        names = lambda paths: sorted(os.path.basename(p) for p in paths)
+        assert names(copy_pool_history(dirs, str(root / "h1"), skip=str(start))) == [
+            "exp_t1_snap_000005000000.pt", "exp_t1_snap_000010000000.pt", "exp_t2_snap_000005000000.pt"]
+        start.write_bytes(b"out1")  # T2 accepted nothing: the T3 start is T1's output, in T1's pool
+        assert names(copy_pool_history(dirs, str(root / "h2"), skip=str(start))) == [
+            "exp_t1_snap_000005000000.pt", "exp_t2_snap_000005000000.pt", "exp_t2_snap_000010000000.pt"]
+        assert len(copy_pool_history(dirs, str(root / "h3"))) == 4  # no skip: every snapshot, as before
 
 
 def test_the_stage_configs():

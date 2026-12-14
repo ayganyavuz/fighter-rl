@@ -20,7 +20,7 @@ TEAM_PFSP_DEFAULTS = dict(mix_bot=0.5, bot_floor=0.02, power=2.0, floor=0.02, ep
 TEAM_PFSP_KEYS = tuple(TEAM_PFSP_DEFAULTS) + ("workers",)
 # Exp 29 team rollback (team_rollback_policy.py / team_rollback_runner.py, TEAM_CHANGES_EXP28.md section 9)
 TEAM_ROLLBACK_DEFAULTS = dict(slices=5, max_rollbacks=3, deltas=[0.0, 0.2, 0.4], top_k=3, max_v1_drop=5.0,
-                              log_std_cap=-0.6, t0_policy=None, c1=None, c2=None)
+                              log_std_cap=-0.6, t0_policy=None, c1=None, c2=None, forced_every_slice=False)
 # Sliced rollback training (rollback_policy.py / rollback_runner.py, Exp 24.8, ROLLBACK_DESIGN.md); the rules are
 # rollback_policy.RollbackParams, the rest is the controller's: max_total_steps (env steps of all attempts together),
 # eval_episodes (per opponent x start set), eval_config (the evaluation rules, as Eval X3), log_std_cap
@@ -406,12 +406,19 @@ class DogfightExperimentConfig:
                                  "log_std_cap < 0")
             if not r["t0_policy"] or not isinstance(r["c1"], dict) or not isinstance(r["c2"], dict):
                 raise ValueError("team_rollback: t0_policy, c1 and c2 are needed")
-            if set(r["c1"]) - {"reds", "scenarios", "episodes", "outnumbering_loss"} or not r["c1"].get("reds") \
-                    or not r["c1"].get("scenarios"):
-                raise ValueError("team_rollback.c1: keys reds ({label: path[:team]}), scenarios, episodes, outnumbering_loss")
-            if set(r["c2"]) - {"eval_config", "start", "holdouts", "episodes", "defensive_weight"} \
+            if set(r["c1"]) - {"reds", "scenarios", "episodes", "outnumbering_loss", "seed", "seed_b"} \
+                    or not r["c1"].get("reds") or not r["c1"].get("scenarios"):
+                raise ValueError("team_rollback.c1: keys reds ({label: path[:team]}), scenarios, episodes, outnumbering_loss, "
+                                 "seed, seed_b")
+            if set(r["c2"]) - {"eval_config", "start", "holdouts", "episodes", "defensive_weight", "seed", "seed_b"} \
                     or not r["c2"].get("start") or not r["c2"].get("eval_config"):
-                raise ValueError("team_rollback.c2: keys eval_config, start, holdouts, episodes, defensive_weight")
+                raise ValueError("team_rollback.c2: keys eval_config, start, holdouts, episodes, defensive_weight, seed, seed_b")
+            # Exp 30: two start sets (team_rollback_policy two_sets) when both evaluations have a seed_b, never one alone
+            if ("seed_b" in r["c1"]) != ("seed_b" in r["c2"]):
+                raise ValueError("team_rollback: seed_b in both c1 and c2 (two start sets) or in neither")
+            for c in (r["c1"], r["c2"]):
+                if "seed_b" in c and c["seed_b"] == c.get("seed"):
+                    raise ValueError("team_rollback: set B needs a seed of its own (seed_b != seed)")
             paths = [r["t0_policy"], r["c2"]["start"], *r["c2"].get("holdouts", {}).values(),
                      *(v.split(":")[0] for v in r["c1"]["reds"].values() if not v.startswith("bots="))]
             for path in paths:

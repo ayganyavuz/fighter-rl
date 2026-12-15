@@ -66,17 +66,15 @@ def rollback_score(cells, groups=None):
     return sum(r["weight"] * (r["win"] - r["timeout"]) for r in rates.values()) / total, rates
 
 
-def eval_command(config, snapshot_path, start_path, out_json, episodes, procs, holdouts=None, seed=None):
-    """holdouts = {label: policy path} of the held-out RL opponents (none: the Exp 24.8 opponents); seed: the start set
-    (None: EVAL_SEED)."""
+def eval_command(config, snapshot_path, start_path, out_json, episodes, procs, holdouts=None):
+    """holdouts = {label: policy path} of the held-out RL opponents (none: the Exp 24.8 opponents)."""
     holdouts = holdouts or {}
-    seed = EVAL_SEED if seed is None else seed
     return [
         sys.executable, "-m", "tasks.dogfight_sf_scratch.eval_matchups",
         "--config", config, "--targets", f"policy={snapshot_path}",
         "--opponents", f"{START}={start_path}", *[f"{label}={path}" for label, path in holdouts.items()],
         "--only-bots", "pure_pursuit", "lead_pursuit", "--no-self",
-        "--episodes", str(episodes), "--procs", str(procs), "--seed", str(seed), "--paired",
+        "--episodes", str(episodes), "--procs", str(procs), "--seed", str(EVAL_SEED), "--paired",
         "--collision-radius-ft", "50", *[a for cell in skipped_cells(holdouts) for a in ("--skip-cell", cell)],
         "--out", out_json,
     ]

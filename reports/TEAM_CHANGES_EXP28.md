@@ -616,11 +616,11 @@ T4 guc: 5M 45.3%  5M 45.3% (tekrar)  5M 45.3% (tekrar)  5M 45.3% (tekrar)
 
 
 
-## 10. Sonraki koşunun tasarımı (taslak, 2026-12-14): iki başlangıç setiyle kabul, daha çok deneme, T4 yok
+## 10. Exp 30 (2026-12-14 / 15): iki başlangıç setiyle kabul, daha çok deneme, T4 yok
 
-Durum: **tasarım kullanıcıyla kararlaştırıldı; kod yazıldı ve yerelde test edildi (2026-12-14; `test_exp30_team.py`
-9/9, `test_exp29_team.py`'nin kural, controller ve config testleri de geçiyor). Cluster'da henüz çalıştırılmadı.**
-Deneyin adı Exp 30, config'ler `exp30_team_t1..t3`.
+Durum: **çalıştırıldı, T3 tamamlanmadan bırakıldı; sonuçlar 10.7'de. Kod geri alındı (2026-12-15, kullanıcı kararı):
+kurallar Exp 29'un son halinde. Exp 30'un kodu, config'leri (`exp30_team_t1..t3`) ve testi git'te `a6c5088`
+commit'inde.** 10.1–10.6 koşudan önce yazılan tasarım ve hipotezdir.
 
 ### 10.1 Neden
 9.12: T2 ve T3'ün C1'deki takım kazancı bağımsız sette görünmedi. Kabul kararı ve ref aynı sabit başlangıç setinden
@@ -710,7 +710,7 @@ Betik: kullanıcı oturumunun scratchpad'inde `refsim.py` (kalıcı değil; sonu
   saat, üç aşama ~50 saat (iş her 42000 sn'de exit 3 ile yeniden gönderilir). Exp 29'un tıkandığı noktalara uygulansa:
   T2 s4'ten sonra +1 dilim, T3 s3'ten sonra +2 dilim (en kötü ~10 deneme / dilim).
 
-### 10.5 Kod (yazıldı, 2026-12-14)
+### 10.5 Kod (yazıldı 2026-12-14, geri alındı 2026-12-15; `a6c5088`)
 - `team_rollback_policy.py`: `TeamRollbackParams.two_sets`. Her setin kendi takım ve 1v1 ref listeleri (`team_good` /
   `v1_good` A, `team_good_b` / `v1_good_b` B); `passes_a(team, v1)` (durum değiştirmez) A'da iki kuralı geçen adayı
   söyler; `on_eval(step, team, v1, team_b, v1_b)` B puanlarını tam olarak A'yı geçenler için ister (öbür durumda hata).
@@ -745,3 +745,52 @@ seed 20261026, 1v1 seed 20261214; eğitimde hiç kullanılmayan başlangıçlar)
 - (c) 1v1'de c1s1'den en fazla 5 puan geride.
 Desteklenmezse: T1'den sonraki aşamalar sabit rakiplere karşı takım becerisini artırmıyor; kabul kuralının gürültüsü
 sorunun kaynağı değil. Sonraki adaylar 9.2'de ertelenenler (gamma, ödül şekillendirmesi).
+
+### 10.7 Sonuçlar (Exp 30, 2026-12-15)
+Koşu: ilk iş 593868, ikinci 594381; log T0 14 Aralık 13:51'den 15 Aralık 19:46'ya kadar (~30 saat). T3 s4'ün sekizinci
+denemesi (a37) eğitilirken not alındı. **Son değerlendirme yapılmadı (kullanıcı kararı):** aşağıdaki bütün puanlar
+kabul kararının verildiği setlerden. C1'e X29 T1–T3, C2'ye X29 T3 eklendiği için Exp 29'un puanlarıyla kıyaslanamaz.
+
+| aşama | değerlendirilen deneme | kabul | çıktı | takım A | 1v1 A | takım B | 1v1 B |
+|---|---|---|---|---|---|---|---|
+| T0 | | | | 46.5 | 34.0 | 50.8 | 34.6 |
+| T1 | 15 | 4 (s4 forced) | a11 s5 | 56.5 | 36.7 | 56.6 | 33.9 |
+| T2 | 26 | 4 (s5 forced) | a12 s4 | 59.3 | 37.1 | 63.4 | 34.2 |
+| T3 | 37 (yarım) | **0** (s1, s2, s3 forced) | yok (T2'ninki) | | | | |
+
+78 deneme × 5M ≈ 390M adım; 8 kabul. A'yı geçen 14 denemenin 6'sı B'de reddedildi (3'ü takım, 3'ü 1v1).
+
+**Kabul edilen dilimden sonra denemelerin ortalaması (A; ref 58.5, 1v1 tabanı 36.8):**
+
+| nokta | deneme | takım | 1v1 |
+|---|---|---|---|
+| T2 s4 (a12'nin çıktığı nokta) | 10 | 57.8 | 34.9 |
+| T2 s5 | 10 | 56.4 | 33.4 |
+| T3 s1 | 10 | 56.8 | 30.1 |
+| T3 s2 | 10 | 55.3 | 31.1 |
+| T3 s3 | 10 | 54.8 | 32.5 |
+| T3 s4 (yarım) | 7 | 54.8 | 34.8 |
+
+**Okuma:**
+- **T1 ve T2 iki sette de ilerledi** (T0 → T2: takım A +12.8, B +12.6). Kazancın bağımsız başlangıçlarda ne kadar
+  kaldığı ölçülmedi.
+- **T3 hiç kabul almadı.** 37 denemenin hiçbiri A'daki takım ref'ini geçemedi (en yüksek 58.2); B hiç ölçülmedi.
+- **Çıta büyük ihtimalle şanslı bir puanla yükseldi.** a12 s4, on denemenin sonuncusu ve en iyisiydi (59.3 / 37.1;
+  noktanın ortalaması 57.8 / 34.9). Üstüne eğitilen 47 denemenin hiçbiri ref'i iki kuralla birden geçemedi. PFSP gücü
+  de 43.8'den 35.9'a düştü (ölçümün standart hatası ~4, tek başına kanıt değil). İki set şansla kabulü zorlaştırıyor,
+  10 denemeyle birlikte ortadan kaldırmıyor (10.3).
+- **Her dilimde forced bir kez işe yaradı, T3'te yaramadı.** T1 s4 forced edildi (a8), s5 ilk denemede iki sette kabul
+  edildi ve 1v1'i 30.8'den 36.7'ye çıkardı (s3'e göre, A); eski kuralla aşama s4'te bitecekti. T3'te ise üç forced
+  dilim boyunca takım 56.8'den 54.8'e indi, ~17 saat kabulsüz geçti. 1v1'in yükselmesinde seçimin payı olabilir
+  (s1 ve s2'de tabanı geçen yoktu, en yüksek 1v1'li deneme seçildi).
+- **B seti daha kolay** (T0'da takım +4.3): ayrı ref'ler gerekliydi.
+- **X29 rakipleri T0 için eskilerden zor değil** (A: denk senaryolarda T0 galibiyeti X29'a karşı 65, eski üçe karşı 53);
+  C1'i zorlaştırma beklentisi (10.2) T0 için tutmadı.
+- **Deneme sırası / delta:** on denemeye varan noktalarda devam edilen deneme çoğunlukla yüksek deltadan geldi (T1 a8,
+  T2 a12, T3 a7 ve a17: 0.3; T3 a26: 0.2). Son denemeler hep yüksek delta aldığı için deltanın etkisi deneme sayısından ayrılamıyor.
+
+**Hipotez (10.6):** (a), (b) ve (c) son değerlendirme gerektirdiği için **sınanmadı**. Eğitim setlerinde T3'ün T2'ye bir
+şey eklememesi (a)'nın "T3, T1'den en az 2 puan iyi" kısmını T2'nin kazancına bırakıyor.
+
+Modeller (kümede): `train_dir/exp30_team_t1/rollback_best.pt` (a11 s5), `train_dir/exp30_team_t2/rollback_best.pt`
+(a12 s4). Log: `train_dir/exp30_team/log.jsonl`.

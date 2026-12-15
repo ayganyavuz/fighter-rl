@@ -2,8 +2,6 @@
 
     python -m tasks.dogfight_sf_scratch.team_rollback_runner exp29_team_t1 exp29_team_t2 exp29_team_t3 exp29_team_t4 \\
         --curriculum exp29_team --num-workers 64 ...
-    python -m tasks.dogfight_sf_scratch.team_rollback_runner exp30_team_t1 exp30_team_t2 exp30_team_t3 \\
-        --curriculum exp30_team --num-workers 64 ...
 
 Every stage config has the team, pfsp and team_rollback blocks; the stage's run dir is train_dir/<stage config name> (the
 next stage's init_from_checkpoint is <previous stage>/rollback_best.pt, its pool_history the earlier stages' pools). Before
@@ -15,9 +13,6 @@ the step store (rollback_store); c1 (team) and c2 (1v1) evaluate the snapshot on
 (team_rollback_policy) decides; a rollback restores a stored state. At the end of a stage the state of its last accepted (or
 forced) slice is restored, the staged snapshot joins the pool, and the stage's last accepted slice is written as
 rollback_best.pt (none accepted: the stage before's, at the first stage T0 zeroed).
-
-Two start sets (Exp 30, TEAM_CHANGES_EXP28.md section 10): when c1 and c2 have a `seed_b`, T0 is evaluated on both sets, and
-a slice that passes on set A (the c1 / c2 `seed`) is evaluated again on set B before the engine decides.
 
 State in train_dir/<curriculum>/state.json after every step (a killed job continues when started again with the same
 arguments); --budget-s leaves cleanly with exit code 3 (submit it again). Log: train_dir/<curriculum>/log.jsonl.
@@ -73,8 +68,7 @@ def raised_start(init_path, out_path, delta, cap):
 class TeamRollbackController:
     """train_fn(stage, step, attempt, seed, resume, init_from), eval_fn(stage, policy_spec, policy_path, tag) -> (team, v1,
     details), finish_fn(stage, engine) are injected so the loop is testable without Sample Factory. restore_fn(stage, attempt,
-    step, delta) and reset_fn(stage, attempt, delta) -> init_from restore the run dir. Two sets (params.two_sets): eval_fn is
-    also called with which="b" for set B."""
+    step, delta) and reset_fn(stage, attempt, delta) -> init_from restore the run dir."""
 
     def __init__(self, cur_dir, stages, params, train_fn, eval_fn, restore_fn, reset_fn, finish_fn, t0_spec, budget_s=None,
                  log=print):
@@ -91,7 +85,7 @@ class TeamRollbackController:
         else:
             self.engine = TeamRollbackEngine(params)
             self.state = {"t0": None, "stage": 0, "next_step": 1, "seed": None, "started": False, "init_from": None,
-                          "trained": False, "eval": None, "eval_b": None, "pending": None, "finished": False,
+                          "trained": False, "eval": None, "pending": None, "finished": False,
                           "engine": self.engine.to_dict()}
             self._save()
 
@@ -108,18 +102,13 @@ class TeamRollbackController:
         st = self.state
         if st["t0"] is None:
             team, v1, details = self.eval_fn(None, self.t0_spec, None, "t0")
-            b = {}
-            if self.engine.p.two_sets:
-                team_b, v1_b, details_b = self.eval_fn(None, self.t0_spec, None, "t0_b", which="b")
-                b = {"team_b": team_b, "v1_b": v1_b, "details_b": details_b}
-            st["t0"] = {"team": team, "v1": v1, **{k: v for k, v in b.items() if k != "details_b"}}
-            self.engine.init_references(team, v1, b.get("team_b"), b.get("v1_b"))
+            st["t0"] = {"team": team, "v1": v1}
+            self.engine.init_references(team, v1)
             self.engine.start_stage(0)
             st["seed"] = self.engine.seed_of(0)
             self._save()
-            self._record(kind="t0", team=team, v1=v1, details=details, **b)
-            self.log(f"[team_rollback] T0: team {team:.1f}, 1v1 {v1:.1f}"
-                     + (f"; set B: team {b['team_b']:.1f}, 1v1 {b['v1_b']:.1f}" if b else ""))
+            self._record(kind="t0", team=team, v1=v1, details=details)
+            self.log(f"[team_rollback] T0: team {team:.1f}, 1v1 {v1:.1f}")
         t0, longest = time.time(), 0.0
         while not st["finished"]:
             if st["pending"] is None:
@@ -149,28 +138,16 @@ class TeamRollbackController:
             team, v1, details = self.eval_fn(stage, snapshot, snapshot, f"s{stage}_a{attempt:02d}_s{step:02d}")
             st["eval"] = {"team": team, "v1": v1, "details": details}
             self._save()
-        team, v1 = st["eval"]["team"], st["eval"]["v1"]
-        if self.engine.p.two_sets and self.engine.passes_a(team, v1) and st.get("eval_b") is None:
-            snapshot = store.snapshot_path(self.stages[stage], attempt, step)
-            team_b, v1_b, details_b = self.eval_fn(stage, snapshot, snapshot, f"s{stage}_a{attempt:02d}_s{step:02d}_b",
-                                                   which="b")
-            st["eval_b"] = {"team": team_b, "v1": v1_b, "details": details_b}
-            self._save()
-        eb = st.get("eval_b")
-        decision = self.engine.on_eval(step, team, v1, *((eb["team"], eb["v1"]) if eb else ()))
+        decision = self.engine.on_eval(step, st["eval"]["team"], st["eval"]["v1"])
         st["pending"] = {"decision": dataclasses.asdict(decision), "step": step, "attempt": attempt}
         details = st["eval"]["details"]
-        details_b = None if eb is None else eb["details"]
-        st["trained"], st["eval"], st["eval_b"] = False, None, None
+        st["trained"], st["eval"] = False, None
         self._save()
         self._record(kind="eval", stage=stage, attempt=attempt, step=step, env_steps=st.get("env_steps"),
-                     decision=decision.kind, reason=decision.reason, info=decision.info, details=details,
-                     **({} if details_b is None else {"details_b": details_b}))
+                     decision=decision.kind, reason=decision.reason, info=decision.info, details=details)
         i = decision.info
-        b = (f"; set B: team {i['team_b']:.1f} (ref {i['team_ref_b']:.1f}), 1v1 {i['v1_b']:.1f} (floor {i['v1_floor_b']:.1f})"
-             if "team_b" in i else "")
         self.log(f"[team_rollback] stage {stage} attempt {attempt} slice {step}: team {i['team']:.1f} (ref {i['team_ref']:.1f}), "
-                 f"1v1 {i['v1']:.1f} (floor {i['v1_floor']:.1f}){b} -> {decision.kind}: {decision.reason}")
+                 f"1v1 {i['v1']:.1f} (floor {i['v1_floor']:.1f}) -> {decision.kind}: {decision.reason}")
 
     def _apply(self):
         st, stage = self.state, self.state["stage"]
@@ -227,8 +204,7 @@ def main():
         raise SystemExit(f"{args.configs[0]} has no team_rollback block")
     r = {**TEAM_ROLLBACK_DEFAULTS, **first.team_rollback}
     params = TeamRollbackParams(slices=r["slices"], max_rollbacks=r["max_rollbacks"], deltas=tuple(r["deltas"]),
-                                top_k=r["top_k"], max_v1_drop=r["max_v1_drop"], base_seed=args.seed,
-                                two_sets="seed_b" in r["c1"], forced_every_slice=bool(r["forced_every_slice"]))
+                                top_k=r["top_k"], max_v1_drop=r["max_v1_drop"], base_seed=args.seed)
     run_dirs = [os.path.join(args.train_dir, os.path.splitext(os.path.basename(c))[0]) for c in args.configs]
     cur_dir = os.path.join(args.train_dir, args.curriculum)
     eval_dir = os.path.join(cur_dir, "eval")
@@ -251,13 +227,12 @@ def main():
             cmd.append("--wandb")
         subprocess.run(cmd, check=True)
 
-    def eval_fn(stage, spec, path, tag, which="a"):
+    def eval_fn(stage, spec, path, tag):
         cfg = first if stage is None else cfg_of(stage)
         config = args.configs[0] if stage is None else args.configs[stage]
-        seed1, seed2 = (None, None) if which == "a" else (r["c1"]["seed_b"], r["c2"]["seed_b"])
         team, team_detail = run_c1(config, spec, r["c1"], cfg.team.get("ic_mix") or {"formation": 1.0}, eval_dir, tag,
-                                   args.eval_procs, seed=seed1)
-        v1, v1_detail = run_c2(path or r["t0_policy"], r["c2"], eval_dir, tag, args.eval_procs, seed=seed2)
+                                   args.eval_procs)
+        v1, v1_detail = run_c2(path or r["t0_policy"], r["c2"], eval_dir, tag, args.eval_procs)
         return team, v1, {"c1": team_detail, "c2": v1_detail}
 
     def restore_fn(stage, attempt, step, delta):
@@ -296,9 +271,7 @@ def main():
                     {"best": None if out is None else dataclasses.asdict(out), "best_source": source,
                      "best_team": None if engine.best is None else dataclasses.asdict(engine.best),
                      "accepted": [dataclasses.asdict(s) for s in engine.accepted], "team_reference": engine.team_reference(),
-                     "v1_reference": engine.v1_reference(),
-                     **({"team_reference_b": engine.team_reference("b"), "v1_reference_b": engine.v1_reference("b")}
-                        if engine.p.two_sets else {})})
+                     "v1_reference": engine.v1_reference()})
         print(f"[team_rollback] stage {stage} done: rollback_best.pt = {source}", flush=True)
 
     controller = TeamRollbackController(cur_dir, run_dirs, params, train_fn, eval_fn, restore_fn, reset_fn, finish_fn,

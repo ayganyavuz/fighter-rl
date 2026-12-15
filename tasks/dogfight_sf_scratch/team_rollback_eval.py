@@ -54,14 +54,12 @@ def c1_score(lines, outnumbering_loss=True):
     return sum(means.values()) / len(means), {"scenarios": scores, "groups": means}
 
 
-def run_c1(config, target_spec, c1, ic_mix, out_dir, tag, procs, seed=None):
-    """seed: the start set (None: c1's `seed`, else C1_SEED; Exp 30's set B: c1's `seed_b`)."""
+def run_c1(config, target_spec, c1, ic_mix, out_dir, tag, procs):
     os.makedirs(out_dir, exist_ok=True)
     spec_path, out_path = os.path.join(out_dir, f"{tag}_c1.json"), os.path.join(out_dir, f"{tag}_c1.jsonl")
     jobs = c1_jobs(target_spec, c1["reds"], c1["scenarios"], c1.get("episodes", 10), ic_mix)
-    seed = c1.get("seed", C1_SEED) if seed is None else seed
     with open(spec_path, "w", encoding="utf-8") as f:
-        json.dump({"config": config, "seed": seed, "jobs": jobs}, f, indent=1)
+        json.dump({"config": config, "seed": C1_SEED, "jobs": jobs}, f, indent=1)
     subprocess.run(team_pfsp_eval.command(spec_path, out_path, procs), check=True)
     lines = team_pfsp_eval.read_results(out_path)
     if sum(r["n"] for r in lines) < sum(j["episodes"] for j in jobs):
@@ -69,17 +67,15 @@ def run_c1(config, target_spec, c1, ic_mix, out_dir, tag, procs, seed=None):
     return c1_score(lines, c1.get("outnumbering_loss", True))
 
 
-def run_c2(policy_path, c2, out_dir, tag, procs, seed=None):
-    """seed: the start set (None: c2's `seed`, else rollback_eval.EVAL_SEED; Exp 30's set B: c2's `seed_b`)."""
+def run_c2(policy_path, c2, out_dir, tag, procs):
     os.makedirs(out_dir, exist_ok=True)
     out = os.path.join(out_dir, f"{tag}_c2.json")
     holdouts = dict(c2.get("holdouts", {}))
     # a copy under its own name: eval_matchups --no-self skips a target whose path is an opponent's (T0 = c1s1, a holdout)
     target = os.path.join(out_dir, f"{tag}_policy.pt")
     shutil.copy2(policy_path, target)
-    seed = c2.get("seed", rollback_eval.EVAL_SEED) if seed is None else seed
     subprocess.run(rollback_eval.eval_command(c2["eval_config"], target, c2["start"], out, c2.get("episodes", 150),
-                                              procs, holdouts, seed=seed), check=True)
+                                              procs, holdouts), check=True)
     with open(out, encoding="utf-8") as f:
         cells = json.load(f)["cells"]
     return rollback_eval.rollback_score(cells, rollback_eval.build_groups(list(holdouts), c2.get("defensive_weight", 1.5)))

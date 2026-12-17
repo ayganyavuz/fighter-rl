@@ -13,15 +13,17 @@ from __future__ import annotations
 from collections import OrderedDict
 import glob
 import os
+from pathlib import Path
 import tempfile
 
 import gymnasium as gym
 import numpy as np
+import yaml
 
 from tasks.dogfight_sf_scratch.commander.baselines import make_baseline_commander
 from tasks.dogfight_sf_scratch.commander.config import load_commander_config
 from tasks.dogfight_sf_scratch.commander.nav_follower import NavDubinsFollower
-from tasks.dogfight_sf_scratch.experiment_config import load_experiment_config
+from tasks.dogfight_sf_scratch.experiment_config import CONFIG_DIR as ENV_CONFIG_DIR, load_experiment_config
 from tasks.dogfight_sf_scratch.observation import nose_ned, read_state, relative_ned
 from tasks.dogfight_sf_scratch.policy_net import load_policy
 from tasks.dogfight_sf_scratch.team_dogfight import TeamDogfightEnv
@@ -321,6 +323,18 @@ class DualCommanderTeamEnv(TeamDogfightEnv):
             self._apply_red_controls(r, action)
 
 
+def load_team_env_config(name_or_path: str):
+    """Load an experiment config for TeamDogfightEnv rules + `team` geometry/shared_damage settings without
+    requiring predecessor `init_from_checkpoint` / `pool_history` training directories to exist on disk."""
+    cfg = load_experiment_config(name_or_path, eval_only=True)
+    path = Path(name_or_path)
+    if not path.exists():
+        path = ENV_CONFIG_DIR / f"{name_or_path}.yaml"
+    raw = yaml.safe_load(path.read_text())
+    cfg.team = raw.get("team")
+    return cfg
+
+
 def team_env_kwargs(cfg, ccfg):
     """TeamDogfightEnv settings from the team experiment config (training rules: collision radius, out of bounds)."""
     t = cfg.team or {}
@@ -339,7 +353,9 @@ def team_env_kwargs(cfg, ccfg):
                 retarget_s=tuple(t.get("retarget_s", (10.0, 20.0))),
                 target_mix=tuple(t.get("target_mix", (0.5, 0.25, 0.25))),
                 time_penalty_ratio=t.get("time_penalty_ratio", False), ic_mix=t.get("ic_mix"),
-                ic_noise=t.get("ic_noise"), energy_advantage=t.get("energy_advantage"))
+                ic_noise=t.get("ic_noise"), energy_advantage=t.get("energy_advantage"),
+                shared_damage=t.get("shared_damage", False), offtarget_wez=t.get("offtarget_wez", 0.0),
+                danger_others=t.get("danger_others", 0.0), proximity_others=t.get("proximity_others", 0.0))
 
 
 class CommanderEnv(gym.Env):
@@ -349,7 +365,7 @@ class CommanderEnv(gym.Env):
         if seed is not None:
             np.random.seed(seed)
         self.ccfg = load_commander_config(commander_config) if isinstance(commander_config, str) else commander_config
-        self.cfg = load_experiment_config(self.ccfg.env_config, eval_only=False)
+        self.cfg = load_team_env_config(self.ccfg.env_config)
         self._kw = team_env_kwargs(self.cfg, self.ccfg)
         if eval_rules:
             self._kw["collision_radius_ft"] = self.cfg.eval_radius_ft()

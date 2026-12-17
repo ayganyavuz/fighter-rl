@@ -34,6 +34,7 @@ from tasks.dogfight_sf_scratch.commander.baselines import BASELINE_CLASSES, make
 from tasks.dogfight_sf_scratch.commander.env import (
     DualCommanderTeamEnv,
     MAX_SIDE,
+    load_team_env_config,
     observe_commander,
     team_env_kwargs,
 )
@@ -44,7 +45,6 @@ from tasks.dogfight_sf_scratch.commander.nav_follower import (
     DEFAULT_SPEED_FPS,
     NavDubinsFollower,
 )
-from tasks.dogfight_sf_scratch.experiment_config import load_experiment_config
 from tasks.dogfight_sf_scratch.policy_net import load_policy
 from tasks.dogfight_sf_scratch.team_env_wrapper import team_outcome
 
@@ -268,7 +268,7 @@ def _make_dual_env(
     formation_style: str = "tactical",
     symmetric_red_lag: bool = False,
 ) -> DualCommanderTeamEnv:
-    cfg = load_experiment_config(env_cfg_name, eval_only=False)
+    cfg = load_team_env_config(env_cfg_name)
     kw = team_env_kwargs(cfg, None)
     kw["collision_radius_ft"] = cfg.eval_radius_ft()
     kw["red_deterministic"] = True

@@ -1,0 +1,52 @@
+name: exp31_league_gnn
+env_config: exp25_team_t1
+blue_policy: tasks/dogfight_sf_scratch/eval_pool/targets/e25_t4_final.pt
+blue_deterministic: true
+reds:
+  - {name: T4, kind: league, path: tasks/dogfight_sf_scratch/eval_pool/targets/e25_t4_final.pt}
+small: [1, 6]
+large: [7, 10]
+p_small: 0.8
+size_mix:
+  even: 0.50
+  close: 0.35
+  wide: 0.15
+formation_style: tactical
+decision_steps: 15  # 1 s
+r_red_lost: 1.0
+r_blue_lost: -1.0
+r_blue_friendly_collision: -0.5
+r_win: 2.0
+r_loss: -2.0
+r_timeout: -1.0
+nav_enabled: true
+nav_speed_fps: [500.0, 1200.0]
+nav_alt_band_ft: [6000.0, 35000.0]
+nav_dpsi_deg: 120.0
+nav_init_log_std: -0.5
+league:
+  selfplay: 0.60
+  hungarian: 0.20
+  nearest: 0.15
+  rule: 0.05
+  latest_share: 0.50
+  red_deterministic: true
+  symmetric_red_lag: true
+model: gnn
+d_model: 64
+n_layers: 2  # ~262.5k params (Heterogeneous Edge-GATv2, matched to TR 265.5k and DETR 250.6k)
+n_heads: 4
+lr: 0.0003
+rollout: 64
+num_vec_envs: 256
+batch_size: 4096
+n_epochs: 4
+gamma: 0.995
+gae_lambda: 0.95
+ent_coef: 0.003
+total_decisions: 10000000
+snapshot_every: 500000
+notes: >
+  Exp 31 controlled league benchmark (GNN arm): Heterogeneous Edge-GATv2 (2 bidirectional layers, d=64, 4 heads,
+  ~262.5k params, E_bb/E_br/mirrored E_rb in GATv2 attention+values, Pointer MLP head, 5D Dubins Nav head)
+  trained in symmetric T4 commander league.

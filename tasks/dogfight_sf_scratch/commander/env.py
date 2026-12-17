@@ -1,25 +1,24 @@
-"""The commander's environment (Exp 26): a single Sample Factory agent that assigns a target to every blue aircraft of a
-TeamDogfightEnv every `decision_steps` env steps. The blues fly the frozen team policy (Exp 25 T4) towards their
-assigned targets, the reds fly one red team per episode (a team-trained policy, a 1v1 anchor or bots) with the env's
-rule-based target assigner.
+"""The commander's environment (Exp 26 / Exp 27 / Exp 31 League): a single Sample Factory agent that assigns a target
+(or Dubins Navigation trajectory) to every blue aircraft of a TeamDogfightEnv every `decision_steps` env steps.
 
-Observation (flat, OBS_DIM): MAX_SIDE blue then MAX_SIDE red aircraft tokens (TOKEN_DIM each, zero when absent or dead),
-MAX_SIDE x MAX_SIDE (blue, red) pair features (PAIR_DIM each), then the blue-present and red-alive masks. Positions and
-headings are relative to the living blues' centroid and mean heading, so the picture does not depend on where or which
-way the fight happens. unpack_obs() splits the vector back (the model uses it).
-
-Action: one target slot (0 .. MAX_SIDE - 1) per blue slot (gymnasium Tuple of Discrete). The model masks dead / absent
-reds; the env still guards: a blue whose chosen red is not a living enemy goes for its nearest living enemy.
-
-Reward: r_red_lost per red lost, r_blue_lost per blue lost (shot, crash, collision), r_win / r_loss / r_timeout at the end.
+Exp 26 / 27 mode (`ccfg.league is None`): red teams fly with TeamDogfightEnv's built-in rule-based assigner.
+Exp 31 league mode (`ccfg.league` configured): red aircraft fly the frozen team policy commanded by a per-episode
+draw from the commander league — frozen past snapshots of the learner (`commander_pool/snap_*.pt`) plus classical
+anchor commanders (`hungarian`, `rule_nearest`, `rule_mixed`), with optional symmetric `alpha=0.25` actuator lag
+on Red so Blue and Red physics are 100% identical.
 """
 
+from __future__ import annotations
+
+from collections import OrderedDict
+import glob
 import os
 import tempfile
 
 import gymnasium as gym
 import numpy as np
 
+from tasks.dogfight_sf_scratch.commander.baselines import make_baseline_commander
 from tasks.dogfight_sf_scratch.commander.config import load_commander_config
 from tasks.dogfight_sf_scratch.commander.nav_follower import NavDubinsFollower
 from tasks.dogfight_sf_scratch.experiment_config import load_experiment_config
@@ -34,7 +33,7 @@ PAIR_DIM = 10
 N_TOKENS = 2 * MAX_SIDE
 OBS_DIM = N_TOKENS * TOKEN_DIM + MAX_SIDE * MAX_SIDE * PAIR_DIM + 2 * MAX_SIDE
 
-# Exp 27 (DETR + Dubins Navigation) layout constants
+# Exp 27 / Exp 31 (Nav + E_bb) layout constants
 DETR_TOKEN_DIM = 14
 BB_PAIR_DIM = 4
 NAV_PARAM_DIM = 5
@@ -43,6 +42,7 @@ N_CAND = MAX_SIDE + 1
 DETR_OBS_DIM = (N_TOKENS * DETR_TOKEN_DIM + MAX_SIDE * N_CAND * PAIR_DIM
                 + MAX_SIDE * MAX_SIDE * BB_PAIR_DIM + 2 * MAX_SIDE)
 TASK_AGE_SCALE_S = 60.0
+LEAGUE_CACHE_CAP = 12
 
 
 def unpack_obs(obs):
@@ -69,6 +69,258 @@ def unpack_detr_obs(obs):
     return tokens, br_pairs, bb_pairs, obs[..., c:c + MAX_SIDE], obs[..., c + MAX_SIDE:c + 2 * MAX_SIDE]
 
 
+def observe_commander(
+    env: TeamDogfightEnv,
+    team: str = "blue",
+    nav_enabled: bool = False,
+    navigating: dict | None = None,
+    task_age_s: dict | None = None,
+    side_cap: int = MAX_SIDE,
+    obs_noise_std: float = 0.0,
+    noise_rng: np.random.Generator | None = None,
+) -> tuple[np.ndarray, np.ndarray, np.ndarray | None, np.ndarray, np.ndarray]:
+    """Build structured commander observations from `team`'s perspective for any `side_cap >= max(n_own, n_opp)`.
+
+    When `team == 'blue'`, `side_cap == 10` and `obs_noise_std == 0`, concatenating
+    `[tokens.ravel(), br_pairs.ravel(), (bb_pairs.ravel(),) own_present, opp_alive]` matches the flat
+    observation layout of Exp 26 / Exp 27 bit-for-bit.
+    """
+    own_list = list(env.blue) if team == "blue" else list(env.red)
+    opp_list = list(env.red) if team == "blue" else list(env.blue)
+    n_own, n_opp = len(own_list), len(opp_list)
+    if side_cap < max(n_own, n_opp):
+        raise ValueError(f"side_cap ({side_cap}) < max(n_own={n_own}, n_opp={n_opp})")
+
+    navigating = navigating or {}
+    task_age_s = task_age_s or {}
+    tok_dim = DETR_TOKEN_DIM if nav_enabled else TOKEN_DIM
+    n_cand = side_cap + 1 if nav_enabled else side_cap
+
+    tokens = np.zeros((2 * side_cap, tok_dim), np.float32)
+    br_pairs = np.zeros((side_cap, n_cand, PAIR_DIM), np.float32)
+    bb_pairs = np.zeros((side_cap, side_cap, BB_PAIR_DIM), np.float32) if nav_enabled else None
+    own_present = np.zeros(side_cap, np.float32)
+    opp_alive = np.zeros(side_cap, np.float32)
+
+    st = {a: read_state(env.fdms[a]) for a in env.sim_agents if a in env._alive and a in env.fdms}
+    living_own = [a for a in own_list if a in st]
+    if not living_own:
+        return tokens, br_pairs, bb_pairs, own_present, opp_alive
+
+    ref = living_own[0]
+    pos = {a: relative_ned(st[ref], s)[:2] for a, s in st.items()}
+    centre = np.mean([pos[a] for a in living_own], axis=0)
+    hdg = np.arctan2(
+        np.mean([np.sin(st[a]["psi"]) for a in living_own]),
+        np.mean([np.cos(st[a]["psi"]) for a in living_own]),
+    )
+    c, s_ = np.cos(hdg), np.sin(hdg)
+    alt_own = np.mean([st[a]["alt"] for a in living_own])
+    energy = {a: x["alt"] + (x["vt_fps"] ** 2) / (2 * 32.174) for a, x in st.items()}
+    e_own = np.mean([energy[a] for a in living_own])
+
+    for k, a in enumerate(own_list + opp_list):
+        is_own = k < n_own
+        slot = k if is_own else side_cap + (k - n_own)
+        if a not in st:
+            continue
+        x = st[a]
+        dn, de = pos[a] - centre
+        fwd, right = dn * c + de * s_, -dn * s_ + de * c
+        rel = x["psi"] - hdg
+        base = [
+            float(is_own), 1.0, fwd / 1e5, right / 1e5, (x["alt"] - alt_own) / 2e4,
+            x["alt"] / 4e4, np.sin(rel), np.cos(rel), x["theta"] / (np.pi / 2), x["vc_kts"] / 1000.0,
+            (energy[a] - e_own) / 3e4, x["phi"] / np.pi,
+        ]
+        if nav_enabled:
+            if is_own:
+                base += [
+                    float(navigating.get(a, False)),
+                    min(task_age_s.get(a, 0.0), TASK_AGE_SCALE_S) / TASK_AGE_SCALE_S,
+                ]
+            else:
+                base += [0.0, 0.0]
+        tokens[slot] = base
+
+    on_target: dict[str | None, int] = {}
+    for a in living_own:
+        if nav_enabled and navigating.get(a, False):
+            continue
+        t = env._targets.get(a)
+        on_target[t] = on_target.get(t, 0) + 1
+
+    for i, a in enumerate(own_list):
+        own_present[i] = float(a in st)
+    for j, e in enumerate(opp_list):
+        opp_alive[j] = float(e in st)
+
+    vel = {
+        a: np.array([
+            env.fdms[a]["velocities/v-north-fps"],
+            env.fdms[a]["velocities/v-east-fps"],
+            env.fdms[a]["velocities/v-down-fps"],
+        ])
+        for a in st
+    }
+
+    for i, a in enumerate(own_list):
+        if a not in st:
+            continue
+        a_nav = nav_enabled and navigating.get(a, False)
+        na = nose_ned(st[a]["phi"], st[a]["theta"], st[a]["psi"])
+        for j, e in enumerate(opp_list):
+            if e not in st:
+                continue
+            los = relative_ned(st[a], st[e])
+            d = float(np.linalg.norm(los)) + 1e-6
+            ne = nose_ned(st[e]["phi"], st[e]["theta"], st[e]["psi"])
+            ata_own = np.arccos(np.clip(na @ los / d, -1, 1))
+            ata_opp = np.arccos(np.clip(-ne @ los / d, -1, 1))
+            closure = float((vel[a] - vel[e]) @ los / d)
+            is_cur = float((not a_nav) and env._targets.get(a) == e)
+            br_pairs[i, j] = [
+                d / 1e5, np.log(d / 1000.0) / 5.0, ata_own / np.pi, ata_opp / np.pi, closure / 2000.0,
+                (st[e]["alt"] - st[a]["alt"]) / 2e4, is_cur, on_target.get(e, 0) / 5.0,
+                float(env._kill_ctr.get((a, e), 0.0)) / 5.0, float(env._kill_ctr.get((e, a), 0.0)) / 5.0,
+            ]
+        if nav_enabled:
+            for k, a2 in enumerate(own_list):
+                if k == i or a2 not in st:
+                    continue
+                los = relative_ned(st[a], st[a2])
+                d = float(np.linalg.norm(los)) + 1e-6
+                closure = float((vel[a] - vel[a2]) @ los / d)
+                bb_pairs[i, k] = [
+                    d / 1e5, np.log(d / 1000.0) / 5.0, closure / 2000.0,
+                    (st[a2]["alt"] - st[a]["alt"]) / 2e4,
+                ]
+
+    if obs_noise_std > 0.0:
+        rng = noise_rng if noise_rng is not None else np.random.default_rng()
+        alive_tok = np.concatenate([own_present, opp_alive]) > 0
+        if alive_tok.any():
+            tokens[alive_tok, 2:12] += rng.normal(0.0, obs_noise_std, size=(int(alive_tok.sum()), 10)).astype(np.float32)
+        own_m = own_present[:, None] > 0
+        opp_m = opp_alive[None, :] > 0
+        br_mask = own_m & opp_m
+        if br_mask.any():
+            br_pairs[:, :side_cap, :6] += (
+                rng.normal(0.0, obs_noise_std, size=(side_cap, side_cap, 6)).astype(np.float32)
+                * br_mask[:, :, None]
+            )
+        if nav_enabled and bb_pairs is not None:
+            bb_mask = own_m & (own_present[None, :] > 0) & (~np.eye(side_cap, dtype=bool))
+            if bb_mask.any():
+                bb_pairs += (
+                    rng.normal(0.0, obs_noise_std, size=bb_pairs.shape).astype(np.float32)
+                    * bb_mask[:, :, None]
+                )
+
+    return tokens, br_pairs, bb_pairs, own_present, opp_alive
+
+
+class DualCommanderTeamEnv(TeamDogfightEnv):
+    """TeamDogfightEnv subclass adding optional Red commander targets, Red Dubins navigation overrides,
+    and optional symmetric `alpha = 0.25` actuator lag on Red (matching Blue's BaseEnv.step filter).
+
+    When `red_commander_targets is None`, `red_nav_actions` is empty, and `symmetric_red_lag=False`,
+    behavior is 100% identical to TeamDogfightEnv.
+    """
+
+    def __init__(self, *args, symmetric_red_lag: bool = False, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.symmetric_red_lag = bool(symmetric_red_lag)
+        self.red_commander_targets: dict[str, str | None] | None = None
+        self.red_nav_actions: dict[str, np.ndarray] = {}
+        self._red_actual_actions: dict[str, list[float]] = {}
+
+    def reset(self, *args, **kwargs):
+        self._red_actual_actions = {}
+        self.red_nav_actions = {}
+        return super().reset(*args, **kwargs)
+
+    def _update_targets(self):
+        if self.compat_1v1:
+            self._targets = {"agent_1": "agent_2", "agent_2": "agent_1"}
+            return
+        now = self._sim_time()
+        for a in self.sim_agents:
+            if a not in self._alive:
+                continue
+            enemies = [e for e in self.sim_agents if e in self._alive and self.team[e] != self.team[a]]
+            cur = self._targets.get(a)
+            if not enemies:
+                self._targets[a] = None
+                continue
+            cmd_map = self.commander_targets if self.team[a] == "blue" else self.red_commander_targets
+            if cmd_map is not None:
+                want = cmd_map.get(a)
+                if want in enemies:
+                    new = want
+                else:
+                    st = {x: read_state(self.fdms[x]) for x in [a] + enemies}
+                    new = min(enemies, key=lambda e: np.linalg.norm(relative_ned(st[a], st[e])))
+            elif len(enemies) == 1:
+                new = enemies[0]
+            elif cur in enemies and now < self._retarget_at.get(a, 0.0):
+                new = cur
+            else:
+                new = self._choose_target(a, enemies)
+                self._retarget_at[a] = now + np.random.uniform(*self.retarget_s)
+            if new != cur and cur is not None:
+                self._on_target_change(a, new)
+            self._targets[a] = new
+
+    def _apply_red_controls(self, r: str, action):
+        """Write a 4-dim [-1, 1] control vector to Red FDM `r`, applying Blue's alpha=0.25 lag if enabled."""
+        if self.symmetric_red_lag:
+            if r not in self._red_actual_actions:
+                self._red_actual_actions[r] = self._initial_actuator_state()
+            alpha = 0.25
+            act_dim = min(self.action_dim, len(action))
+            for i in range(act_dim):
+                self._red_actual_actions[r][i] = alpha * float(action[i]) + (1.0 - alpha) * self._red_actual_actions[r][i]
+            cmd = self._red_actual_actions[r]
+        else:
+            cmd = action
+        f = self.fdms[r]
+        f["fcs/aileron-cmd-norm"] = float(cmd[0])
+        f["fcs/elevator-cmd-norm"] = float(cmd[1])
+        f["fcs/throttle-cmd-norm[0]"] = float((cmd[2] + 1.0) / 2.0)
+        if self.use_rudder and len(cmd) > 3:
+            f["fcs/rudder-cmd-norm"] = float(np.clip(cmd[3], -1.0, 1.0))
+
+    def _drive_reds(self):
+        if not self.red_nav_actions and not self.symmetric_red_lag:
+            return super()._drive_reds()
+        for r in self.red:
+            if r not in self._alive:
+                continue
+            if r in self.red_nav_actions:
+                self._apply_red_controls(r, self.red_nav_actions[r])
+                continue
+            if self._targets.get(r) is None:
+                continue
+            if self._red_kind == "bots":
+                blues = [b for b in self.blue if b in self._alive]
+                own = self._ecef(r)
+                d = {b: np.linalg.norm(self._ecef(b) - own) for b in blues}
+                threat = min(blues, key=d.get)
+                behavior, state = self._red_bots[r]
+                if behavior in self.PURSUIT_BEHAVIORS:
+                    cmd = state.step(self.fdms[r], self.fdms[threat])
+                    f = self.fdms[r]
+                    f["fcs/aileron-cmd-norm"], f["fcs/elevator-cmd-norm"] = cmd["aileron"], cmd["elevator"]
+                    f["fcs/rudder-cmd-norm"], f["fcs/throttle-cmd-norm[0]"] = cmd["rudder"], cmd["throttle"]
+                    continue
+                self.scripted_controls(self.fdms[r], self.fdms[threat], behavior, state, d[threat])
+                continue
+            obs = self._get_obs(r)
+            action, _ = self._red_policy.predict(obs, deterministic=self.red_deterministic)
+            self._apply_red_controls(r, action)
+
+
 def team_env_kwargs(cfg, ccfg):
     """TeamDogfightEnv settings from the team experiment config (training rules: collision radius, out of bounds)."""
     t = cfg.team or {}
@@ -93,13 +345,13 @@ def team_env_kwargs(cfg, ccfg):
 class CommanderEnv(gym.Env):
     metadata = {"render_modes": []}
 
-    def __init__(self, commander_config, seed=None, eval_rules=False):
+    def __init__(self, commander_config, seed=None, eval_rules=False, league_pool_dir=None):
         if seed is not None:
             np.random.seed(seed)
         self.ccfg = load_commander_config(commander_config) if isinstance(commander_config, str) else commander_config
         self.cfg = load_experiment_config(self.ccfg.env_config, eval_only=False)
         self._kw = team_env_kwargs(self.cfg, self.ccfg)
-        if eval_rules:  # evaluations at the evaluation collision radius
+        if eval_rules:
             self._kw["collision_radius_ft"] = self.cfg.eval_radius_ft()
         self._obs_dim = DETR_OBS_DIM if self.ccfg.nav_enabled else OBS_DIM
         self.observation_space = gym.spaces.Box(-np.inf, np.inf, (self._obs_dim,), np.float32)
@@ -113,7 +365,7 @@ class CommanderEnv(gym.Env):
         self.blue_policy = load_policy(self.ccfg.blue_policy)
         w = np.asarray(self.ccfg.red_weights or [1.0] * len(self.ccfg.reds), dtype=float)
         self._red_probs = w / w.sum()
-        self._pools = {}  # league red teams: a one-snapshot pool dir each
+        self._pools = {}
         for r in self.ccfg.reds:
             if r["kind"] == "league":
                 d = tempfile.mkdtemp(prefix="commander_red_")
@@ -122,13 +374,28 @@ class CommanderEnv(gym.Env):
         self._envs = {}
         self.env = None
         self.red = None
-        self.force_sizes = None  # (n_blue, n_red) for evaluation; None = the config's draw
-        self.force_red = None  # a red team name for evaluation
+        self.force_sizes = None
+        self.force_red = None
+        # Commander league state (Exp 31)
+        self.league_pool_dir = league_pool_dir
+        self._league_cache: OrderedDict[str, object] = OrderedDict()
+        self._league_rng = np.random.default_rng(seed if seed is not None else 0)
+        self._red_cmd_kind: str | None = None
+        self._red_cmd_net = None
+        self._red_cmd_baseline = None
+        self._red_navigating: dict[str, bool] = {}
+        self._red_task_age_s: dict[str, float] = {}
+        self._red_prev_task: dict[str, str | None] = {}
+        self._red_nav_followers: dict[str, NavDubinsFollower] = {}
+        self._pool_count = 0
 
     # ------------------------------------------------------------------ setup
     def _team_env(self, nb, nr):
         if (nb, nr) not in self._envs:
-            e = TeamDogfightEnv(n_blue=nb, n_red=nr, red_mix={"bots": 1.0}, **self._kw)
+            sym_lag = bool((self.ccfg.league or {}).get("symmetric_red_lag", False))
+            e = DualCommanderTeamEnv(
+                n_blue=nb, n_red=nr, red_mix={"bots": 1.0}, symmetric_red_lag=sym_lag, **self._kw
+            )
             e.formation_style = self.ccfg.formation_style
             self._envs[(nb, nr)] = e
         return self._envs[(nb, nr)]
@@ -138,26 +405,161 @@ class CommanderEnv(gym.Env):
         lo, hi = c.small if np.random.random() < c.p_small else c.large
         return int(np.random.randint(lo, hi + 1))
 
+    def _draw_sizes(self):
+        sm = self.ccfg.size_mix
+        if not sm:
+            return self._draw_size(), self._draw_size()
+        keys = ["even", "close", "wide"]
+        probs = np.array([float(sm.get(k, 0.0)) for k in keys], dtype=float)
+        probs /= probs.sum()
+        kind = keys[int(np.random.choice(len(keys), p=probs))]
+        lo, hi = int(self.ccfg.small[0]), int(self.ccfg.large[1])
+        if kind == "even":
+            n = int(np.random.randint(max(2, lo), hi + 1))
+            return n, n
+        if kind == "close":
+            nb = int(np.random.randint(max(2, lo), hi + 1))
+            deltas = [d for d in (-2, -1, 1, 2) if lo <= nb + d <= hi]
+            nr = nb + int(np.random.choice(deltas))
+            return nb, nr
+        return self._draw_size(), self._draw_size()
+
     def _set_red(self, env, red):
         kinds = {"league": [1.0, 0.0, 0.0], "anchor": [0.0, 1.0, 0.0], "bots": [0.0, 0.0, 1.0]}[red["kind"]]
         env.red_mix = np.asarray(kinds)
         env.league_pool_dir = self._pools.get(red["name"], "")
         env.red_anchor_paths = (red["path"],) if red["kind"] == "anchor" else ()
 
+    def _list_league_snapshots(self) -> list[str]:
+        if not self.league_pool_dir or not os.path.isdir(self.league_pool_dir):
+            return []
+        return sorted(glob.glob(os.path.join(self.league_pool_dir, "snap_*.pt")))
+
+    def _load_league_snapshot(self, path: str):
+        if path in self._league_cache:
+            self._league_cache.move_to_end(path)
+            return self._league_cache[path]
+        from tasks.dogfight_sf_scratch.commander.model import load_commander
+
+        net = load_commander(path)
+        self._league_cache[path] = net
+        while len(self._league_cache) > LEAGUE_CACHE_CAP:
+            self._league_cache.popitem(last=False)
+        return net
+
+    def _sample_red_commander(self):
+        lg = self.ccfg.league
+        self._red_cmd_kind = None
+        self._red_cmd_net = None
+        self._red_cmd_baseline = None
+        self._red_navigating = {r: False for r in self.env.red}
+        self._red_task_age_s = {r: 0.0 for r in self.env.red}
+        self._red_prev_task = {r: None for r in self.env.red}
+        self._red_nav_followers = {}
+        if not lg:
+            self.env.red_commander_targets = None
+            return
+
+        snaps = self._list_league_snapshots()
+        self._pool_count = len(snaps)
+        kinds = ["selfplay", "hungarian", "nearest", "rule"]
+        weights = np.array([float(lg.get(k, 0.0)) for k in kinds], dtype=float)
+        if not snaps:
+            weights[0] = 0.0
+        if weights.sum() <= 0:
+            chosen = "rule"
+        else:
+            chosen = kinds[int(np.random.choice(len(kinds), p=weights / weights.sum()))]
+        self._red_cmd_kind = chosen
+
+        if chosen == "selfplay":
+            latest_share = float(lg.get("latest_share", 0.5))
+            if len(snaps) > 3 and np.random.random() < latest_share:
+                pool = snaps[-3:]
+            else:
+                pool = snaps
+            path = pool[int(np.random.randint(len(pool)))]
+            self._red_cmd_net = self._load_league_snapshot(path)
+            if getattr(self._red_cmd_net, "nav_enabled", False):
+                self._red_nav_followers = {
+                    r: NavDubinsFollower(
+                        floor_ft=self.env.crash_alt_ft,
+                        speed_fps=self.ccfg.nav_speed_fps,
+                        alt_band_ft=self.ccfg.nav_alt_band_ft,
+                        dpsi_deg=self.ccfg.nav_dpsi_deg,
+                    )
+                    for r in self.env.red
+                }
+            self.env.red_commander_targets = {}
+        elif chosen == "hungarian":
+            self._red_cmd_baseline = make_baseline_commander("hungarian")
+            self.env.red_commander_targets = {}
+        elif chosen == "nearest":
+            self._red_cmd_baseline = make_baseline_commander("rule_nearest")
+            self.env.red_commander_targets = {}
+        else:
+            self._red_cmd_baseline = make_baseline_commander("rule_mixed")
+            self.env.red_commander_targets = {}
+
+    def _decide_red_commander(self):
+        if self._red_cmd_kind is None:
+            return
+        env = self.env
+        dt_dec = self.ccfg.decision_steps / 15.0
+        if self._red_cmd_baseline is not None:
+            env.red_commander_targets = self._red_cmd_baseline.select_targets(env, "red", self._league_rng)
+            return
+
+        net = self._red_cmd_net
+        red_nav = bool(getattr(net, "nav_enabled", False))
+        tokens, br, bb, own_p, opp_a = observe_commander(
+            env, team="red", nav_enabled=red_nav,
+            navigating=self._red_navigating, task_age_s=self._red_task_age_s, side_cap=MAX_SIDE,
+        )
+        red_det = bool((self.ccfg.league or {}).get("red_deterministic", True))
+        disc, cont = net.act_structured(tokens, br, bb, own_p, opp_a, deterministic=red_det, allow_nav=red_nav)
+        alive_blue = {b for b in env.blue if b in env._alive}
+        targets = {}
+        for i, r in enumerate(env.red):
+            j = int(disc[i])
+            if red_nav and j == NAV_CHOICE:
+                if r in env._alive:
+                    was = self._red_navigating.get(r, False)
+                    self._red_navigating[r] = True
+                    self._red_task_age_s[r] = (self._red_task_age_s.get(r, 0.0) + dt_dec) if was else dt_dec
+                    self._red_prev_task[r] = "nav"
+                    self._red_nav_followers[r].set_command(env.fdms[r], cont[i])
+                targets[r] = None
+            else:
+                ok = j < len(env.blue) and env.blue[j] in alive_blue
+                chosen = env.blue[j] if ok else None
+                if r in env._alive and red_nav:
+                    self._red_navigating[r] = False
+                    prev = self._red_prev_task.get(r)
+                    self._red_task_age_s[r] = (
+                        (self._red_task_age_s.get(r, 0.0) + dt_dec) if (prev == chosen and chosen is not None) else dt_dec
+                    )
+                    self._red_prev_task[r] = chosen
+                targets[r] = chosen
+        env.red_commander_targets = targets
+
     # ------------------------------------------------------------------ gym API
     def reset(self, seed=None, options=None):
         if seed is not None:
             np.random.seed(seed)
+            self._league_rng = np.random.default_rng(seed ^ 0x5A5A5A5A)
         if self.env is not None:
-            self.env.fdms = {}  # free the finished episode's JSBSim instances (the env object stays cached)
-        nb, nr = self.force_sizes or (self._draw_size(), self._draw_size())
+            self.env.fdms = {}
+        nb, nr = self.force_sizes or self._draw_sizes()
         self.env = self._team_env(nb, nr)
         names = [r["name"] for r in self.ccfg.reds]
         self.red = (self.ccfg.reds[names.index(self.force_red)] if self.force_red
                     else self.ccfg.reds[np.random.choice(len(names), p=self._red_probs)])
         self._set_red(self.env, self.red)
         self.env.commander_targets = {}
+        self.env.red_commander_targets = {} if self.ccfg.league else None
         self._obs, _ = self.env.reset()
+        self._sample_red_commander()
         self._lost = (0, 0)
         self._prev_blue_fc = 0
         self._choices = self._invalid = 0
@@ -199,7 +601,7 @@ class CommanderEnv(gym.Env):
                 targets[b] = None
             else:
                 ok = j < len(env.red) and env.red[j] in alive_red
-                chosen = env.red[j] if ok else None  # None: the env falls back to the nearest living enemy
+                chosen = env.red[j] if ok else None
                 if b in env._alive:
                     self._choices += 1
                     self._invalid += not ok
@@ -218,6 +620,7 @@ class CommanderEnv(gym.Env):
                         self._prev_task[b] = chosen
                 targets[b] = chosen
         env.commander_targets = targets
+        self._decide_red_commander()
         env._update_targets()
         reward, done = 0.0, False
         for _ in range(self.ccfg.decision_steps):
@@ -230,6 +633,14 @@ class CommanderEnv(gym.Env):
                     acts[a] = self._nav_followers[a].step_nav(env.fdms[a])
                 else:
                     acts[a] = self.blue_policy.predict(self._obs[a], deterministic=self.ccfg.blue_deterministic)[0]
+            if self._red_nav_followers:
+                env.red_nav_actions = {
+                    r: self._red_nav_followers[r].step_nav(env.fdms[r])
+                    for r in env.red
+                    if r in env._alive and self._red_navigating.get(r, False)
+                }
+            else:
+                env.red_nav_actions = {}
             self._obs, _, _, _, _ = env.step(acts)
             st = env.team_stats
             bfc = st.get("blue_friendly_collisions", 0)
@@ -270,87 +681,19 @@ class CommanderEnv(gym.Env):
             out["cmd/target_switch_rate"] = self._target_switches / max(self._engage_choices, 1)
         for tag in (f"size_{size}", f"bal_{bal}", f"red_{self.red['name']}"):
             out[f"cmd/{tag}_win"] = float(outcome == "win")
+        if self._red_cmd_kind is not None:
+            out[f"cmd/opp_{self._red_cmd_kind}_win"] = float(outcome == "win")
+            out["cmd/pool_size"] = float(self._pool_count)
         return out
 
     # ------------------------------------------------------------------ observation
     def _observe(self):
-        env = self.env
         nav = self.ccfg.nav_enabled
-        tok_dim = DETR_TOKEN_DIM if nav else TOKEN_DIM
-        tokens = np.zeros((N_TOKENS, tok_dim), np.float32)
-        pairs = np.zeros((MAX_SIDE, N_CAND if nav else MAX_SIDE, PAIR_DIM), np.float32)
-        bb_pairs = np.zeros((MAX_SIDE, MAX_SIDE, BB_PAIR_DIM), np.float32) if nav else None
-        blue_present = np.zeros(MAX_SIDE, np.float32)
-        red_alive = np.zeros(MAX_SIDE, np.float32)
-        st = {a: read_state(env.fdms[a]) for a in env.sim_agents if a in env._alive and a in env.fdms}
-        blues = [b for b in env.blue if b in st]
-        if not blues:
-            return np.zeros(self._obs_dim, np.float32)
-        ref = blues[0]
-        pos = {a: relative_ned(st[ref], s)[:2] for a, s in st.items()}  # north / east of the first living blue (ft)
-        centre = np.mean([pos[b] for b in blues], axis=0)
-        hdg = np.arctan2(np.mean([np.sin(st[b]["psi"]) for b in blues]), np.mean([np.cos(st[b]["psi"]) for b in blues]))
-        c, s_ = np.cos(hdg), np.sin(hdg)
-        alt_b = np.mean([st[b]["alt"] for b in blues])
-        energy = {a: x["alt"] + (x["vt_fps"] ** 2) / (2 * 32.174) for a, x in st.items()}
-        e_b = np.mean([energy[b] for b in blues])
-        for k, a in enumerate(list(env.blue) + list(env.red)):
-            slot = k if k < env.n_blue else MAX_SIDE + (k - env.n_blue)
-            if a not in st:
-                continue
-            x = st[a]
-            dn, de = pos[a] - centre
-            fwd, right = dn * c + de * s_, -dn * s_ + de * c  # in the blues' mean-heading frame
-            rel = x["psi"] - hdg
-            base = [float(env.team[a] == "blue"), 1.0, fwd / 1e5, right / 1e5, (x["alt"] - alt_b) / 2e4,
-                    x["alt"] / 4e4, np.sin(rel), np.cos(rel), x["theta"] / (np.pi / 2), x["vc_kts"] / 1000.0,
-                    (energy[a] - e_b) / 3e4, x["phi"] / np.pi]
-            if nav:
-                if env.team[a] == "blue":
-                    base += [float(self._navigating.get(a, False)),
-                             min(self._task_age_s.get(a, 0.0), TASK_AGE_SCALE_S) / TASK_AGE_SCALE_S]
-                else:
-                    base += [0.0, 0.0]
-            tokens[slot] = base
-        on_target = {}
-        for b in blues:
-            if nav and self._navigating.get(b, False):
-                continue
-            on_target[env._targets.get(b)] = on_target.get(env._targets.get(b), 0) + 1
-        for i, b in enumerate(env.blue):
-            blue_present[i] = float(b in st)
-        for j, r in enumerate(env.red):
-            red_alive[j] = float(r in st)
-        vel = {a: np.array([env.fdms[a]["velocities/v-north-fps"], env.fdms[a]["velocities/v-east-fps"],
-                            env.fdms[a]["velocities/v-down-fps"]]) for a in st}
-        for i, b in enumerate(env.blue):
-            if b not in st:
-                continue
-            b_nav = nav and self._navigating.get(b, False)
-            nb_ = nose_ned(st[b]["phi"], st[b]["theta"], st[b]["psi"])
-            for j, r in enumerate(env.red):
-                if r not in st:
-                    continue
-                los = relative_ned(st[b], st[r])
-                d = float(np.linalg.norm(los)) + 1e-6
-                nr_ = nose_ned(st[r]["phi"], st[r]["theta"], st[r]["psi"])
-                ata_b = np.arccos(np.clip(nb_ @ los / d, -1, 1))
-                ata_r = np.arccos(np.clip(-nr_ @ los / d, -1, 1))
-                closure = float((vel[b] - vel[r]) @ los / d)  # > 0: closing (ft/s)
-                is_cur = float((not b_nav) and env._targets.get(b) == r)
-                pairs[i, j] = [d / 1e5, np.log(d / 1000.0) / 5.0, ata_b / np.pi, ata_r / np.pi, closure / 2000.0,
-                               (st[r]["alt"] - st[b]["alt"]) / 2e4, is_cur, on_target.get(r, 0) / 5.0,
-                               float(env._kill_ctr.get((b, r), 0.0)) / 5.0, float(env._kill_ctr.get((r, b), 0.0)) / 5.0]
-            if nav:
-                for k, b2 in enumerate(env.blue):
-                    if k == i or b2 not in st:
-                        continue
-                    los = relative_ned(st[b], st[b2])
-                    d = float(np.linalg.norm(los)) + 1e-6
-                    closure = float((vel[b] - vel[b2]) @ los / d)
-                    bb_pairs[i, k] = [d / 1e5, np.log(d / 1000.0) / 5.0, closure / 2000.0,
-                                      (st[b2]["alt"] - st[b]["alt"]) / 2e4]
-        parts = [tokens.ravel(), pairs.ravel()]
+        tokens, br_pairs, bb_pairs, blue_present, red_alive = observe_commander(
+            self.env, team="blue", nav_enabled=nav,
+            navigating=self._navigating, task_age_s=self._task_age_s, side_cap=MAX_SIDE,
+        )
+        parts = [tokens.ravel(), br_pairs.ravel()]
         if nav:
             parts.append(bb_pairs.ravel())
         parts += [blue_present, red_alive]

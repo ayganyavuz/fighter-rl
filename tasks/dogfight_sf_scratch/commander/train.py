@@ -1,11 +1,12 @@
-"""Train the commander (Exp 26) with Sample Factory (PPO, synchronous), from a commander config.
+"""Train the commander (Exp 26 / Exp 27 / Exp 31 League) with Sample Factory (PPO, synchronous).
 
-    .venv-sf/bin/python -m tasks.dogfight_sf_scratch.commander.train exp26_transformer --num-workers 128 \
-        [--total-decisions N] [--run-name NAME]
+    .venv-sf/bin/python -m tasks.dogfight_sf_scratch.commander.train exp31_league_detr --num-workers 128 \
+        [--total-decisions N] [--run-name NAME] [--seed 0]
 
-One Sample Factory agent per CommanderEnv (one decision = one Sample Factory env step), CommanderNet as the model.
-Every `snapshot_every` decisions the newest checkpoint is exported as commander_<decisions>.pt (CommanderNet weights,
-load_commander), the last one as commander_final.pt. Runs land in tasks/dogfight_sf_scratch/commander/train_dir/<run>/.
+One Sample Factory agent per CommanderEnv (one decision = one Sample Factory env step).
+Every `snapshot_every` decisions the newest checkpoint is exported as `commander_snapshots/commander_<decisions>.pt`
+(and symlinked into `commander_pool/snap_<decisions>.pt` when `league` is enabled so workers sample it live),
+and the final model is exported as `commander_final.pt`.
 """
 
 import argparse
@@ -35,7 +36,12 @@ from sample_factory.utils.utils import log
 
 from tasks.dogfight_sf_scratch.commander.config import load_commander_config
 from tasks.dogfight_sf_scratch.commander.env import MAX_SIDE, NAV_CHOICE, CommanderEnv
-from tasks.dogfight_sf_scratch.commander.model import CommanderNet, DETRCommanderNet, save_commander
+from tasks.dogfight_sf_scratch.commander.model import (
+    CommanderNet,
+    DETRCommanderNet,
+    GNNCommanderNet,
+    save_commander,
+)
 from tasks.run_metadata import write_run_metadata
 
 ENV_NAME = "dogfight_commander"
@@ -45,18 +51,29 @@ TRAIN_DIR = "tasks/dogfight_sf_scratch/commander/train_dir"
 def make_env(full_env_name, sf_cfg, env_config, render_mode=None):
     env_id = getattr(env_config, "env_id", None) if env_config is not None else None
     seed = None if env_id is None else (sf_cfg.seed or 0) * 100_003 + env_id
-    return CommanderEnv(sf_cfg.commander_config, seed=seed)
+    pool_dir = getattr(sf_cfg, "commander_pool_dir", "") or None
+    return CommanderEnv(sf_cfg.commander_config, seed=seed, league_pool_dir=pool_dir)
 
 
 def _build_net(ccfg):
     if ccfg.model == "detr_nav":
-        return DETRCommanderNet(d=ccfg.d_model, enc_layers=ccfg.n_layers, dec_layers=ccfg.n_dec_layers,
-                                heads=ccfg.n_heads)
-    return CommanderNet(ccfg.model, ccfg.d_model, ccfg.n_layers, ccfg.n_heads)
+        return DETRCommanderNet(
+            d=ccfg.d_model, enc_layers=ccfg.n_layers, dec_layers=ccfg.n_dec_layers,
+            heads=ccfg.n_heads, nav_init_log_std=ccfg.nav_init_log_std,
+        )
+    if ccfg.model == "gnn":
+        return GNNCommanderNet(
+            d=ccfg.d_model, layers=ccfg.n_layers, heads=ccfg.n_heads,
+            nav_enabled=ccfg.nav_enabled, nav_init_log_std=ccfg.nav_init_log_std,
+        )
+    return CommanderNet(
+        ccfg.model, ccfg.d_model, ccfg.n_layers, ccfg.n_heads,
+        nav_enabled=ccfg.nav_enabled, nav_init_log_std=ccfg.nav_init_log_std,
+    )
 
 
 class HybridCommanderDistribution(TupleActionDistribution):
-    """Conditional hybrid distribution for Exp 27 (10 Discrete(11) + 10 Box(5)):
+    """Conditional hybrid distribution (10 Discrete(11) + 10 Box(5)) shared identically by TR, DETR, and GNN:
     - continuous Navigation log_prob for slot i is included ONLY when a_disc[i] == NAV_CHOICE (absent/dead blue
       slots are locked to slot 0 != NAV_CHOICE, so they never activate the continuous head);
     - entropy() sums ONLY the discrete heads (prevents free continuous-entropy drift toward Navigation)."""
@@ -87,7 +104,7 @@ class CommanderActorCritic(ActorCritic):
         elif name.startswith("inference_proc"):
             torch.set_num_threads(cfg.commander_inference_threads)
         ccfg = load_commander_config(cfg.commander_config)
-        self._is_hybrid = ccfg.model == "detr_nav"
+        self._is_hybrid = bool(ccfg.nav_enabled)
         self.net = _build_net(ccfg)
 
     def device_for_input_tensor(self, input_tensor_name: str) -> torch.device:
@@ -142,10 +159,10 @@ def _ck_steps(path):
 
 
 class SnapshotObserver(AlgoObserver):
-    """Every `every` decisions: ask the learner for a checkpoint, export it as commander_<decisions>.pt."""
+    """Every `every` decisions: export `commander_<steps>.pt` and (if league is active) expose `snap_<steps>.pt`."""
 
-    def __init__(self, out_dir, every, ccfg):
-        self.out_dir, self.every, self.ccfg = out_dir, every, ccfg
+    def __init__(self, out_dir, every, ccfg, pool_dir=None):
+        self.out_dir, self.every, self.ccfg, self.pool_dir = out_dir, every, ccfg, pool_dir
         self.next, self.pending = None, None
 
     def on_training_step(self, runner, training_iteration_since_resume):
@@ -155,9 +172,17 @@ class SnapshotObserver(AlgoObserver):
         if self.pending is not None:
             for path in sorted(glob.glob(os.path.join(Learner.checkpoint_dir(runner.cfg, 0), "checkpoint_*.pth")),
                                reverse=True):
-                if _ck_steps(path) >= self.pending:
-                    out = os.path.join(self.out_dir, f"commander_{_ck_steps(path):012d}.pt")
+                ck_step = _ck_steps(path)
+                if ck_step >= self.pending:
+                    out = os.path.join(self.out_dir, f"commander_{ck_step:012d}.pt")
                     export_checkpoint(path, out, self.ccfg)
+                    if self.pool_dir:
+                        snap = os.path.join(self.pool_dir, f"snap_{ck_step:012d}.pt")
+                        tmp_link = snap + ".tmp"
+                        if os.path.lexists(tmp_link):
+                            os.unlink(tmp_link)
+                        os.symlink(os.path.abspath(out), tmp_link)
+                        os.replace(tmp_link, snap)
                     log.info(f"[commander] snapshot -> {out}")
                     self.pending = None
                 break
@@ -185,7 +210,10 @@ def main():
     experiment = args.run_name or f"{ccfg.name}_{datetime.now().strftime('%Y%m%d_%H%M%S')}"
     run_dir = os.path.join(args.train_dir, experiment)
     snap_dir = os.path.join(run_dir, "commander_snapshots")
+    pool_dir = os.path.join(run_dir, "commander_pool") if ccfg.league else ""
     os.makedirs(snap_dir, exist_ok=True)
+    if pool_dir:
+        os.makedirs(pool_dir, exist_ok=True)
     os.makedirs(os.path.join(run_dir, "commander_run"), exist_ok=True)
     samples = ccfg.rollout * ccfg.num_vec_envs
     if samples % ccfg.batch_size or ccfg.num_vec_envs % args.num_workers:
@@ -203,7 +231,8 @@ def main():
         "--decorrelate_envs_on_one_worker=False", "--async_rl=False",
         f"--train_for_env_steps={args.total_decisions or ccfg.total_decisions}",
         "--save_every_sec=900", "--keep_checkpoints=3", f"--seed={args.seed}",
-        f"--commander_config={args.config}", f"--commander_learner_threads={args.learner_threads}",
+        f"--commander_config={args.config}", f"--commander_pool_dir={pool_dir}",
+        f"--commander_learner_threads={args.learner_threads}",
         f"--commander_inference_threads={args.inference_threads}",
     ]
     write_run_metadata(os.path.join(run_dir, "commander_run"), asdict(ccfg),
@@ -212,11 +241,12 @@ def main():
     global_model_factory().register_actor_critic_factory(make_actor_critic)
     parser, _ = parse_sf_args(argv=argv, evaluation=False)
     parser.add_argument("--commander_config", type=str, required=True)
+    parser.add_argument("--commander_pool_dir", type=str, default="")
     parser.add_argument("--commander_learner_threads", type=int, default=16)
     parser.add_argument("--commander_inference_threads", type=int, default=4)
     sf_cfg = parse_full_cfg(parser, argv=argv)
     sf_cfg, runner = make_runner(sf_cfg)
-    runner.register_observer(SnapshotObserver(snap_dir, ccfg.snapshot_every, ccfg))
+    runner.register_observer(SnapshotObserver(snap_dir, ccfg.snapshot_every, ccfg, pool_dir=pool_dir or None))
     status = runner.init()
     if status == ExperimentStatus.SUCCESS:
         status = runner.run()

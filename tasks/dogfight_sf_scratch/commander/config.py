@@ -2,7 +2,8 @@
 
 The env side (reward weights, engagement rules, collisions, team settings, start kinds) comes from a team experiment
 config (`env_config`, e.g. exp25_team_t1); this file holds what is the commander's own: the frozen blue policy, the
-red teams, the team sizes, the decision period, the commander reward, the model and the PPO recipe.
+red teams, the team sizes, the decision period, the commander reward, optional league settings, the model and the
+PPO recipe.
 """
 
 from dataclasses import dataclass, field
@@ -11,6 +12,7 @@ from pathlib import Path
 import yaml
 
 CONFIG_DIR = Path(__file__).resolve().parent / "configs"
+VALID_MODELS = ("transformer", "deepsets", "detr_nav", "gnn")
 
 
 @dataclass
@@ -23,10 +25,12 @@ class CommanderConfig:
     # a team-trained policy loaded as is (it sees its teammates), "anchor" = a 1v1 policy with its team inputs zeroed.
     reds: list = field(default_factory=list)
     red_weights: list | None = None
-    # team sizes, each side drawn independently: with p_small uniform in small, else uniform in large
+    # team sizes: legacy mode draws each side independently (with p_small in `small`, else in `large`);
+    # when `size_mix` is set (e.g. {"even": 0.50, "close": 0.35, "wide": 0.15}), draws balanced tactical sizes.
     small: tuple = (1, 6)
     large: tuple = (7, 10)
     p_small: float = 0.8
+    size_mix: dict | None = None
     formation_style: str = "tactical"
     decision_steps: int = 15  # env steps per decision (15 = 1 s)
     # reward: per red lost / per blue lost (shot, crash or collision alike), optional extra blue friendly collision
@@ -37,13 +41,19 @@ class CommanderConfig:
     r_win: float = 2.0
     r_loss: float = -2.0
     r_timeout: float = -1.0
-    # navigation (Exp 27: Dubins + V_plan via NavDubinsFollower)
+    # navigation (Dubins + V_plan via NavDubinsFollower); supported identically by transformer, detr_nav and gnn
     nav_enabled: bool = False
     nav_speed_fps: tuple = (500.0, 1200.0)
     nav_alt_band_ft: tuple = (6000.0, 35000.0)
     nav_dpsi_deg: float = 120.0
+    nav_init_log_std: float = 0.0
+    # commander league (Exp 31): when set, red aircraft are commanded by a mixture of frozen past commander snapshots
+    # and classical baseline commanders (hungarian, rule_nearest, rule_mixed) instead of only the env's default rule.
+    # Keys: selfplay, hungarian, nearest, rule (weights), latest_share (fraction of selfplay drawn from latest 3 snaps),
+    # red_deterministic (bool), symmetric_red_lag (bool, apply Blue's alpha=0.25 actuator filter to Red too).
+    league: dict | None = None
     # model
-    model: str = "transformer"  # transformer | deepsets | detr_nav
+    model: str = "transformer"  # transformer | deepsets | detr_nav | gnn
     d_model: int = 64
     n_layers: int = 2
     n_dec_layers: int = 3
@@ -62,8 +72,8 @@ class CommanderConfig:
     notes: str = ""
 
     def __post_init__(self):
-        if self.model not in ("transformer", "deepsets", "detr_nav"):
-            raise ValueError(f"model must be transformer, deepsets or detr_nav, got {self.model}")
+        if self.model not in VALID_MODELS:
+            raise ValueError(f"model must be one of {VALID_MODELS}, got {self.model}")
         if self.model == "detr_nav":
             self.nav_enabled = True
         self.nav_speed_fps = tuple(self.nav_speed_fps)
@@ -78,6 +88,15 @@ class CommanderConfig:
         self.small, self.large = tuple(self.small), tuple(self.large)
         if not (1 <= self.small[0] <= self.small[1] <= 10 and 1 <= self.large[0] <= self.large[1] <= 10):
             raise ValueError("team sizes within 1-10")
+        if self.size_mix is not None:
+            unknown = set(self.size_mix) - {"even", "close", "wide"}
+            if unknown or sum(self.size_mix.values()) <= 0:
+                raise ValueError(f"size_mix must use keys in {{even, close, wide}} with positive sum, got {self.size_mix}")
+        if self.league is not None:
+            valid_lk = {"selfplay", "hungarian", "nearest", "rule", "latest_share", "red_deterministic", "symmetric_red_lag"}
+            unknown = set(self.league) - valid_lk
+            if unknown:
+                raise ValueError(f"unknown league keys {unknown}")
 
 
 def load_commander_config(name_or_path):

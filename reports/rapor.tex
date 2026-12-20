@@ -1,0 +1,959 @@
+\documentclass[11pt,a4paper]{article}
+
+% =====================================================================
+%   PAKETLER (Önce paketler yüklenmelidir)
+% =====================================================================
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage[a4paper,left=2.7cm,right=2.7cm,top=2.8cm,bottom=2.8cm,headsep=12pt,headheight=14pt]{geometry}
+\IfFileExists{lmodern.sty}{\usepackage{lmodern}}{}
+\IfFileExists{lmodern.sty}{\usepackage{microtype}}{\usepackage[expansion=false]{microtype}}
+
+\usepackage{etoolbox}
+\usepackage{graphicx}
+\usepackage{xcolor}
+\usepackage{titlesec}
+\usepackage{titling}
+\usepackage{fancyhdr}
+\usepackage{enumitem}
+\usepackage{booktabs}
+\usepackage{array}
+\usepackage{caption}
+\usepackage{subcaption}
+\usepackage{amsmath,amssymb}
+\usepackage{listings}
+\usepackage{tcolorbox}
+\tcbuselibrary{skins,breakable}
+\usepackage[hidelinks]{hyperref}
+\usepackage[capitalise]{cleveref}
+\usepackage{csquotes}
+\usepackage{setspace}
+\usepackage{tabularx}
+\usepackage{multirow}
+\usepackage{float}
+\usepackage{enumitem}
+\usepackage[numbers,sort&compress]{natbib}
+
+\usepackage[turkish,english]{babel}
+\AtBeginDocument{\shorthandoff{:=}}
+
+
+%\usepackage[final, commandnameprefix=always]{changes} %disable review notes
+\usepackage[draft, commandnameprefix=always]{changes}
+\definechangesauthor[name={Erkan Uslu}, color={purple}]{EU}
+\definechangesauthor[name={Yavuz Selim Aygan}, color={blue}]{YSA}
+\definechangesauthor[name={Mehmet Ali Gokcay}, color={red}]{MAG}
+
+% changes ornekleri
+% \chadded[id=EU, comment={ekleme yapılması uygun}]{eklenecek metin}
+% \chdeleted[id=YSA, comment={çıkarılması uygun}]{silinecek metin}
+% \chreplaced[id=MAG, comment={değiştirilmesi uygun}]{güncelleme}{değiştirilecek metin}
+% \chhighlight[id=EU, comment={güzel bir yorum}]{vurgulanacak metin}
+% \chcomment{yorum}
+
+% =====================================================================
+%   KONTROL BAYRAĞI / CONTROL FLAG
+% =====================================================================
+%   DİL VE DERS BAYRAĞI:
+%     1 = Türkçe kapak / üst bilgi / başlıklar ve BLM3010 -- Bilgisayar Projesi
+%     0 = İngilizce kapak / üst bilgi / başlıklar ve BLM9000 -- Bitirme Çalışması
+%    Aşağıdaki DILBAYRAGI{1} kısmını dersinize göre 0 ya da 1 olarak derse göre seçiniz
+% -------------------------------------------------------------
+\def\DILBAYRAGI{0}
+
+\newtoggle{TURKCE}
+\newtoggle{BLMUC}
+
+\ifnum\DILBAYRAGI=1
+  \toggletrue{TURKCE}
+  \toggletrue{BLMUC}
+  \selectlanguage{turkish}
+\else
+  \togglefalse{TURKCE}
+  \togglefalse{BLMUC}
+  \selectlanguage{english}
+\fi
+
+% --- Dil bayrağına göre İçindekiler / Şekil / Tablo başlıkları ---
+\iftoggle{TURKCE}{
+  \renewcommand{\contentsname}{İçindekiler}
+  \renewcommand{\listfigurename}{Şekiller}
+  \renewcommand{\listtablename}{Tablolar}
+  \renewcommand{\figurename}{Şekil}
+  \renewcommand{\tablename}{Tablo}
+}{
+  \renewcommand{\contentsname}{Contents}
+  \renewcommand{\listfigurename}{List of Figures}
+  \renewcommand{\listtablename}{List of Tables}
+  \renewcommand{\figurename}{Figure}
+  \renewcommand{\tablename}{Table}
+}
+
+% =====================================================================
+%   RENK PALETİ
+% =====================================================================
+\definecolor{anacolor}{RGB}{0,0,0}
+\definecolor{vurgucolor}{RGB}{0,0,0}
+\definecolor{acikgri}{RGB}{245,245,245}
+\definecolor{kodgri}{RGB}{250,250,250}
+\definecolor{cizgi}{RGB}{0,0,0}
+
+% =====================================================================
+%   BAŞLIK BİÇİMLERİ
+% =====================================================================
+\titleformat{\section}
+  {\normalfont\Large\bfseries\color{anacolor}}
+  {\thesection}{0.6em}{}
+  [\vspace{-2pt}{\color{cizgi}\titlerule[1.1pt]}]
+
+\titleformat{\subsection}
+  {\normalfont\large\bfseries\color{anacolor!85!black}}
+  {\thesubsection}{0.6em}{}
+
+\titleformat{\subsubsection}
+  {\normalfont\normalsize\bfseries\color{vurgucolor}}
+  {\thesubsubsection}{0.6em}{}
+
+\titlespacing*{\section}{0pt}{22pt}{12pt}
+\titlespacing*{\subsection}{0pt}{14pt}{8pt}
+\titlespacing*{\subsubsection}{0pt}{10pt}{6pt}
+
+% =====================================================================
+%   ÜST / ALT BİLGİ (HEADER / FOOTER)
+% =====================================================================
+\pagestyle{fancy}
+\fancyhf{}
+\renewcommand{\headrulewidth}{0.6pt}
+\renewcommand{\footrulewidth}{0.3pt}
+\fancyhead[L]{\small\color{gray}\projebasligikisa}
+\fancyhead[R]{\small\color{gray}\nouppercase{\leftmark}}
+\fancyfoot[C]{\small\color{gray}\thepage}
+
+\fancypagestyle{ilksayfa}{
+  \fancyhf{}
+  \fancyfoot[C]{\small\color{gray}\thepage}
+  \renewcommand{\headrulewidth}{0pt}
+  \renewcommand{\footrulewidth}{0.3pt}
+}
+
+% =====================================================================
+%   KOD BLOKLARI (listings)
+% =====================================================================
+\lstdefinestyle{kodstil}{
+  backgroundcolor=\color{kodgri},
+  basicstyle=\ttfamily\small,
+  keywordstyle=\color{anacolor}\bfseries,
+  commentstyle=\color{gray}\itshape,
+  stringstyle=\color{vurgucolor},
+  numberstyle=\tiny\color{gray},
+  numbers=left,
+  numbersep=8pt,
+  frame=single,
+  rulecolor=\color{cizgi},
+  framesep=6pt,
+  breaklines=true,
+  showstringspaces=false,
+  tabsize=2,
+  captionpos=b
+}
+\lstset{style=kodstil}
+
+% =====================================================================
+%   BİLGİ KUTUSU
+% =====================================================================
+\newtcolorbox{bilgikutu}[1][]{
+  colback=acikgri, colframe=anacolor,
+  boxrule=0.6pt, arc=2pt, left=8pt, right=8pt, top=6pt, bottom=6pt,
+  fonttitle=\bfseries\color{white}, colbacktitle=anacolor,
+  #1
+}
+
+% =====================================================================
+%   KAPAK SAYFASI METİNLERİ / COVER PAGE TEXT
+% =====================================================================
+\newcommand{\txtUniversite}{\iftoggle{TURKCE}{YILDIZ TEKNİK ÜNİVERSİTESİ}{YILDIZ TECHNICAL UNIVERSITY}}
+\newcommand{\txtFakulte}{\iftoggle{TURKCE}{ELEKTRİK-ELEKTRONİK FAKÜLTESİ}{Faculty of Electrical and Electronics}}
+\newcommand{\txtBolum}{\iftoggle{TURKCE}{Bilgisayar Mühendisliği Bölümü}{Department of Computer Engineering}}
+
+\newcommand{\txtRaporTuru}{%
+  \iftoggle{BLMUC}{%
+    \iftoggle{TURKCE}{BLM3010 -- Bilgisayar Projesi}{BLM3010 -- Computer Project}%
+  }{%
+    \iftoggle{TURKCE}{BLM9000 -- Bitirme Çalışması}{BLM9000 -- Graduation Thesis}%
+  }%
+}
+
+\newcommand{\txtOgrenciNo}{\iftoggle{TURKCE}{Öğrenci No}{Student ID}}
+\newcommand{\txtDanismanEt}{\iftoggle{TURKCE}{Danışman}{Advisor}}
+\newcommand{\txtAyYil}{\iftoggle{TURKCE}{Aralık 2026}{December 2026}}
+
+% =====================================================================
+%   BAŞLIK / YAZAR BİLGİLERİ
+% =====================================================================
+\newcommand{\projebasligikisa}{\txtRaporTuru}
+
+\title{\vspace{-1.2cm}
+  {\color{anacolor}\rule{\linewidth}{1.3pt}}\\[10pt]
+  {\Huge\bfseries\color{anacolor} PROJE BAŞLIĞINI BURAYA YAZINIZ}\\[6pt]
+  {\large\color{vurgucolor} Alt Başlık / İngilizce Başlık (isteğe bağlı)}\\[10pt]
+  {\color{anacolor}\rule{\linewidth}{1.3pt}}\\[4pt]
+  {\normalsize \txtBolum\ -- \txtRaporTuru}
+}
+
+\author{
+  \large \textbf{Ali Berkay GÜVEN} \\[2pt]
+  \small \txtOgrenciNo: 000000000\\[10pt]
+  \large \textbf{\txtDanismanEt:} Dr. Ahmet ELBİR \\[14pt]
+  \normalsize \txtUniversite \\
+  \normalsize \txtFakulte\ -- \txtBolum
+}
+
+\date{\normalsize \txtAyYil}
+
+% =====================================================================
+%   BELGE BAŞLANGICI
+% =====================================================================
+\begin{document}
+
+\pagenumbering{gobble}
+
+\begin{titlepage}
+\thispagestyle{empty}
+\begin{center}
+\vspace*{0.5cm}
+
+\IfFileExists{assets/logo.png}{\includegraphics[width=5cm]{assets/logo.png}\\[1cm]}{}
+
+{\large \txtUniversite}\\[2pt]
+{\large \txtFakulte}\\[2pt]
+{\large \txtBolum}\\[2.2cm]
+
+{\color{anacolor}\rule{0.85\linewidth}{1.4pt}}\\[14pt]
+{\Huge\bfseries\color{anacolor}  MULTI-vs-MULTI ENGAGEMENT \\[4pt] FOR AERIAL VEHICLES}\\[14pt]
+{\color{anacolor}\rule{0.85\linewidth}{1.4pt}}\\[1.6cm]
+
+{\Large \txtRaporTuru}\\[2.2cm]
+
+%\chcomment[id=EU]{yazar künyesi için bu format daha uygun gibi}
+
+%\begin{tabular}{c}
+%\large \textbf{Yavuz Selim Aygan - Mehmet Ali Gökçay} \\
+%\small \txtOgrenciNo: 22011035 - 22011052
+%\end{tabular}\\[1.4cm]
+
+\begin{tabular}{c@{\hspace{2cm}}c}
+\large \textbf{Yavuz Selim AYGAN} & \large \textbf{Mehmet Ali GÖKÇAY} \\
+\small \txtOgrenciNo: 22011035 & \small \txtOgrenciNo: 22011052
+\end{tabular}\\[1.4cm]
+
+\begin{tabular}{c}
+\large \textbf{\txtDanismanEt} \\
+Dr. Erkan USLU
+\end{tabular}
+
+\vfill
+
+{\normalsize \txtAyYil}\\[0.6cm]
+
+\end{center}
+\end{titlepage}
+
+\pagenumbering{roman}
+\setcounter{page}{2}
+
+% ---------------- ÖZET VE ABSTRACT ----------------
+\section*{Özet}
+\addcontentsline{toc}{section}{Özet}
+Bu bölüme projenin amacını, kullanılan yöntemi ve elde edilen temel sonuçları özetleyen 150--250 kelimelik Türkçe metni yazınız. Yapılan çalışmanın katkısı somut veriler ve mümkünse sayısal başarım ölçütleri ile ifade edilmelidir. Bu bölüm final veya bütünleme öncesi yazılmalıdır, ara raporlarda yazılmayacaktır. 
+
+\vspace{6pt}
+\noindent\textbf{Anahtar Kelimeler:} Anahtar kelime 1, Anahtar kelime 2, Anahtar kelime 3
+
+\vspace{1cm}
+
+\section*{Abstract}
+\addcontentsline{toc}{section}{Abstract}
+In this section, write a 150–250-word text in Turkish summarizing the project’s objective, the method used, and the key findings. The contribution of the study should be expressed using concrete data and, if possible, quantitative performance metrics. This section must be written before the final or make-up exam; it should not be included in interim reports.
+
+\vspace{6pt}
+\noindent\textbf{Keywords:} Keyword 1, Keyword 2, Keyword 3
+
+\newpage
+% ---------------- İÇİNDEKİLER ----------------
+\iftoggle{TURKCE}{\selectlanguage{turkish}}{\selectlanguage{english}}
+\tableofcontents
+\newpage
+\listoffigures
+\listoftables
+\newpage
+
+\section*{List of Abbreviations}
+\addcontentsline{toc}{section}{List of Abbreviations}
+\begin{tabularx}{\textwidth}{@{}p{3cm} X@{}}
+ACE-MAPPO & Adversarial Curriculum and Evolutionary-enhanced Multi-Agent PPO \\
+AOS & Automatic Opponent Sampling \\
+ATA & Antenna Train Angle \\
+BSD & Berkeley Software Distribution \\
+BVR & Beyond Visual Range \\
+CPA & Closest Point of Approach \\
+CPU & Central Processing Unit \\
+CTDE & Centralized Training with Decentralized Execution \\
+DARPA & Defense Advanced Research Projects Agency \\
+DCS & Digital Combat Simulator \\
+DDPG & Deep Deterministic Policy Gradient \\
+FR & Functional Requirement \\
+GPL & GNU General Public License \\
+GPU & Graphics Processing Unit \\
+HPC & High-Performance Computing \\
+IPPO & Independent Proximal Policy Optimization \\
+LGPL & GNU Lesser General Public License \\
+LSTM & Long Short-Term Memory \\
+MADDPG & Multi-Agent Deep Deterministic Policy Gradient \\
+MAPPO & Multi-Agent Proximal Policy Optimization \\
+MIT & Massachusetts Institute of Technology \\
+ML-Agents & Machine Learning Agents \\
+MLP & Multi-Layer Perceptron \\
+NFR & Non-Functional Requirement \\
+NvM & N-versus-M \\
+PFSP & Prioritized Fictitious Self-Play \\
+PPO & Proximal Policy Optimization \\
+PSF & Python Software Foundation \\
+RAM & Random Access Memory \\
+ReLU & Rectified Linear Unit \\
+SAC & Soft Actor-Critic \\
+SLURM & Simple Linux Utility for Resource Management \\
+TRPO & Trust Region Policy Optimization \\
+UAV & Unmanned Aerial Vehicle \\
+UHEM & National Center for High Performance Computing \\
+USAF & United States Air Force \\
+WEZ & Weapon Engagement Zone \\
+WP & Work Package \\
+WVR & Within Visual Range \\
+YAML & YAML Ain't Markup Language \\
+1v1 & One-on-One \\
+\end{tabularx}
+\newpage
+
+\pagenumbering{arabic}
+\setcounter{page}{1}
+\iftoggle{TURKCE}{\selectlanguage{turkish}}{\selectlanguage{english}}
+
+% =====================================================================
+%   BÖLÜM-1: GİRİŞ
+% =====================================================================
+\section{Introduction}
+\label{sec:giris}
+
+Within-visual-range (WVR) air combat refers to close-range aerial engagements in which opposing aircraft are within visual contact of one another. It requires an aircraft to make decisions in a very short timeframe under constantly shifting conditions. The aircraft must position itself relative to the adversary, seize opportunities to attack, and transition to a defensive posture when necessary, all while ensuring it does not exceed its flight envelope, crash into the ground, or collide with an adversary or teammate. Traditional approaches generate these behaviors using rules and decision trees crafted by human experts. While these rules perform well in anticipated scenarios, they prove fragile when an adversary acts unexpectedly, the geometry of the engagement shifts, or errors arise in measurements and control systems. Furthermore, they must be manually redesigned for every new scenario.
+
+Reinforcement learning enables these behaviors to be acquired autonomously through experience; however, applying it to air combat is challenging. Rewards are sparse, and the outcome often only becomes apparent after a long sequence of maneuvers. An agent might exploit loopholes in the reward function, leading to the development of unintended behaviors. Training also becomes unstable when the adversary is itself a learning agent. Transitioning from one-on-one engagements to multi-on-multi team engagements introduces further complexity: the number of agents may vary, team coordination becomes essential, and attributing specific contributions to individual agents grows difficult. Real-world flight conditions, such as wind, turbulence, sensor errors, and control noise, only compound these challenges.
+
+Despite these difficulties, learning-based agents offer a promising direction for addressing some of the limitations of rule-based systems for three main reasons. First, reinforcement learning provides the opportunity to develop combat strategies through extensive experience in simulated environments. By training across a large number of simulated engagements, an agent can encounter a wider variety of scenarios than a human pilot could experience in conventional training, potentially discovering tactics that are not explicitly programmed by designers. The feasibility of this approach was demonstrated in the Defense Advanced Research Projects Agency (DARPA) AlphaDogfight Trials, where a hierarchical reinforcement learning agent defeated a graduate of the United States Air Force (USAF) F-16 Weapons Instructor Course in all five simulated engagements (5--0)~\cite{Pope_2023}. Second, unlike rule-based systems, learned policies are not restricted to a fixed set of manually defined decision rules. Their behavior emerges through training, allowing them to respond to different engagement conditions and potentially making their actions less predictable to an adversary. Third, remotely piloted aircraft, such as unmanned aerial vehicles (UAVs), may experience communication latency between the operator and the vehicle. This can be a significant disadvantage in WVR engagements, where decisions must be made within fractions of a second. Deploying a learned policy onboard the aircraft allows time-critical decisions to be made locally, reducing dependence on continuous communication with a remote operator and mitigating the impact of communication latency.
+
+The rest of this report is organized as follows. The remainder of \cref{sec:giris} states the aim, contributions, techniques, and objectives of the project and reviews the literature. \cref{sec:analiz_fizibilite} presents the system analysis and the feasibility study. \cref{sec:tasarim} describes the system design, \cref{sec:sonuclar} presents the experimental results, and \cref{sec:sonuc_tartisma} concludes the report.
+
+\subsection{Aim and Scope}
+\label{subsec:amac_kapsam}
+% Projenin amacını, hedeflerini ve kapsamını burada açıklayınız.
+The aim of this project is to enable aerial vehicles to learn offensive and defensive behaviors in both one-on-one and team-based engagements using reinforcement learning, without relying on predefined, manually designed rules.
+
+The study is carried out in multiple stages. The first stage focuses on learning basic flight control, positioning relative to the opponent, and offensive and defensive maneuvers in one-on-one engagement scenarios. During training, offensive and defensive behaviors are developed simultaneously through methods such as self-play and opponent pools consisting of past policy versions, while curriculum learning is used to gradually increase task difficulty. Furthermore, rather than training separate policies for each task, the objective is to develop a unified policy capable of learning multiple tasks and acquiring behaviors that generalize across them.
+
+In the second stage, the study is extended to multi-on-multi team engagements. This stage addresses intra-team coordination, target assignment, and formation keeping as a swarm task outside of direct engagements. For this purpose, a two-level structure is adopted, in which a meta-policy assigns each aircraft a navigation goal or an enemy target. A team reward encourages formation keeping during the approach. The multi-agent design combines an observation structure that supports variable numbers of aircraft, parameter sharing between aircraft, and a centralized meta-policy for team coordination.
+
+System performance is evaluated through systematic testing against rule-based opponents, previous policy versions, different initial engagement geometries (advantageous, neutral, and disadvantageous), and opponent models used in similar studies in the literature. In addition to success rates, reward function design, training stability, generalization across different scenarios, and the analysis of learned tactics constitute key components of the study.
+
+\subsection{Contributions}
+\label{subsec:katkilar}
+
+The contributions of this work are twofold. First, unlike approaches that employ separate policies for different tasks, such as offensive and defensive behaviors, our one-on-one framework aims to learn both within a single policy. This policy determines the appropriate behavior according to the current engagement conditions, allowing it to transition between offensive and defensive actions without requiring separately trained policies. Second, rather than adopting a static multi-agent structure designed for a fixed number of aircraft, the proposed multi-on-multi framework incorporates an observation structure that supports a variable number of aircraft. This allows the same policy architecture to be applied to teams of different sizes. A centralized meta-policy coordinates navigation and engagement across the team. Its formation reward allows aircraft to regroup as their relative positions change. In addition, the documented reward design process and the modular training and evaluation framework are intended to provide a reusable foundation for further research.
+
+
+\subsection{Techniques Used}
+\label{subsec:teknikler}
+
+Flight dynamics are simulated using JSBSim, an open-source flight dynamics simulation framework. The policies are trained using Proximal Policy Optimization (PPO), a reinforcement learning algorithm that updates policies through iterative optimization while constraining the size of policy updates. Self-play is used to generate opponents by training the agent against frozen copies of its own previous policy versions, maintained in an opponent pool. This approach provides a continuously evolving range of opponents during training. Curriculum learning gradually increases task difficulty, starting with simpler opponents and progressing toward more challenging scenarios.
+
+
+\subsection{Objectives}
+\label{subsec:hedefler}
+
+The main objectives of this project are summarized as follows:
+
+\begin{enumerate}[itemsep=3pt, topsep=2pt, parsep=0pt]
+    \item Learning offensive and defensive behaviors in one-on-one engagements through reinforcement learning.
+
+    \item Developing coordinated behaviors for multi-on-multi team engagements.
+
+    \item Learning under control noise and external disturbances, and conducting comparative robustness analyses between models trained with and without disturbances.
+
+    \item Developing a meta-policy that chooses between navigation and engagement for each aircraft, with a formation reward so that the team approaches in an orderly way.
+
+    \item Documenting the reward design process, including the components explored, unintended behaviors observed, and the solutions developed to address them.
+
+    \item Developing a reusable training and evaluation framework adaptable to different scenarios, numbers of agents, and initial conditions.
+\end{enumerate}
+
+\subsection{Literature Review}
+\label{subsec:literatur}
+
+The reviewed publications are grouped by topic: engagement types, simulation environments, reinforcement learning algorithms, one-on-one WVR engagement, opponent sampling and self-play, and multi-agent approaches. The review ends with a summary that positions this work.
+
+\subsubsection{Engagement Types}
+Air-to-air engagements are classified along two axes. By distance, within-visual-range (WVR) engagements take place at close range, where the aircraft can see each other, and the outcome depends on rapid maneuvering \cite{Yang_2019_DQN, Chen_2025_AOS}. Beyond-visual-range (BVR) engagements take place at long range and typically involve several cooperating aircraft and missile employment \cite{Li_2025_EMARL}. By grouping, one-on-one (1v1) duels involve no teammates, while team engagements (N-versus-M, NvM) additionally require coordination, target allocation, and information sharing.
+\subsubsection{Simulation Environments}
+The simulator determines how realistic the learned behavior is and how many episodes can be collected. JSBSim is an open-source flight dynamics model with six degrees of freedom and built-in aircraft such as the F-16 \cite{Berndt_2004_JSBSim}. Many instances can be run in parallel on central processing units (CPUs), as in the AlphaDogfight Trials entry of Pope et al.~\cite{Pope_2023}, although they note that the environment is computationally demanding. Digital Combat Simulator (DCS) is a commercial combat simulator with very detailed physics and avionics, but it renders everything and is slow to train on; Yoo et al.~\cite{Yoo_2021} had to accelerate it and communicate through a socket. The Unity Machine Learning Agents (ML-Agents) toolkit allows custom simulations at the cost of additional development effort and was used for UAV swarm path planning by Ali et al.~\cite{Ali_2025_comparative}. Several works use their own six-degree-of-freedom or simplified models \cite{Chen_2025_AOS, Li_2025_EMARL}. Because we need both realistic flight and large-scale parallel training, we use JSBSim.
+\newpage
+\subsubsection{Reinforcement Learning Algorithms}
+Four algorithm families appear repeatedly. PPO is an on-policy method that limits the size of each policy update through clipping, which makes training stable. Soft Actor-Critic (SAC) is an off-policy method that adds an entropy term to the objective and therefore explores more broadly. Deep Deterministic Policy Gradient (DDPG) is an off-policy method with a deterministic policy, and Trust Region Policy Optimization (TRPO) enforces a strict trust region on the policy update. The reviewed studies also use extended and multi-agent variants: Multi-Agent DDPG (MADDPG), Multi-Agent PPO (MAPPO), Independent PPO (IPPO), PPO or SAC with a long short-term memory (LSTM) network, PPO with Automatic Opponent Sampling (AOS-PPO) or prioritized fictitious self-play (PFSP-PPO), and Adversarial Curriculum and Evolutionary-enhanced Multi-Agent PPO (ACE-MAPPO). \cref{tab:algorithms} lists what the reviewed studies observed with each of them. The results are not directly comparable, because the tasks differ: some studies concern air combat, others UAV path planning or general cooperative benchmarks.
+
+\begin{table}[H]
+\centering
+\caption{Algorithms used in the reviewed studies.}
+\label{tab:algorithms}
+\small
+\begin{tabularx}{\textwidth}{>{\raggedright\arraybackslash}p{2.3cm} >{\raggedright\arraybackslash}p{2.2cm} >{\raggedright\arraybackslash}p{2.2cm} >{\raggedright\arraybackslash}X}
+\toprule
+\textbf{Algorithm} & \textbf{Study} & \textbf{Task} & \textbf{Reported outcome} \\
+\midrule
+SAC & Pope et al.~\cite{Pope_2023} & 1v1 WVR combat & Hierarchical SAC agent; second place in the AlphaDogfight Trials, 5--0 against a human pilot. \\
+PPO + LSTM & Yoo et al.~\cite{Yoo_2021} & 1v1 WVR combat & Recurrent policy combined with target trajectory prediction and curriculum learning. \\
+AOS-PPO & Chen et al.~\cite{Chen_2025_AOS} & 1v1 WVR combat & Against PPO, SAC-LSTM, and PFSP-PPO baselines implemented by the authors, AOS-PPO showed more stable convergence and a higher final reward, at slower convergence and longer training time. \\
+ACE-MAPPO & Li et al.~\cite{Li_2025_EMARL} & Team BVR combat & MAPPO combined with evolutionary components (genetic soft update, prioritized trajectory replay, adversarial curriculum); reported better than MAPPO and other baselines in stability, convergence speed, and win rate. \\
+MAPPO / IPPO & Yu et al.~\cite{Yu_2022_MAPPO} & Cooperative benchmarks & With minimal tuning, PPO-based methods often reached results competitive with or better than off-policy methods in final return and sample efficiency. \\
+PPO, SAC, DDPG, TRPO, MADDPG & Ali et al.~\cite{Ali_2025_comparative} & UAV swarm path planning & DDPG and MADDPG covered the shortest distances; SAC converged in the fewest steps; PPO covered the longest distances at the highest average speed and was reported to hit obstacles more often in cluttered environments. \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+The table suggests that the ranking of algorithms depends on the task. In the path planning study of Ali et al.~\cite{Ali_2025_comparative}, the deterministic DDPG and MADDPG gave the most efficient paths and PPO was found to struggle in cluttered environments, whereas PPO is the base algorithm in the combat studies of Chen et al.~\cite{Chen_2025_AOS} and Yoo et al.~\cite{Yoo_2021} and in the cooperative benchmarks of Yu et al.~\cite{Yu_2022_MAPPO}. These differences may come from the task as well as from how carefully each algorithm was configured, and the studies cannot settle this on their own. For air combat specifically, Chen et al.~argue that on-policy algorithms such as PPO adapt better than off-policy ones to an environment that keeps changing as the opponent pool is updated \cite{Chen_2025_AOS}. We use PPO in our work, partly for this reason and partly because it has been used successfully in the combat and multi-agent studies above.
+
+\subsubsection{One-on-One WVR Engagement}
+Pope et al.~\cite{Pope_2023} trained an F-16 agent on JSBSim for the AlphaDogfight Trials. Their agent has two levels (\cref{fig:pope}): several low-level policies are trained separately with different reward functions, for example one that seeks a positional advantage and others that take aggressive or conservative shots, and a high-level policy selector learns which low-level policy to activate in each situation. The low-level policies are frozen while the selector is trained, which avoids a non-stationary learning problem and keeps the system modular. The agent placed second overall and won all five matches against a human pilot, and the selector was at least as successful as its best single low-level policy against each opponent. The cost is a more complex system, since each low-level policy needs its own reward design and training.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.46\linewidth,keepaspectratio]{assets/pope_hierarchy.png}
+\caption{Hierarchical agent of Pope et al., adapted from \cite{Pope_2023}.}
+\label{fig:pope}
+\end{figure}
+
+Yoo et al.~\cite{Yoo_2021} take a different route with a single PPO policy in DCS. A recurrent (LSTM) layer handles time-dependent flight dynamics, and a separate sequence-to-sequence network predicts the enemy position one to two seconds ahead, which is given to the policy as additional information. They also use curriculum learning, because random early actions in the sensitive aircraft model lead to falling maneuvers and almost no learning signal. Yang et al.~\cite{Yang_2019_DQN} instead let a deep Q-network choose among a discrete maneuver library for one-on-one short-range combat, and train it in phases from simple to complex to reduce training time. Han et al.~\cite{Han_2024_DDQN} follow a similar discrete design with eight basic flight maneuvers selected by a double deep Q-network, trained against a decision-tree opponent; they report an 85.75\% win rate against that opponent. Discrete maneuver libraries simplify learning, but they restrict the aircraft to the maneuvers in the library, whereas continuous control gives the agent the whole flight envelope.
+
+\subsubsection{Opponent Sampling and Self-Play}
+When the opponent is also a learning agent, which opponents the agent trains against matters as much as the algorithm. Plain self-play can learn quickly but may cycle, for example when A beats B, B beats C, and C beats A. Vinyals et al.~\cite{Vinyals_2019_AlphaStar} address this in StarCraft II with league training: the agent trains against a league made of current and past agents, and in prioritized fictitious self-play (PFSP) the probability of facing an opponent is adapted according to the agent's win rate against it, so that the most problematic opponents are met more often. With a fixed probability the agent still plays against copies of itself, which keeps the fast learning of self-play, and separate exploiter agents are trained to find weaknesses of the main agents.
+
+In air combat, Chen et al.~\cite{Chen_2025_AOS} propose Automatic Opponent Sampling (AOS) with three parts (\cref{fig:chen}). A phased pool starts with simple scripted opponents and later includes the agent's own past versions, which forms a curriculum; a selector picks opponents uniformly at first and favors stronger ones as training proceeds; and a gate admits a past version into the pool only if the current policy beats it more than half of the time. In their head-to-head tests, the full agent won more often than the variants without the curriculum or without the selector, which the authors take as evidence that both components contribute.
+
+A related question is what happens when the opponent changes its behavior during an engagement. Chen et al.~\cite{Chen_2022_switching} study opponents that switch among policies from a library, between episodes or within an episode. Their agent infers the opponent's current policy from its observed behavior and reuses the corresponding best response, and it builds on existing policies when an unknown opponent policy is detected. Their experiments are on competitive tasks such as a soccer game rather than air combat, so we use the work as motivation for training against opponents that vary during an episode, not as a direct comparison. The league of past policy snapshots used in our training follows the league and PFSP line of work.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.70\linewidth,keepaspectratio]{assets/chen_aos.png}
+\caption{Automatic Opponent Sampling framework, adapted from \cite{Chen_2025_AOS}.}
+\label{fig:chen}
+\end{figure}
+
+\subsubsection{Multi-Agent Approaches}
+For teams, the common approach is centralized training with decentralized execution (CTDE): a critic that sees the global state is used during training, while each agent acts only on its own observation during execution, which counters the non-stationarity caused by several learning agents. Yu et al.~\cite{Yu_2022_MAPPO} study PPO in its multi-agent form (MAPPO) on four cooperative benchmarks. They find that, with parameter sharing among homogeneous agents and a few practical settings (value normalization, few training epochs, and no splitting of the data into mini-batches), it is often competitive with specialized off-policy algorithms. They also handle agents that die during an episode with a death-masking scheme, which is relevant to our setting where aircraft are shot down. Li et al.~\cite{Li_2025_EMARL} extend MAPPO to team BVR combat with evolutionary components, including a genetic soft update, and report better training stability, convergence speed, and win rate than MAPPO and other baselines.
+
+\newpage
+A further requirement in air combat is that the number of aircraft changes during an engagement. Qin et al.~\cite{Qin_2021_CBF} process a variable number of neighboring agents with an encoder that is invariant to their number and order (\cref{fig:qin}), and report that a policy trained with eight agents was used with up to 1024 agents in other scenarios. Their work learns a control barrier function together with the policy for collision avoidance, and corrects unsafe actions at test time. Their tasks are navigation and collision avoidance rather than combat, but the idea of an observation structure that does not depend on the number of agents is one we build on.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.9\linewidth,height=0.22\textheight,keepaspectratio]{assets/qin_encoder.png}
+\caption{Permutation-invariant encoder for a variable number of neighbors, adapted from \cite{Qin_2021_CBF}.}
+\label{fig:qin}
+\end{figure}
+
+\subsubsection{Summary and Position of This Work}
+The reviewed studies show that reinforcement learning can produce strong agents in 1v1 WVR combat, that the choice of training opponents strongly affects the result, and that PPO-based multi-agent methods can work well when carefully configured. The hierarchical solution of Pope et al.~\cite{Pope_2023} trains a separate policy for each behavior. This work trains a single policy for both offense and defense in 1v1 engagements, and extends it to teams with an observation structure that supports a variable number of aircraft.
+
+%\chcomment[id=EU]{bölüm 2'de UHEM'den bahsediyor olsak da, 1. bölüm sonunda bir acknowledge başlığı açıp UHEM'e teşekkür yazalım}
+
+\subsection*{Acknowledgments}
+Computing resources used in this work were provided by the National Center for High Performance Computing of Turkey (UHEM) under grant numbers 4028442026 and 4028492026.
+% =====================================================================
+%   BÖLÜM-2: SİSTEM ANALİZİ VE FİZİBİLİTE
+% =====================================================================
+\newpage
+\section{System Analysis and Feasibility}
+\label{sec:analiz_fizibilite}
+
+The system analysis defines the requirements, inputs, outputs, and constraints of the system to be developed. The feasibility study assesses whether the project can be completed with the available software, hardware, and time.
+
+\subsection{System Analysis}
+\label{subsec:sistem_analizi}
+% Bu bölümde geliştirilecek sistemin gereksinimleri, kısıtları ve girdi/çıktı tanımları yer alır.
+This subsection describes what the system must do, the data it receives and produces, and the limits under which it operates.
+
+\paragraph{Requirements.}
+%\chcomment[id=EU]{gürültü varlığında da sistemin robust olması bir greklilik olarak belritilebilir}
+The system must simulate the flight dynamics of F-16 aircraft and the engagement between them, train a policy by reinforcement learning from the interaction with this simulation, and evaluate trained policies against scripted opponents, earlier versions of the policy, and different initial geometries. The policy should also remain robust in the presence of sensor noise, wind, and turbulence. The system should be modular: the scenario, the number of aircraft, the initial conditions, and the reward configuration are set in a configuration file for each experiment, so that experiments can be repeated and compared without changing the code. The system is built in two levels. The low-level policy controls a single aircraft and sees a fixed set of aircraft: one target enemy, the two nearest other enemies, and the two nearest friendly aircraft. Because its input size does not depend on the number of aircraft, it is trained first in one-versus-one engagements and then step by step up to three-versus-three, and the same policy can later be used in larger scenarios, potentially with ten aircraft per side. At the upper level, a transformer-based meta-policy assigns a navigation goal or an enemy target to each friendly aircraft once per second.
+
+\paragraph{Inputs and Outputs.}
+The simulation runs at 60~Hz and the policy makes a decision every four simulation steps, i.e., at 15~Hz. At each decision step the low-level policy receives an observation vector of 308 values. It contains the state of the controlled aircraft and the state of the target, each at five time instants (the current step and earlier ones, up to 100 steps back), the current state of the two nearest other enemies and the two nearest friendly aircraft, and a flag for each of these five aircraft slots showing whether it is occupied. The target is assigned by the meta-policy; while the low-level policy is trained on its own, a simple rule chooses it (mostly the nearest or the most threatening enemy). Its output is four continuous commands in the range $[-1,1]$: aileron, elevator, throttle, and rudder. The outcome of an engagement is a win, a loss, or a draw, and these outcomes are also reflected in the reward.
+
+\newpage
+\paragraph{Constraints.}
+A win requires keeping the opponent in a narrow cone in front of the nose ($3^\circ$), within a given distance range (500--3000~ft), until a kill counter is filled (\cref{fig:win_cone}). At each decision step inside the cone, the counter advances according to the area that the opponent presents to the shooter, and it decreases outside the cone; about five steps are needed when the full wing surface of the opponent is visible, and more from other directions. An aircraft loses if it crashes (altitude below 1000~ft) or collides with another aircraft (distance below 200~ft). An episode lasts at most 180~s in the one-versus-one scenario and 450~s in the team scenarios, and the aircraft start at an altitude of 10\,000--20\,000~ft. The low-level curriculum covers engagements up to three-versus-three. The meta-policy operates with up to ten aircraft per side, while each pilot still observes at most five other aircraft. Since the flight simulation runs on the CPU and dominates the training time, training is parallelized over many environment instances.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.9\linewidth,keepaspectratio]{assets/rerun_win_cone.png}
+\caption{Win condition in the Rerun visualization.}
+\label{fig:win_cone}
+\end{figure}
+
+%\chcomment[id=EU]{functional ve nın functional requirement ları özet bir tablo ile verebilir miyiz?}
+
+\cref{tab:requirements} summarizes the functional requirements (FR), which state what the system does, and the non-functional requirements (NFR), which state the qualities it must have, such as robustness and scalability.
+
+\begin{table}[H]
+\centering
+\caption{Summary of the functional and non-functional requirements.}
+\label{tab:requirements}
+\small
+\begin{tabularx}{\textwidth}{>{\raggedright\arraybackslash}p{1.4cm} >{\raggedright\arraybackslash}X}
+\toprule
+\textbf{ID} & \textbf{Requirement} \\
+\midrule
+\multicolumn{2}{l}{\textit{Functional}} \\
+FR1 & Simulate F-16 engagements with up to ten aircraft per side. \\
+FR2 & Train a low-level policy by reinforcement learning, using self-play and a curriculum. \\
+FR3 & Evaluate policies against scripted opponents, earlier policy versions, and different initial geometries. \\
+FR4 & Execute either a navigation goal or a target assignment from the meta-policy. \\
+FR5 & Visualize engagements and log training metrics. \\
+\midrule
+\multicolumn{2}{l}{\textit{Non-functional}} \\
+NFR1 & Modularity and repeatability: each experiment is defined by a configuration file. \\
+NFR2 & Robustness to sensor noise, wind, and turbulence. \\
+NFR3 & Decisions at 15~Hz with an observation size that does not depend on the number of aircraft. \\
+NFR4 & Scalability: the simulation runs in parallel on CPUs. \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\newpage
+\subsection{Feasibility}
+\label{subsec:fizibilite}
+Feasibility assessments regarding the viability of the project are presented below under subheadings.
+
+\subsubsection{Software Feasibility}
+\label{subsubsec:yazilim_fizibilitesi}
+%\chcomment[id=EU]{kullanılan yazılımların lisans durumunu bir tablo ile verelim.}
+The project is written in Python. The flight dynamics come from JSBSim~\cite{Berndt_2004_JSBSim}, an open-source flight dynamics model that includes an F-16, so no aircraft model has to be built. The environment follows the PettingZoo and Gymnasium multi-agent interfaces, and the policies are PyTorch networks trained with PPO, using Stable-Baselines3 in the first experiments and Sample Factory (PPO) in the current ones, which is faster in wall-clock time on the same environment. Sample Factory needs older versions of NumPy and Gymnasium, so it runs in its own virtual environment. Experiments are defined in YAML Ain't Markup Language (YAML) files, tracked with TensorBoard and Weights \& Biases, and visualized in 3D with Rerun. All software used is open source. \cref{tab:licenses} lists each tool, its role, and its license: most use permissive licenses (Python Software Foundation (PSF), Massachusetts Institute of Technology (MIT), Berkeley Software Distribution (BSD), and Apache), while JSBSim is under the GNU Lesser General Public License (LGPL) and the Simple Linux Utility for Resource Management (SLURM) job scheduler is under the GNU General Public License (GPL). The whole pipeline from simulation to a trained policy already runs, so the software side is feasible.
+
+%\chcomment[id=YSA]{Tabloda APPO yazılıydı, PPO olarak güncellendi. Correct the algorithm label: current experiments use PPO with Sample Factory.}
+
+\begin{table}[H]
+\centering
+\caption{Software used in the project and its license.}
+\label{tab:licenses}
+\small
+\begin{tabularx}{\textwidth}{>{\raggedright\arraybackslash}p{3.6cm} >{\raggedright\arraybackslash}p{4.6cm} >{\raggedright\arraybackslash}X}
+\toprule
+\textbf{Software} & \textbf{Use} & \textbf{License} \\
+\midrule
+Python & Programming language & PSF License 2.0 \\
+JSBSim & Flight dynamics simulation & LGPL-2.1 \\
+PettingZoo, Gymnasium & Environment interfaces & MIT \\
+PyTorch & Neural networks & BSD-3-Clause \\
+Stable-Baselines3 & PPO, first experiments & MIT \\
+Sample Factory & PPO, current experiments & MIT \\
+TensorBoard & Training curves & Apache-2.0 \\
+Weights \& Biases & Experiment tracking & MIT (Python client) \\
+Rerun & 3D visualization & MIT \\
+SLURM & Job scheduling on the cluster & GPL-2.0 \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\subsubsection{Hardware Feasibility}
+\label{subsubsec:donanim_fizibilitesi}
+Training is CPU-bound, because the flight simulation dominates the cost and the networks are small, so no graphics processing unit (GPU) is required. Development and short tests run on personal computers. Long training runs are submitted through SLURM to the high-performance computing (HPC) cluster of UHEM, called Altay; one run with 64 parallel workers collected 200 million agent samples in about six and a half hours. A meta-policy decision spans up to 15 low-level control steps. The training budget for the meta-policy is therefore counted in team decisions, separately from low-level agent samples.
+\newpage
+\cref{tab:hardware} gives the hardware of a development computer and of an Altay CPU node, which is used for training. The random access memory (RAM) and processor figures of the cluster are per node.
+
+\begin{table}[H]
+\centering
+\caption{Hardware of the development computer and the UHEM Altay CPU node.}
+\label{tab:hardware}
+\small
+\begin{tabularx}{\textwidth}{>{\raggedright\arraybackslash}p{2.4cm} >{\raggedright\arraybackslash}X >{\raggedright\arraybackslash}X}
+\toprule
+\textbf{Property} & \textbf{Development computer} & \textbf{Altay CPU node} \\
+\midrule
+Processor & AMD Ryzen 5 5600H, 6 cores, 12 threads & $2\times$ AMD EPYC 7742, 128 cores in total \\
+RAM & 8~GB & 256~GB \\
+GPU & NVIDIA GeForce RTX 3050 Laptop, 4~GB & None \\
+Network & -- & HDR InfiniBand, 200~Gb/s \\
+Operating system & Windows 11 & Linux \\
+Use & Development and short tests & Long training runs \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\subsubsection{Time Feasibility (Gantt)}
+\label{subsubsec:zaman_fizibilitesi}
+The project was carried out by a two-person team over the academic year. The first phase covered the literature review and the simulation environment. The following phases covered the training of the low-level policy, from one-versus-one up to three-versus-three, the design and training of the transformer-based meta-policy, and the final evaluation and report. The time plan is given in the Gantt diagram in \cref{fig:gantt}.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=1\linewidth,keepaspectratio]{assets/gantt.png}
+\caption{Gantt diagram of the project time plan.}
+\label{fig:gantt}
+\end{figure}
+
+%\chcomment[id=EU]{gannt diyagramından sonra İP1, İP2 diye madde madde is paketlerinin isimlerini, kapsamlarını ve sorumlularını açıkladığımız bir metin alanı olsun,}
+
+The work packages (WP) of the project are as follows.
+\begin{description}[leftmargin=*,itemsep=2pt]
+\item[WP1 -- Literature Review.] Air-combat reinforcement learning, self-play, and multi-agent methods. \textit{Responsible:} Y.~S.~Aygan, M.~A.~Gökçay. \textit{Task distribution:} Aygan: simulation environments and multi-agent methods; Gökçay: reinforcement learning algorithms, opponent sampling, and self-play.
+\item[WP2 -- Conceptual Design.] Definition of the system architecture, project scope, requirements, and methodological approach. \textit{Responsible:} Y.~S.~Aygan, M.~A.~Gökçay, E. Uslu. \textit{Task distribution:} Aygan: team engagement architecture; Gökçay: self-play and robustness design; Uslu: review and guidance.
+\item[WP3 -- Simulation Environment.] JSBSim-based environment, observation, reward, engagement rules, and scripted opponents. \textit{Responsible:} Y.~S.~Aygan, M.~A.~Gökçay. \textit{Task distribution:} Aygan: team environment, engagement rules, and rule-based opponents; Gökçay: sensor noise and disturbance models and the decision-tree baseline.
+\item[WP4 -- One-versus-One Training.] Low-level policy trained with PPO, league self-play, and a curriculum. \textit{Responsible:} Y.~S.~Aygan, M.~A.~Gökçay. \textit{Task distribution:} Aygan: engagement rule and curriculum experiments; Gökçay: league self-play and opponent sampling experiments.
+\item[WP5 -- Team Training.] Extension of the low-level policy from one-versus-one up to three-versus-three. \textit{Responsible:} Y.~S.~Aygan, M.~A.~Gökçay. \textit{Task distribution:} Aygan: team environment, team curriculum, and training runs; Gökçay: one-versus-one policies used as the starting point and opponents.
+\item[WP6 -- Meta-Policy.] Transformer-based policy for target assignment and navigation, with a team reward for formation keeping. \textit{Responsible:} Y.~S.~Aygan, M.~A.~Gökçay. \textit{Task distribution:} Aygan: target assignment (engagement mode); Gökçay: navigation and formation reward design.
+\item[WP7 -- Evaluation and Analysis.] Tests against scripted and published baseline opponents, different initial geometries, and noise. \textit{Responsible:} Y.~S.~Aygan, M.~A.~Gökçay. \textit{Task distribution:} Aygan: team evaluation and rule-based baselines; Gökçay: decision-tree baseline and robustness evaluation under noise.
+\item[WP8 -- Reporting and Documentation.] Consolidation of the project methodology, implementation, experiments, and results into the final report. \textit{Responsible:} Y.~S.~Aygan, M.~A.~Gökçay, E. Uslu. \textit{Task distribution:} Aygan: system analysis and team results; Gökçay: literature, self-play, and robustness results; Uslu: review.
+\end{description}
+
+% =====================================================================
+%   BÖLÜM-3: SİSTEM TASARIMI
+% =====================================================================
+\newpage
+\section{System Design}
+\label{sec:tasarim}
+
+This section first gives the overall structure of the system, then describes how the training data are produced and prepared, and finally explains the methods used for each part.
+
+\subsection{Overview of the System and Proposed Method}
+\label{subsec:onerilen_metot}
+
+The proposed system has two levels (\cref{fig:system}). At the upper level, a meta-policy sees the whole engagement and decides what each friendly aircraft should do. Each aircraft follows either a navigation path or an assigned enemy. A path follower handles navigation. In the engagement mode this controller is the learned low-level policy, which receives an observation of the assigned target and the nearby aircraft and outputs stick, throttle, and rudder commands. The pilot commands pass through a first-order filter before entering the JSBSim flight dynamics~\cite{Berndt_2004_JSBSim}, and the new aircraft states are used to compute the observations, the rewards, and the engagement outcomes.
+
+\begin{figure}[H]
+\centering
+\IfFileExists{assets/system_overview.png}{\includegraphics[width=1\linewidth,height=0.4\textheight,keepaspectratio]{assets/system_overview.png}}{\fbox{\parbox[c][5cm][c]{0.85\linewidth}{\centering assets/system\_overview.png}}}
+\caption{Overview of the hierarchical system.}
+\label{fig:system}
+\end{figure}
+
+The two levels are trained one after the other. The low-level policy is trained first, from one-versus-one up to three-versus-three. It is then frozen, and the meta-policy is trained on top of it. This separation keeps the non-stationarity of the upper level small and allows the number of aircraft to grow without training new flight controllers.
+
+\subsection{Material and Dataset}
+\label{subsec:materyal_veri}
+
+No external or pre-recorded dataset is used. All training data are generated online by the agents interacting with the simulation, as sequences of observations, actions, and rewards. These samples are used for one policy update and then discarded. What is stored are the policy checkpoints, which also serve as opponents, the configuration file of each experiment, the training curves, and the evaluation results.
+
+\subsubsection{Simulation and Initial Conditions}
+Each aircraft is a JSBSim F-16 model integrated at 60~Hz, and a decision is taken every four integration steps (15~Hz). A first-order low-pass filter between the policy and the control inputs models the actuator lag. One-versus-one episodes start from random, offensive, neutral, or defensive geometries with randomized range, heading, and position angle. Team scenarios include formations, mixed one-versus-one pairings and initial altitude or speed advantages. Meta-policy training also includes pincer starts in which two or three groups approach a central group.
+
+\subsubsection{Observation Features and Preprocessing}
+\cref{fig:observation} shows which aircraft the low-level policy observes: its assigned target, which need not be the nearest enemy, the two nearest other enemies, and the two nearest friendly aircraft. All other aircraft are left out. The antenna train angle (ATA) is the angle between the nose of an aircraft and the line of sight to its opponent.
+
+% \chcomment[id=EU]{low level policy'nin observation spacenini şematik bir görsel ile vermek anlaşılması ve akılda canlandırılması açısından faydalı olacaktır.}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.9\linewidth,height=0.4\textheight,keepaspectratio]{assets/observation_space.png}
+\caption{Observation of the low-level policy. ATA: antenna train angle.}
+\label{fig:observation}
+\end{figure}
+
+\newpage
+\cref{tab:observation} lists the blocks of the 308-dimensional observation vector. All features are relative or normalized and clipped to $[-1,1]$. The own state and the target are stacked over the current step and the steps 1, 2, 50, and 100 decisions earlier, which gives the network both short-term rates and a longer history. The ATA of both aircraft is also given on a finer scale, so that small aiming errors are visible. Empty aircraft slots are filled with zeros and marked by a validity flag.
+
+\begin{table}[H]
+\centering
+\caption{Blocks of the observation vector of the low-level policy.}
+\label{tab:observation}
+\small
+\begin{tabularx}{\textwidth}{>{\raggedright\arraybackslash}p{3cm} >{\raggedright\arraybackslash}X r}
+\toprule
+\textbf{Block} & \textbf{Content} & \textbf{Size} \\
+\midrule
+Own state & Altitude, speed, attitude, rates, aerodynamic angles, load factor, thrust, control positions, energy ($23 \times 5$ time instants) & 115 \\
+Target & Range, altitude difference, nose angles (ATA), line of sight, closure rate, opponent velocity and attitude ($24 \times 5$) & 120 \\
+Other enemies & The two nearest, same features as the target, current step only ($24 \times 2$) & 48 \\
+Friendly aircraft & The two nearest: line of sight, distance, closure, velocity ($10 \times 2$) & 20 \\
+Validity flags & One for each of the five aircraft slots & 5 \\
+\midrule
+Total & & 308 \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\subsubsection{Disturbance Models}
+To study robustness, the environment can add four kinds of disturbance, all switched off by default. Their magnitudes are increased gradually during training, and in each episode a random fraction of the current maximum is used, so that weak disturbances are also seen.
+
+\emph{Sensor noise} corrupts what the aircraft perceives, not how it flies. It is applied to the aircraft states before the observation is computed, so that derived features such as angles and closure rate stay consistent with each other. Each sensed quantity $x_i$ (altitude, speed, attitude, angular rates, and the line of sight, range, attitude, and speed of the other aircraft) is reported as $x_i + b_i + \eta_{i,t}$, where the bias $b_i \sim \mathcal{N}(0, \sigma_{b,i}^2)$ is drawn once per episode and the noise $\eta_{i,t}$ follows a first-order autoregressive process with Gaussian increments, so that it changes smoothly between steps. The standard deviations are chosen per quantity; at the maximum level, for example, the direction to the other aircraft has an error of about $0.5^\circ$ and the range an error of about 1\%. In addition, all sensors report the state of up to two decision steps earlier, with the delay drawn once per episode. The commanded control positions in the own state are not corrupted.
+
+\emph{Control noise} changes how the aircraft actually flies. Before the commands enter the actuator filter, each of the four channels is perturbed as $a_{\text{applied}} = \text{clip}(a + b + \eta_t, -1, 1)$, with a bias $b \sim \mathcal{N}(0, 0.05^2)$ drawn once per episode and channel and a noise $\eta_t \sim \mathcal{N}(0, 0.05^2)$ drawn at every step. The policy still sees its own commands, but the aircraft responds to the perturbed ones.
+
+\emph{Wind} is a constant horizontal vector shared by all aircraft, with north and east components drawn from $\mathcal{N}(0, \sigma_w^2)$, $\sigma_w = 10$~kts. It does not change the relative positions, but it shifts the airspeed and the angles measured from the velocity vector. \emph{Turbulence} follows the military specification model (MIL-F-8785C) available in JSBSim, with a severity level drawn per episode; it disturbs the motion of every aircraft directly and therefore all states that depend on it.
+
+% \chcomment[id=EU]{ilgili gürültü tiplerinin durum uzayını nasıl etkiledini açık bir şekilde yazalım. ayrıca kontrol gürültüsün etki mekanizmasını ve nasıl bir olasılık dağılımından çekildiği anlatalım.}
+
+\subsection{Methods Used}
+\label{subsec:kullanilan_yontemler}
+
+This subsection explains the learning algorithm and the network, the reward and engagement rules, the training curriculum, the team training, and the meta-policy.
+
+\subsubsection{Proximal Policy Optimization and Network Structure}
+The low-level policy is trained with Proximal Policy Optimization (PPO)~\cite{Schulman_2017_PPO}, using the Sample Factory framework. The policy and the value function are two separate multi-layer perceptrons (MLP) with rectified linear unit (ReLU) activations. The policy outputs the mean of a Gaussian distribution over the four continuous actions, with a learned state-independent standard deviation. \cref{tab:hyperparameters} gives the main settings and the basis on which each was chosen.
+
+\begin{table}[H]
+\centering
+\caption{Network structure and training settings of the low-level policy.}
+\label{tab:hyperparameters}
+\small
+\begin{tabularx}{\textwidth}{>{\raggedright\arraybackslash}p{3.2cm} >{\raggedright\arraybackslash}p{4.2cm} >{\raggedright\arraybackslash}X}
+\toprule
+\textbf{Setting} & \textbf{Value} & \textbf{Basis} \\
+\midrule
+Policy network layers & 256, 128, 64 & Resource constraint: small network for CPU training, no separate search \\
+Value network layers & 256, 256, 128 & As above \\
+Activation function & ReLU & Preliminary experiment: compared with Tanh \\
+Learning rate & $3 \times 10^{-4}$, reduced to $1.5 \times 10^{-4}$ in the team stages & Source study~\cite{Schulman_2017_PPO}; halved to limit forgetting of the one-versus-one skills \\
+Rollout length & 1024 decision steps & Preliminary experiment: simulation speed \\
+Mini-batch size, epochs & 16\,384, 5 & Kept fixed; few epochs, in line with~\cite{Yu_2022_MAPPO} \\
+Discount factor & 0.99 & Source study~\cite{Schulman_2017_PPO}; checked against 0.996 and 0.999 \\
+Clipping range & 0.2 & Source study~\cite{Schulman_2017_PPO} \\
+Entropy coefficient & 0.003 in the self-play and team stages & Preliminary experiments: 0, 0.001, 0.003 and 0.01 \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+The preliminary experiments behind these choices are single training runs, so they guided the selection but do not prove that the values are optimal. With ReLU, the agent began to win consistently much earlier than with Tanh. Using 256 parallel environments with 1024 steps instead of 64 with 4096 kept the number of samples per update the same and made training about 15--20\% faster. A discount factor of 0.996 improved the defense but weakened the agent against the strongest league opponents, and 0.999 led to many more timeouts. An entropy coefficient of 0.01 made the action noise grow without limit, while with 0 and 0.001 the exploration faded faster than with 0.003.
+
+One training iteration proceeds as follows:
+\begin{enumerate}[itemsep=1pt, topsep=2pt, parsep=0pt]
+\item Parallel workers start episodes with a drawn scenario, initial geometry, and opponent.
+\item At each decision step the policy maps the observation to an action, and the environment returns the next observation and the reward.
+\item When enough samples are collected, the advantage of each action is estimated from the collected rewards.
+\item The policy and value networks are updated with the PPO loss over several epochs.
+\item At fixed intervals a snapshot of the policy is saved and added to the opponent pool.
+\end{enumerate}
+
+\subsubsection{Engagement Rules and Reward Design}
+A shot is registered while the target stays inside the $3^\circ$ cone between 500 and 3000~ft. The kill counter advances according to the area that the target presents along the line of sight: about five steps are needed when its full wing surface is visible, and considerably more when it is seen from the front. This makes a head-on shot slow without forbidding it. Collisions are counted within 200~ft during training, as a safety margin, and within 50~ft during evaluation.
+
+The reward combines large outcome terms with small shaping terms (\cref{fig:reward,tab:reward}). The shaping terms are given at every decision step and guide exploration, while the outcome terms are given when an aircraft is lost or the episode ends and determine what the agent finally optimizes. In team scenarios, the team terms are added to the reward of each aircraft.
+
+% \chcomment[id=EU]{reward bileşenlerinin şematik bir görsel ile verilmesi anlaşılması ve akılda canlandırılabilmesi için faydalı olacaktır.}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.76\linewidth]{assets/reward_terms.png}
+\caption{Low-level reward components.}
+\label{fig:reward}
+\end{figure}
+
+\begin{table}[H]
+\centering
+\caption{Main components of the reward function.}
+\label{tab:reward}
+\small
+\begin{tabularx}{\textwidth}{>{\raggedright\arraybackslash}p{3.2cm} >{\raggedright\arraybackslash}X}
+\toprule
+\textbf{Group} & \textbf{Components} \\
+\midrule
+Outcome & Victory $+300$; defeat or crash $-300$; collision $-400$; timeout $-100$ in addition to a time penalty that accumulates over the episode \\
+Engagement shaping & Offensive position, weapon engagement zone (WEZ) tracking, danger when the enemy is aiming at the aircraft \\
+Safety & Proximity and closest point of approach (CPA) warning, low altitude and recovery, load factor limit \\
+Flight quality & Energy advantage, energy--position trade-off, roll and action penalties \\
+Team & $\pm 50$ to teammates for each kill or loss, $+100$ to survivors for a team win \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\newpage
+\paragraph{Energy and angular advantage.}
+At each control step, the original \texttt{energy\_trend\_penalty} compared the aircraft's specific energy with its value 100 steps (6.7~s) earlier. Equal net losses incurred the same penalty, whether or not the turn improved the aircraft's position. This penalty encouraged overly cautious flying. In simulations, the pilot often chose wide, gentle turns to conserve energy even when a tighter turn could have brought the target into the firing cone sooner.
+
+The revised term combines normalized changes in specific energy (40\%) and angular advantage (60\%) over the same interval. A turn that costs 7\,000~ft of specific energy scores $-0.4$ with no angular gain but $+0.2$ with a gain of 0.7. The dark line in \cref{fig:energy_trade} marks zero reward. The shallower slope where energy increases but angular advantage decreases reflects a deliberate choice. To discourage the pilot from sacrificing position for energy, we reduce any positive score in this region to one third.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.68\linewidth]{assets/energy_trade.png}
+\caption{Energy trend penalty.}
+\label{fig:energy_trade}
+\end{figure}
+
+\subsubsection{Curriculum and Self-Play}
+The one-versus-one training is a curriculum in three stages. The agent first learns to approach and shoot a straight-flying target, then faces several scripted behaviors, and finally trains by self-play in a league of its own earlier snapshots, mixed with scripted and pursuit opponents. Three mechanisms support this last stage.
+
+\newpage
+\paragraph{Prioritized fictitious self-play.} The opponent of an episode is not drawn uniformly from the pool. Following the idea of prioritized fictitious self-play (PFSP)~\cite{Vinyals_2019_AlphaStar}, the learner is periodically evaluated against the pool members, and a member is drawn more often the lower the win rate of the learner against it, with a weight proportional to $(1-p)^2$ for win rate $p$. This is mixed in equal parts with a weight for the strength of the member against the scripted opponents, and the share of any single snapshot is capped.
+
+\paragraph{Opponent switching.} In half of the episodes the opponent changes during the engagement: after a random time, a new opponent is drawn and takes over the same aircraft. The agent therefore cannot rely on a single opponent behaving the same way until the end, which is motivated by work on opponents that switch their policy~\cite{Chen_2022_switching}.
+
+\paragraph{Rollback.} Long self-play runs can drift, for example towards passive behavior. Training is therefore divided into slices of five million samples, and each slice ends with an evaluation against fixed opponents that are never in the training pool or are scripted: the starting policy of the stage, the two pursuit opponents, and two frozen policies of earlier experiments. The score is the win rate minus the timeout rate, averaged over these opponents, with a larger weight for the defensive initial geometries. The reference is the mean of the three best accepted scores so far. A single slice whose score is below this reference is rejected: the policy, the optimizer, and the opponent pool are restored to the last accepted checkpoint, and training continues with a different random seed. If the same point fails again, the exploration noise is also increased for the second and third attempt. After three rollbacks at the same point, training continues from the best of the attempts. The final model is the one at the end of training, and the checkpoint with the highest score is also stored.
+
+\subsubsection{Team Training}
+For teams, every friendly aircraft runs the same low-level policy with its own observation, and all of them update the shared network, which corresponds to independent PPO with parameter sharing~\cite{Yu_2022_MAPPO}. Aircraft that are shot down are masked out of the update. The team curriculum starts from the best one-versus-one checkpoint and moves from numerical superiority to inferiority (\cref{tab:teamcurriculum}). Each stage has a budget of 25 million samples and is trained with rollback, in slices of five million samples as in the one-versus-one training. A slice is accepted only if the policy keeps its level against held-out team opponents without losing much of its one-versus-one performance. Otherwise, training returns to the last accepted checkpoint. While no meta-policy is present, the target of each aircraft is set by a rule that picks the nearest, the most threatening, or a random enemy and renews the choice periodically.
+
+\begin{table}[H]
+\centering
+\caption{Stages of the team curriculum.}
+\label{tab:teamcurriculum}
+\small
+\begin{tabularx}{\textwidth}{>{\raggedright\arraybackslash}p{1.5cm} >{\raggedright\arraybackslash}X r}
+\toprule
+\textbf{Stage} & \textbf{Main scenarios} & \textbf{Samples} \\
+\midrule
+T1 & 2v1 and 3v1 & 25 million \\
+T2 & 2v2, 3v2, and 3v3 & 25 million \\
+T3 & 1v2, 2v3, and 1v3 (outnumbered) & 25 million \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\newpage
+\subsubsection{Meta-Policy}
+\label{sec:meta-policy}
+The meta-policy is a single centralized policy that makes one decision per second for each surviving friendly aircraft. It can assign an enemy to engage or specify a navigation goal. A team can therefore split its tasks. For example, one aircraft can follow a route while a second aircraft engages an opponent.
+
+%\chcomment[id=EU]{meta policy için de ağ mimarisini özet bir tablo veya şema ile verelim}
+\paragraph{Encoder, decoder and prediction heads.}
+The meta-policy uses a transformer encoder and decoder~\cite{Vaswani_2017_Transformer}, as shown in \cref{fig:meta}. Each aircraft is represented by one token, and the relations between aircraft are given as pair features. A linear projection maps each token to 128 dimensions. Two encoder layers apply self-attention to the aircraft and a learned navigation token. Each encoded friendly aircraft then serves as a query. The candidate set consists of the encoded enemies and the navigation token.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.94\linewidth,keepaspectratio]{assets/meta_policy.png}
+\caption{Architecture of the meta-policy.}
+\label{fig:meta}
+\end{figure}
+
+In each decoder layer, the friendly aircraft first attend to one another and then to the candidates. Both steps add projected pair features to the attention keys ($K$) and values ($V$), so the geometry between two aircraft enters the attention directly. The choice head scores every candidate for each friendly aircraft, and inactive enemy slots are masked. The navigation head gives the five parameters of a navigation goal, which are used only when navigation is chosen.
+
+The critic is used only during training and is not shown in \cref{fig:meta}. It estimates one return for the whole team from the average friendly embedding, the average enemy embedding and the number of live aircraft on each side.
+
+\paragraph{Aircraft and pair observations.}
+The inputs of the network cover the whole engagement (\cref{tab:meta_obs}). Each aircraft token describes the position, altitude, attitude, speed, energy, navigation status and accumulated damage of one aircraft. Positions are given relative to the center of the friendly team. The current state is stacked with the states three and six seconds earlier, so that the network can follow the motion of both teams. Masks mark the live aircraft, which allows the same network to handle different team sizes. The navigation status and commands of the enemy are hidden.
+
+\begin{table}[H]
+\centering
+\caption{Meta-policy observation at the maximum team size.}
+\label{tab:meta_obs}
+\small
+\begin{tabularx}{\linewidth}{@{}Xrr@{}}
+\toprule
+\textbf{Input} & \textbf{Shape} & \textbf{Values} \\
+\midrule
+Aircraft tokens & $20 \times 52$ & 1\,040 \\
+Friendly--friendly pairs & $10 \times 10 \times 24$ & 2\,400 \\
+Friendly--candidate pairs & $10 \times 11 \times 48$ & 5\,280 \\
+Live aircraft masks & $2 \times 10$ & 20 \\
+\midrule
+\textbf{Total} & & \textbf{8\,740} \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+Pair features describe the range, closure rate, altitude difference, relative velocity direction and line of sight between two aircraft. Friendly--enemy pairs also include the nose angles of both aircraft, the current target assignments and the kill counters. The last candidate column represents navigation, and its pair features are zero. As in the low-level policy, all features are clipped to $[-1,1]$.
+
+\paragraph{Executing a command.}
+The selected mode determines which controller flies the aircraft until the next decision (\cref{tab:modes}). Both sides use the same frozen low-level policy, obtained at the end of the team curriculum.
+
+\begin{table}[H]
+\centering
+\caption{The two commands available to a friendly aircraft.}
+\label{tab:modes}
+\small
+\begin{tabularx}{\linewidth}{@{}l>{\raggedright\arraybackslash}X>{\raggedright\arraybackslash}X@{}}
+\toprule
+\textbf{Mode} & \textbf{Meta-policy output} & \textbf{Controller at 15~Hz} \\
+\midrule
+Engagement & One live enemy & Frozen low-level policy \\
+Navigation & Goal position, terminal heading and planned speed & Dubins path follower with a 1.5~s lookahead \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+If the assigned enemy is lost before the next decision, the aircraft switches to the next suitable enemy. A navigation goal lies 1\,000--15\,000~ft away in any horizontal direction, with an elevation of up to $\pm30^\circ$ and a planned speed of 500--1\,200~ft/s. A new path is constructed at each navigation decision.
+
+\paragraph{Team reward.}
+Each enemy loss earns $+1$ and each friendly loss $-1.1$. A collision between friendly aircraft costs an additional $0.5$. A win adds $+2$, a defeat $-2$ and a timeout $-1$. A small time reward depends on the numerical balance: the larger the advantage of the team, the higher the penalty for each second, while a heavily outnumbered team receives a small positive reward.
+
+\paragraph{Formation reward.}
+A formation reward is added so that the aircraft approach in an orderly way, without a leader or a predefined formation type. At least three friendly aircraft that fly close together with similar altitude, heading and speed are treated as a group. The group scores higher when its arrangement is regular and symmetric and when its headings and speeds match. The reward follows the change in this score, so it is earned by improving the formation. It fades out as the teams come closer or time passes, and it ends with the first friendly loss. The aircraft are therefore free to break formation once the engagement begins.
+
+\paragraph{Training scenarios and opponents.}
+Each side has one to ten aircraft. Half of the episodes use equal team sizes, and most of the others differ by only one or two aircraft. Episodes start in formations, in mixed pairs, with an energy advantage for one team, or in a pincer. Some neutral starts place the teams farther apart to allow a longer approach. \cref{tab:meta_arch} gives the main settings.
+
+\begin{table}[H]
+\centering
+\caption{Architecture and PPO training configuration of the meta-policy.}
+\label{tab:meta_arch}
+\small
+\begin{tabularx}{\linewidth}{@{}>{\raggedright\arraybackslash}p{3.8cm}>{\raggedright\arraybackslash}X@{}}
+\toprule
+\textbf{Component} & \textbf{Configuration} \\
+\midrule
+Aircraft tokens & Up to 10 friendly and 10 enemy aircraft, 52 features each \\
+Pair features & 48 per friendly--candidate pair, 24 per friendly--friendly pair \\
+Encoder & 2 self-attention layers, embedding size 128, 8 heads, layer normalization before each block, learned navigation token \\
+Decoder & 3 layers of relative self-attention between friendly aircraft and relative cross-attention to the candidates, feed-forward $128\rightarrow256\rightarrow128$ \\
+Choice head & Scores of the enemies (engagement) and the navigation token (navigation) \\
+Navigation head & 5 continuous parameters: range, azimuth, elevation, heading change and speed \\
+Critic & $258\rightarrow128\rightarrow128\rightarrow1$ with ReLU activations \\
+Trainable parameters & 1\,030\,923 \\
+\midrule
+Navigation exploration & Initial log standard deviation $-0.5$, clipped to $[-3,0.5]$ \\
+Rollout & 128 workers, 256 environments, 64 decisions per environment, 16\,384 decisions per update \\
+Optimization & 4 epochs, minibatches of 4\,096, learning rate $3\times10^{-4}$, discount 0.995, advantage estimator $\lambda=0.95$ \\
+Loss & PPO clip ratio 0.2, entropy coefficient 0.003, value loss coefficient 0.5 \\
+Training budget & 20 million meta-policy decisions, with an intermediate evaluation at 10 million \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+A snapshot of the meta-policy enters the opponent pool every million decisions. The opposing team is commanded by one of these snapshots in 60\% of the episodes and by rule-based target assignment in the rest.
+
+\paragraph{Evaluation.}
+All compared policies start from the same initial conditions. They are tested against fixed opponents and in a round-robin tournament with sides exchanged. To isolate the contribution of navigation, the same trained policy is also evaluated with the navigation option disabled. The comparison reports the match score, win rate, timeout rate, aircraft losses, friendly collisions and navigation use.
+
+% =====================================================================
+%   BÖLÜM-4: DENEYSEL SONUÇLAR
+% =====================================================================
+\newpage
+\section{Deneysel Sonuçlar / Experimental Results}
+\label{sec:sonuclar}
+
+\subsection{Performans Analizi / Performance Analysis}
+\label{subsec:performans_analizi}
+Gerçekleştirilen deneyler, kullanılan değerlendirme ölçütleri (doğruluk, F1 skoru vb.) ve elde edilen sonuçlar yorumlanır.
+
+\subsection{Karşılaştırmalı Analiz / Comparative Analysis}
+\label{subsec:karsilastirmali_analiz}
+Elde edilen sonuçlar literatürdeki diğer çalışmalar veya temel (baseline) modeller ile karşılaştırılır.
+
+% =====================================================================
+%   BÖLÜM-5: SONUÇ VE TARTIŞMA
+% =====================================================================
+\newpage
+\section{Sonuç ve Tartışma / Conclusion and Discussion}
+\label{sec:sonuc_tartisma}
+Bu bölümde projenin genel bir değerlendirmesi yapılır, sağlanan katkılar, karşılaşılan kısıtlar ve gelecekte yapılabilecek çalışmalar özetlenir.
+
+% =====================================================================
+%   KAYNAKÇA
+% =====================================================================
+\newpage
+\renewcommand{\refname}{References / Kaynakça}
+\bibliographystyle{unsrtnat}
+\IfFileExists{kaynaklar.bib}{\bibliography{kaynaklar}}{\bibliography{literature_refs}}
+
+% =====================================================================
+%   EKLER (İsteğe bağlı)
+% =====================================================================
+\newpage
+\appendix
+\section{Ekler/ Appendices}
+Çalışmanın GitHub Reposu, Video Linki/QR Kodu : GitHub Repository, Video Link/QR Code
+
+\end{document}

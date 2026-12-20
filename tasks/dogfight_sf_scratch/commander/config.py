@@ -31,7 +31,7 @@ class CommanderConfig:
     large: tuple = (7, 10)
     p_small: float = 0.8
     size_mix: dict | None = None
-    formation_style: str = "tactical"
+    formation_style: str = "tactical"  # "commander": starts.py
     decision_steps: int = 15  # env steps per decision (15 = 1 s)
     # reward: per red lost / per blue lost (shot, crash or collision alike), optional extra blue friendly collision
     # penalty, episode end
@@ -41,6 +41,8 @@ class CommanderConfig:
     r_win: float = 2.0
     r_loss: float = -2.0
     r_timeout: float = -1.0
+    team_time_penalty: bool = False
+    r_formation: float = 0.0  # weight of the in-flight formation score change (formation.py)
     # navigation (Dubins + V_plan via NavDubinsFollower); supported identically by transformer, detr_nav and gnn
     nav_enabled: bool = False
     nav_speed_fps: tuple = (500.0, 1200.0)
@@ -53,6 +55,7 @@ class CommanderConfig:
     # red_deterministic (bool), symmetric_red_lag (bool, apply Blue's alpha=0.25 actuator filter to Red too).
     league: dict | None = None
     # model
+    stacked: bool = False
     model: str = "transformer"  # transformer | deepsets | detr_nav | gnn
     d_model: int = 64
     n_layers: int = 2
@@ -69,9 +72,13 @@ class CommanderConfig:
     ent_coef: float = 0.003
     total_decisions: int = 10_000_000
     snapshot_every: int = 500_000
+    milestones: tuple = ()  # decisions whose first snapshot also keeps the full checkpoint (optimizer state)
+    best_weights: dict | None = None  # best_training.pt by training win rate, e.g. {hungarian: 0.5, nearest: 0.3, rule: 0.2}
     notes: str = ""
 
     def __post_init__(self):
+        if self.stacked and (self.model != "detr_nav" or self.decision_steps != 15):
+            raise ValueError("stacked requires detr_nav at 1 Hz")
         if self.model not in VALID_MODELS:
             raise ValueError(f"model must be one of {VALID_MODELS}, got {self.model}")
         if self.model == "detr_nav":

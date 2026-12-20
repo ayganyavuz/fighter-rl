@@ -19,6 +19,7 @@ All networks keep backward compatibility with saved Exp 26 / Exp 27 `.pt` checkp
 
 from __future__ import annotations
 
+import numpy as np
 import torch
 from torch import nn
 import torch.nn.functional as F
@@ -26,6 +27,7 @@ import torch.nn.functional as F
 from tasks.dogfight_sf_scratch.commander.env import (
     BB_PAIR_DIM,
     DETR_TOKEN_DIM,
+    DIMS,
     MAX_SIDE,
     N_CAND,
     NAV_CHOICE,
@@ -80,6 +82,12 @@ def _mirror_br_to_rb(br_pairs: torch.Tensor) -> torch.Tensor:
         br[..., 9],   # kill_ctr[r -> b]
         br[..., 8],   # kill_ctr[b -> r]
     ], dim=-1)
+
+
+def top_targets(disc_logits):
+    """One normalized enemy slot per unused NAV field, or -1 for padding."""
+    scores, slots = disc_logits[..., :-1].topk(NAV_PARAM_DIM, dim=-1)
+    return (slots.float() / MAX_SIDE).masked_fill(scores <= NEG, -1.0)
 
 
 def _sample_or_argmax_structured(disc_logits, nav_mean, nav_log_std, S, nav_enabled, deterministic, allow_nav):
@@ -304,7 +312,7 @@ class DETRCommanderNet(nn.Module):
     Scene Encoder -> Relative-Attention Decoder (E_bb in Self-Attn K+V, E_br in Cross-Attn K+V) ->
     native Relative dot-product discrete head, continuous Dubins+V_plan head, and pooled value head."""
 
-    def __init__(self, d=64, enc_layers=2, dec_layers=3, heads=4, nav_init_log_std=0.0):
+    def __init__(self, d=64, enc_layers=2, dec_layers=3, heads=4, nav_init_log_std=0.0, stacked=False):
         super().__init__()
         self.kind = "detr_nav"
         self.nav_enabled = True
@@ -313,22 +321,26 @@ class DETRCommanderNet(nn.Module):
             self.arch["nav_init_log_std"] = float(nav_init_log_std)
         self.d = d
         # Encoder
-        self.embed = nn.Linear(DETR_TOKEN_DIM, d)
+        self.stacked = stacked
+        if stacked:
+            self.arch["stacked"] = True
+        self.dims = DIMS if stacked else (DETR_TOKEN_DIM, PAIR_DIM, BB_PAIR_DIM)
+        self.embed = nn.Linear(self.dims[0], d)
         self.nav_token = nn.Parameter(torch.randn(1, 1, d) * 0.02)
         enc_layer = nn.TransformerEncoderLayer(d, heads, 2 * d, dropout=0.0, batch_first=True, norm_first=True)
         self.encoder = nn.TransformerEncoder(enc_layer, enc_layers, enable_nested_tensor=False)
         self.enc_norm = nn.LayerNorm(d)
         # Decoder
-        self.decoder = nn.ModuleList([DETRDecoderLayer(d, heads) for _ in range(dec_layers)])
+        self.decoder = nn.ModuleList([DETRDecoderLayer(d, heads, self.dims[2], self.dims[1]) for _ in range(dec_layers)])
         self.dec_norm = nn.LayerNorm(d)
         # Native discrete relative dot-product head
         self.q_act = nn.Linear(d, d)
         self.k_act = nn.Linear(d, d)
-        self.ke_act = nn.Linear(PAIR_DIM, d, bias=False)
+        self.ke_act = nn.Linear(self.dims[1], d, bias=False)
         # Continuous Navigation head
         self.nav_mlp, self.nav_log_std = _make_nav_head(d, init_log_std=nav_init_log_std)
         # Value head
-        self.value_head = _mlp(2 * d, d, 1)
+        self.value_head = _mlp(2 * d + (2 if stacked else 0), d, 1)
 
     def forward_structured(self, tokens, br_pairs, bb_pairs, blue_present, red_alive):
         B, S = blue_present.shape
@@ -360,12 +372,15 @@ class DETRCommanderNet(nn.Module):
         valid = torch.where(blue_pad.unsqueeze(-1), first, cand_ok)
         disc_logits = torch.where(valid, disc_logits, torch.full_like(disc_logits, NEG))
         nav_mean = self.nav_mlp(z_out)
-        nav_log_std = self.nav_log_std.clamp(-2.0, 0.5).view(1, 1, NAV_PARAM_DIM).expand(B, S, NAV_PARAM_DIM)
-        values = self.value_head(torch.cat([_masked_mean(z_out, blue_present), _masked_mean(m_red, red_alive)], dim=-1)).squeeze(-1)
+        nav_log_std = self.nav_log_std.clamp(-3.0 if self.stacked else -2.0, 0.5).expand(B, S, NAV_PARAM_DIM)
+        pooled = [_masked_mean(z_out, blue_present), _masked_mean(m_red, red_alive)]
+        if self.stacked:
+            pooled.extend(mask.sum(-1, keepdim=True) / MAX_SIDE for mask in (blue_present, red_alive))
+        values = self.value_head(torch.cat(pooled, dim=-1)).squeeze(-1)
         return disc_logits, nav_mean, nav_log_std, values
 
     def forward_parts(self, obs):
-        tokens, br_pairs, bb_pairs, blue_present, red_alive = unpack_detr_obs(obs)
+        tokens, br_pairs, bb_pairs, blue_present, red_alive = unpack_detr_obs(obs, self.dims)
         return self.forward_structured(tokens, br_pairs, bb_pairs, blue_present, red_alive)
 
     def forward(self, obs):
@@ -385,9 +400,13 @@ class DETRCommanderNet(nn.Module):
                 torch.as_tensor(blue_present, dtype=torch.float32).unsqueeze(0),
                 torch.as_tensor(red_alive, dtype=torch.float32).unsqueeze(0),
             )
-            return _sample_or_argmax_structured(
-                disc_logits, nav_mean, nav_log_std, S, True, deterministic, allow_nav
-            )
+            disc, cont = _sample_or_argmax_structured(disc_logits, nav_mean, nav_log_std, S, True, deterministic, allow_nav)
+        return disc, self._add_target_order(disc, cont, disc_logits)
+
+    def _add_target_order(self, disc, cont, disc_logits):
+        if self.stacked:
+            cont = np.where(disc[:, None] == len(disc), cont, top_targets(disc_logits[0]).numpy())
+        return cont
 
     def act(self, obs, deterministic=True, allow_nav=True):
         with torch.no_grad():
@@ -397,6 +416,7 @@ class DETRCommanderNet(nn.Module):
             disc, cont = _sample_or_argmax_structured(
                 disc_logits, nav_mean, nav_log_std, MAX_SIDE, True, deterministic, allow_nav
             )
+            cont = self._add_target_order(disc, cont, disc_logits)
         return [int(disc[i]) for i in range(MAX_SIDE)] + [cont[i] for i in range(MAX_SIDE)]
 
 

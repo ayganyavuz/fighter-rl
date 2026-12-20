@@ -29,13 +29,12 @@ mkdir -p "$OUT_DIR"
 CD="tasks/dogfight_sf_scratch/commander/train_dir"
 TG="tasks/dogfight_sf_scratch/eval_pool/targets"
 
+E29T3="${E29T3:-$TG/e29_t3_best.pt}"  # the pilot of both sides
 T4="${T4:-$TG/e25_t4_final.pt}"
 T3="${T3:-$TG/e25_t3_final.pt}"
 E22="${E22:-$TG/e22_100M.pt}"
-DS_CKPT="${DS_CKPT:-$CD/exp26_deepsets/commander_final.pt}"
-TR_CKPT="${TR_CKPT:-$CD/exp26_transformer/commander_final.pt}"
-DETR10_CKPT="${DETR10_CKPT:-$CD/exp27_detr_nav/commander_final.pt}"
-DETR30_CKPT="${DETR30_CKPT:-$CD/exp27_detr_nav/commander_final_30M.pt}"
+NEW="${NEW:-$CD/exp32_league_detr_s0}"
+mapfile -t MILESTONES < <(ls "$NEW"/commander_snapshots/milestone_*.pt 2>/dev/null)  # 10M, 20M
 
 echo "host=$(hostname) commit=$(git log --oneline -1) workers=$W start=$(date)"
 
@@ -64,15 +63,17 @@ add_if_exists() {
   fi
 }
 
-add_if_exists "ds_10M"         "$DS_CKPT"     ""       1
-add_if_exists "tr_10M"         "$TR_CKPT"     ""       1
-add_if_exists "detr_10M"       "$DETR10_CKPT" ""       1
-add_if_exists "detr_10M_nonav" "$DETR10_CKPT" ":nonav" 0
-add_if_exists "detr_30M"       "$DETR30_CKPT" ""       1
-add_if_exists "detr_30M_nonav" "$DETR30_CKPT" ":nonav" 1
-add_if_exists "detr_30M_stoch" "$DETR30_CKPT" ":stoch" 0
+add_if_exists "new_10M"       "${MILESTONES[0]:-$NEW/10M}"                  ""       1
+add_if_exists "new_20M"       "${MILESTONES[1]:-$NEW/20M}"                  ""       1
+add_if_exists "new_20M_nonav" "${MILESTONES[1]:-$NEW/20M}"                  ":nonav" 0
+add_if_exists "new_best"      "$NEW/best_training.pt"                       ""       1
+add_if_exists "e31_detr"      "$CD/exp31_league_detr_s0/commander_final.pt" ""       1
+add_if_exists "e31_tr"        "$CD/exp31_league_tr_s0/commander_final.pt"   ""       1
+add_if_exists "e31_gnn"       "$CD/exp31_league_gnn_s0/commander_final.pt"  ""       1
+add_if_exists "e27_detr"      "$CD/exp27_detr_nav/commander_final.pt"       ""       1
 
 REDS=()
+if [ -f "$E29T3" ]; then REDS+=("E29T3=${E29T3}:team"); fi
 if [ -f "$T4" ];  then REDS+=("T4=${T4}:team"); fi
 if [ -f "$T3" ];  then REDS+=("T3=${T3}:team"); fi
 if [ -f "$E22" ]; then REDS+=("E22=${E22}:team"); fi
@@ -85,7 +86,7 @@ if [ -n "${SCENARIOS_FIXED:-}" ]; then
   SCEN_FIXED_ARGS=(--scenarios "${_sf[@]}")
 fi
 python -u -m tasks.dogfight_sf_scratch.commander.eval_commander vs-fixed \
-  --blue-policy "$T4" \
+  --blue-policy "$E29T3" \
   --commanders "${COMMANDERS[@]}" \
   --reds "${REDS[@]}" \
   "${SCEN_FIXED_ARGS[@]}" \
@@ -99,7 +100,7 @@ if [ -n "${SCENARIOS_H2H:-}" ]; then
   SCEN_H2H_ARGS=(--scenarios "${_sh[@]}")
 fi
 python -u -m tasks.dogfight_sf_scratch.commander.eval_commander h2h \
-  --blue-policy "$T4" \
+  --blue-policy "$E29T3" \
   --commanders "${H2H_COMMANDERS[@]}" \
   "${SCEN_H2H_ARGS[@]}" \
   --episodes "$EPS_H2H" --procs "$W" \
@@ -108,7 +109,7 @@ python -u -m tasks.dogfight_sf_scratch.commander.eval_commander h2h \
 if [ "${RUN_OOD:-0}" -eq 1 ]; then
   echo "=== 3. Zero-Shot OOD Fleet Scaling (12v12, 15v15, 8v12) ==="
   python -u -m tasks.dogfight_sf_scratch.commander.eval_commander vs-fixed \
-    --blue-policy "$T4" \
+    --blue-policy "$E29T3" \
     --commanders "${H2H_COMMANDERS[@]}" \
     --reds "T4=${T4}:team" \
     --scenarios 12v12 15v15 8v12 \

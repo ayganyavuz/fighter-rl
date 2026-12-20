@@ -20,7 +20,8 @@ class NavDubinsFollower(AMLB):
     """Flies a commander-supplied Dubins trajectory + target TAS `V_plan` without needing an opponent."""
 
     def __init__(self, lookahead_s=1.5, floor_ft=1000.0, dt=1.0 / 15.0,
-                 speed_fps=DEFAULT_SPEED_FPS, alt_band_ft=DEFAULT_ALT_BAND_FT, dpsi_deg=DEFAULT_DPSI_DEG):
+                 speed_fps=DEFAULT_SPEED_FPS, alt_band_ft=DEFAULT_ALT_BAND_FT, dpsi_deg=DEFAULT_DPSI_DEG, stacked=False):
+        self.range_ft = (1000., 15000.) if stacked else R_RANGE
         self.lookahead_s = float(lookahead_s)
         self.speed_fps = (float(speed_fps[0]), float(speed_fps[1]))
         self.alt_band_ft = (float(alt_band_ft[0]), float(alt_band_ft[1]))
@@ -37,6 +38,7 @@ class NavDubinsFollower(AMLB):
         """Build a fresh Dubins path from the aircraft's current state given params in [-1, 1]^5:
         [range, az, el, dpsi, V_plan]."""
         x = np.clip(np.asarray(params, dtype=float), -1.0, 1.0)
+        self.command = x
         me = read_fdm(own_fdm)
         speed = max(float(np.linalg.norm(me["v"])), 1.0)
         v_plan = float(lin(x[4], *self.speed_fps))
@@ -47,7 +49,7 @@ class NavDubinsFollower(AMLB):
         scene = Scene(v=v_dir * build_speed, opp_p=v_dir * 10000.0, opp_v=v_dir * build_speed,
                       alt_ft=me["alt"], mach=mach)
 
-        rng = float(lin(x[0], *R_RANGE))
+        rng = float(lin(x[0], *self.range_ft))
         az = float(np.radians(lin(x[1], *AZ)))
         el = float(np.radians(lin(x[2], *DUB_EL)))
         dpsi = float(np.radians(lin(x[3], -self.dpsi_deg, self.dpsi_deg)))

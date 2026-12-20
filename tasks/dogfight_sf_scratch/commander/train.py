@@ -11,9 +11,12 @@ and the final model is exported as `commander_final.pt`.
 
 import argparse
 import glob
+import json
 import multiprocessing
 import os
+import shutil
 import sys
+from collections import deque
 from dataclasses import asdict
 from datetime import datetime
 from typing import Dict, Optional
@@ -25,7 +28,7 @@ from sample_factory.algo.learning.learner import Learner
 from sample_factory.algo.runners.runner import AlgoObserver
 from sample_factory.algo.utils.action_distributions import TupleActionDistribution, get_action_distribution
 from sample_factory.algo.utils.context import global_model_factory
-from sample_factory.algo.utils.misc import ExperimentStatus
+from sample_factory.algo.utils.misc import EPISODIC, ExperimentStatus
 from sample_factory.algo.utils.tensor_dict import TensorDict
 from sample_factory.cfg.arguments import parse_full_cfg, parse_sf_args
 from sample_factory.envs.env_utils import register_env
@@ -35,11 +38,12 @@ from sample_factory.train import make_runner
 from sample_factory.utils.utils import log
 
 from tasks.dogfight_sf_scratch.commander.config import load_commander_config
-from tasks.dogfight_sf_scratch.commander.env import MAX_SIDE, NAV_CHOICE, CommanderEnv
+from tasks.dogfight_sf_scratch.commander.env import MAX_SIDE, N_CAND, NAV_CHOICE, NAV_PARAM_DIM, CommanderEnv
 from tasks.dogfight_sf_scratch.commander.model import (
     CommanderNet,
     DETRCommanderNet,
     GNNCommanderNet,
+    top_targets,
     save_commander,
 )
 from tasks.run_metadata import write_run_metadata
@@ -58,7 +62,7 @@ def make_env(full_env_name, sf_cfg, env_config, render_mode=None):
 def _build_net(ccfg):
     if ccfg.model == "detr_nav":
         return DETRCommanderNet(
-            d=ccfg.d_model, enc_layers=ccfg.n_layers, dec_layers=ccfg.n_dec_layers,
+            d=ccfg.d_model, enc_layers=ccfg.n_layers, dec_layers=ccfg.n_dec_layers, stacked=ccfg.stacked,
             heads=ccfg.n_heads, nav_init_log_std=ccfg.nav_init_log_std,
         )
     if ccfg.model == "gnn":
@@ -77,6 +81,17 @@ class HybridCommanderDistribution(TupleActionDistribution):
     - continuous Navigation log_prob for slot i is included ONLY when a_disc[i] == NAV_CHOICE (absent/dead blue
       slots are locked to slot 0 != NAV_CHOICE, so they never activate the continuous head);
     - entropy() sums ONLY the discrete heads (prevents free continuous-entropy drift toward Navigation)."""
+
+    def __init__(self, action_space, logits, stacked=False):
+        super().__init__(action_space, logits)
+        self.target_order = top_targets(logits[:, :MAX_SIDE * N_CAND].view(-1, MAX_SIDE, N_CAND)) if stacked else None
+
+    def sample_actions_log_probs(self):
+        actions, log_probs = super().sample_actions_log_probs()
+        if self.target_order is not None:  # only unused NAV values change, log_prob ignores them
+            cont = actions[:, MAX_SIDE:].view(-1, MAX_SIDE, NAV_PARAM_DIM)
+            cont.copy_(torch.where(actions[:, :MAX_SIDE, None] == NAV_CHOICE, cont, self.target_order))
+        return actions, log_probs
 
     def _calc_log_probs(self, list_of_action_batches):
         total = None
@@ -106,6 +121,7 @@ class CommanderActorCritic(ActorCritic):
         ccfg = load_commander_config(cfg.commander_config)
         self._is_hybrid = bool(ccfg.nav_enabled)
         self.net = _build_net(ccfg)
+        self.stacked = ccfg.stacked
 
     def device_for_input_tensor(self, input_tensor_name: str) -> torch.device:
         return model_device(self)
@@ -126,7 +142,7 @@ class CommanderActorCritic(ActorCritic):
         if values_only:
             return result
         if self._is_hybrid:
-            self.last_action_distribution = HybridCommanderDistribution(self.action_space, logits)
+            self.last_action_distribution = HybridCommanderDistribution(self.action_space, logits, self.stacked)
         else:
             self.last_action_distribution = get_action_distribution(self.action_space, logits)
         result["action_logits"] = logits
@@ -159,37 +175,80 @@ def _ck_steps(path):
 
 
 class SnapshotObserver(AlgoObserver):
-    """Every `every` decisions: export `commander_<steps>.pt` and (if league is active) expose `snap_<steps>.pt`."""
+    """Every `every` decisions: export `commander_<steps>.pt` and (if league is active) expose `snap_<steps>.pt`; the
+    first one past each milestone keeps its full checkpoint. With `best_weights`, the training win rates against the
+    fixed opponents are scored every 250k decisions and the best model is kept as best_training.{pt,pth,json}."""
 
-    def __init__(self, out_dir, every, ccfg, pool_dir=None):
-        self.out_dir, self.every, self.ccfg, self.pool_dir = out_dir, every, ccfg, pool_dir
-        self.next, self.pending = None, None
+    BEST_FIRST, BEST_EVERY, BEST_WINDOW = 1_000_000, 250_000, 5000
+
+    def __init__(self, out_dir, ccfg, pool_dir=None):
+        self.out_dir, self.every, self.ccfg, self.pool_dir = out_dir, ccfg.snapshot_every, ccfg, pool_dir
+        self.next, self.pending, self.next_best, self.pending_best = None, None, None, None
+        self.episodes = deque(maxlen=self.BEST_WINDOW)  # (opponent, win)
+        self.best_path = os.path.join(os.path.dirname(out_dir), "best_training")
+        self.best = -1.0
+        if os.path.exists(self.best_path + ".json"):
+            with open(self.best_path + ".json") as f:
+                self.best = json.load(f)["score"]
+
+    def on_episode(self, runner, msg, policy_id):
+        for key, win in msg[EPISODIC].get("episode_extra_stats", {}).items():
+            if key.startswith("cmd/opp_"):
+                self.episodes.append((key[len("cmd/opp_"):-len("_win")], win))
+
+    def _score(self):
+        wins = {k: [w for o, w in self.episodes if o == k] for k in self.ccfg.best_weights}
+        if not all(wins.values()):
+            return None
+        return float(sum(p * sum(wins[k]) / len(wins[k]) for k, p in self.ccfg.best_weights.items()))
+
+    def keep_milestone(self, path):
+        """Keep the model and the full checkpoint if it is the first one at or past a milestone."""
+        kept = [_ck_steps(p) for p in glob.glob(os.path.join(self.out_dir, "milestone_*.pth"))]
+        step = _ck_steps(path)
+        if any(m <= step and not any(k >= m for k in kept) for m in self.ccfg.milestones):
+            out = os.path.join(self.out_dir, f"milestone_{step:012d}")
+            export_checkpoint(path, out + ".pt", self.ccfg)
+            shutil.copyfile(path, out + ".pth")
 
     def on_training_step(self, runner, training_iteration_since_resume):
         steps = runner.env_steps.get(0, 0)
         if self.next is None:
             self.next = (steps // self.every + 1) * self.every
-        if self.pending is not None:
-            for path in sorted(glob.glob(os.path.join(Learner.checkpoint_dir(runner.cfg, 0), "checkpoint_*.pth")),
-                               reverse=True):
-                ck_step = _ck_steps(path)
-                if ck_step >= self.pending:
-                    out = os.path.join(self.out_dir, f"commander_{ck_step:012d}.pt")
-                    export_checkpoint(path, out, self.ccfg)
-                    if self.pool_dir:
-                        snap = os.path.join(self.pool_dir, f"snap_{ck_step:012d}.pt")
-                        tmp_link = snap + ".tmp"
-                        if os.path.lexists(tmp_link):
-                            os.unlink(tmp_link)
-                        os.symlink(os.path.abspath(out), tmp_link)
-                        os.replace(tmp_link, snap)
-                    log.info(f"[commander] snapshot -> {out}")
-                    self.pending = None
-                break
-        elif steps >= self.next:
+            self.next_best = max(self.BEST_FIRST, (steps // self.BEST_EVERY + 1) * self.BEST_EVERY)
+        if self.pending is not None or self.pending_best is not None:
+            path = max(glob.glob(os.path.join(Learner.checkpoint_dir(runner.cfg, 0), "checkpoint_*.pth")), key=_ck_steps, default=None)
+            ck_step = _ck_steps(path) if path else -1
+            if self.pending is not None and ck_step >= self.pending:
+                out = os.path.join(self.out_dir, f"commander_{ck_step:012d}.pt")
+                export_checkpoint(path, out, self.ccfg)
+                self.keep_milestone(path)
+                if self.pool_dir:
+                    snap = os.path.join(self.pool_dir, f"snap_{ck_step:012d}.pt")
+                    tmp_link = snap + ".tmp"
+                    if os.path.lexists(tmp_link):
+                        os.unlink(tmp_link)
+                    os.symlink(os.path.abspath(out), tmp_link)
+                    os.replace(tmp_link, snap)
+                log.info(f"[commander] snapshot -> {out}")
+                self.pending = None
+            if self.pending_best is not None and ck_step >= self.pending_best[0]:
+                export_checkpoint(path, self.best_path + ".pt", self.ccfg)
+                shutil.copyfile(path, self.best_path + ".pth")
+                with open(self.best_path + ".json", "w") as f:
+                    json.dump({"score": self.pending_best[1], "decisions": ck_step}, f)
+                self.pending_best = None
+            return
+        if steps >= self.next:
             self.pending = self.next
             while self.next <= steps:
                 self.next += self.every
+        if self.ccfg.best_weights and steps >= self.next_best:
+            self.next_best = (steps // self.BEST_EVERY + 1) * self.BEST_EVERY
+            score = self._score()
+            if score is not None and score > self.best:
+                self.best, self.pending_best = score, (steps, score)
+        if self.pending is not None or self.pending_best is not None:
             runner.save_periodic.emit()
 
 
@@ -230,7 +289,7 @@ def main():
         "--max_grad_norm=0.5", "--normalize_input=False", "--normalize_returns=True", "--use_rnn=False",
         "--decorrelate_envs_on_one_worker=False", "--async_rl=False",
         f"--train_for_env_steps={args.total_decisions or ccfg.total_decisions}",
-        "--save_every_sec=900", "--keep_checkpoints=3", f"--seed={args.seed}",
+        "--save_every_sec=900", f"--keep_checkpoints={5 if ccfg.stacked else 3}", f"--seed={args.seed}",
         f"--commander_config={args.config}", f"--commander_pool_dir={pool_dir}",
         f"--commander_learner_threads={args.learner_threads}",
         f"--commander_inference_threads={args.inference_threads}",
@@ -246,13 +305,21 @@ def main():
     parser.add_argument("--commander_inference_threads", type=int, default=4)
     sf_cfg = parse_full_cfg(parser, argv=argv)
     sf_cfg, runner = make_runner(sf_cfg)
-    runner.register_observer(SnapshotObserver(snap_dir, ccfg.snapshot_every, ccfg, pool_dir=pool_dir or None))
+    snapshots = SnapshotObserver(snap_dir, ccfg, pool_dir=pool_dir or None)
+    runner.register_observer(snapshots)
+    if ccfg.best_weights:
+        runner.register_episodic_stats_handler(snapshots.on_episode)
     status = runner.init()
     if status == ExperimentStatus.SUCCESS:
         status = runner.run()
     paths = glob.glob(os.path.join(Learner.checkpoint_dir(sf_cfg, 0), "checkpoint_*.pth"))
     if paths:
-        steps = export_checkpoint(max(paths, key=_ck_steps), os.path.join(run_dir, "commander_final.pt"), ccfg)
+        last = max(paths, key=_ck_steps)
+        steps = export_checkpoint(last, os.path.join(run_dir, "commander_final.pt"), ccfg)
+        snapshots.keep_milestone(last)
+        for m in ccfg.milestones:
+            if steps < m:
+                print(f"WARNING: milestone {m} not reached")
         print(f"final commander ({steps} decisions) -> {os.path.join(run_dir, 'commander_final.pt')}")
     return status
 

@@ -22,6 +22,9 @@ import yaml
 
 from tasks.dogfight_sf_scratch.commander.baselines import make_baseline_commander
 from tasks.dogfight_sf_scratch.commander.config import load_commander_config
+from .formation import FormationReward
+from .history import CommanderHistory, DIMS
+from .starts import commander_starts
 from tasks.dogfight_sf_scratch.commander.nav_follower import NavDubinsFollower
 from tasks.dogfight_sf_scratch.experiment_config import CONFIG_DIR as ENV_CONFIG_DIR, load_experiment_config
 from tasks.dogfight_sf_scratch.observation import nose_ned, read_state, relative_ned
@@ -58,16 +61,16 @@ def unpack_obs(obs):
     return tokens, pairs, obs[..., b:b + MAX_SIDE], obs[..., b + MAX_SIDE:b + 2 * MAX_SIDE]
 
 
-def unpack_detr_obs(obs):
+def unpack_detr_obs(obs, dims=(DETR_TOKEN_DIM, PAIR_DIM, BB_PAIR_DIM)):
     """(..., DETR_OBS_DIM) -> tokens (..., 20, 14), br_pairs (..., 10, 11, 10), bb_pairs (..., 10, 10, 4),
     blue_present (..., 10), red_alive (..., 10). Works on numpy arrays and torch tensors."""
     lead = obs.shape[:-1]
-    a = N_TOKENS * DETR_TOKEN_DIM
-    b = a + MAX_SIDE * N_CAND * PAIR_DIM
-    c = b + MAX_SIDE * MAX_SIDE * BB_PAIR_DIM
-    tokens = obs[..., :a].reshape(*lead, N_TOKENS, DETR_TOKEN_DIM)
-    br_pairs = obs[..., a:b].reshape(*lead, MAX_SIDE, N_CAND, PAIR_DIM)
-    bb_pairs = obs[..., b:c].reshape(*lead, MAX_SIDE, MAX_SIDE, BB_PAIR_DIM)
+    a = N_TOKENS * dims[0]
+    b = a + MAX_SIDE * N_CAND * dims[1]
+    c = b + MAX_SIDE * MAX_SIDE * dims[2]
+    tokens = obs[..., :a].reshape(*lead, N_TOKENS, dims[0])
+    br_pairs = obs[..., a:b].reshape(*lead, MAX_SIDE, N_CAND, dims[1])
+    bb_pairs = obs[..., b:c].reshape(*lead, MAX_SIDE, MAX_SIDE, dims[2])
     return tokens, br_pairs, bb_pairs, obs[..., c:c + MAX_SIDE], obs[..., c + MAX_SIDE:c + 2 * MAX_SIDE]
 
 
@@ -80,6 +83,7 @@ def observe_commander(
     side_cap: int = MAX_SIDE,
     obs_noise_std: float = 0.0,
     noise_rng: np.random.Generator | None = None,
+    history=None,
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray | None, np.ndarray, np.ndarray]:
     """Build structured commander observations from `team`'s perspective for any `side_cap >= max(n_own, n_opp)`.
 
@@ -95,6 +99,10 @@ def observe_commander(
 
     navigating = navigating or {}
     task_age_s = task_age_s or {}
+    if history is not None:
+        if obs_noise_std:
+            raise ValueError("Observation noise is only supported for legacy checkpoints")
+        return history.observe(env, own_list, opp_list, navigating, task_age_s, side_cap)
     tok_dim = DETR_TOKEN_DIM if nav_enabled else TOKEN_DIM
     n_cand = side_cap + 1 if nav_enabled else side_cap
 
@@ -222,6 +230,11 @@ def observe_commander(
     return tokens, br_pairs, bb_pairs, own_present, opp_alive
 
 
+def target_order(values, enemies):
+    """Read normalized enemy slots in descending logit order, skipping padding."""
+    return [enemies[j] for v in values if 0 <= (j := round(float(v) * MAX_SIDE)) < len(enemies)]
+
+
 class DualCommanderTeamEnv(TeamDogfightEnv):
     """TeamDogfightEnv subclass adding optional Red commander targets, Red Dubins navigation overrides,
     and optional symmetric `alpha = 0.25` actuator lag on Red (matching Blue's BaseEnv.step filter).
@@ -236,11 +249,24 @@ class DualCommanderTeamEnv(TeamDogfightEnv):
         self.red_commander_targets: dict[str, str | None] | None = None
         self.red_nav_actions: dict[str, np.ndarray] = {}
         self._red_actual_actions: dict[str, list[float]] = {}
+        self.target_orders: dict[str, list[str]] = {}  # stacked commanders: next targets when the commanded one dies
 
     def reset(self, *args, **kwargs):
         self._red_actual_actions = {}
         self.red_nav_actions = {}
+        self.target_orders = {}
         return super().reset(*args, **kwargs)
+
+    direct_nav = False
+
+    def _get_initial_conditions(self):
+        return commander_starts(self) if self.formation_style == "commander" else super()._get_initial_conditions()
+
+    def _min_sep_ft(self):
+        return self.MIN_START_SEP_FT if self.formation_style == "commander" else super()._min_sep_ft()
+
+    def _control_alpha(self, agent):
+        return 1.0 if self.direct_nav and self.commander_targets.get(agent, False) is None else 0.25
 
     def _update_targets(self):
         if self.compat_1v1:
@@ -257,10 +283,8 @@ class DualCommanderTeamEnv(TeamDogfightEnv):
                 continue
             cmd_map = self.commander_targets if self.team[a] == "blue" else self.red_commander_targets
             if cmd_map is not None:
-                want = cmd_map.get(a)
-                if want in enemies:
-                    new = want
-                else:
+                new = next((e for e in [cmd_map.get(a), *self.target_orders.get(a, ())] if e in enemies), None)
+                if new is None:
                     st = {x: read_state(self.fdms[x]) for x in [a] + enemies}
                     new = min(enemies, key=lambda e: np.linalg.norm(relative_ned(st[a], st[e])))
             elif len(enemies) == 1:
@@ -279,7 +303,7 @@ class DualCommanderTeamEnv(TeamDogfightEnv):
         if self.symmetric_red_lag:
             if r not in self._red_actual_actions:
                 self._red_actual_actions[r] = self._initial_actuator_state()
-            alpha = 0.25
+            alpha = 1.0 if self.direct_nav and r in self.red_nav_actions else 0.25
             act_dim = min(self.action_dim, len(action))
             for i in range(act_dim):
                 self._red_actual_actions[r][i] = alpha * float(action[i]) + (1.0 - alpha) * self._red_actual_actions[r][i]
@@ -358,6 +382,19 @@ def team_env_kwargs(cfg, ccfg):
                 danger_others=t.get("danger_others", 0.0), proximity_others=t.get("proximity_others", 0.0))
 
 
+def time_penalty_rate(blue, red):
+    """Signed reward per second by live team advantage."""
+    if not blue or not red:
+        return 0.0
+    ratio = (blue - red) / max(blue, red)
+    for threshold, rate in ((0.6, -0.004), (0.4, -0.003), (0.2, -0.002), (0.1, -0.001), (0, -0.0005)):
+        if ratio >= threshold:
+            return rate
+    if ratio <= -0.4:
+        return 0.0005
+    return 0.0 if ratio <= -0.2 else -0.00025
+
+
 class CommanderEnv(gym.Env):
     metadata = {"render_modes": []}
 
@@ -370,6 +407,8 @@ class CommanderEnv(gym.Env):
         if eval_rules:
             self._kw["collision_radius_ft"] = self.cfg.eval_radius_ft()
         self._obs_dim = DETR_OBS_DIM if self.ccfg.nav_enabled else OBS_DIM
+        if self.ccfg.stacked:
+            self._obs_dim = N_TOKENS * (DIMS[0] + 1) + MAX_SIDE * (N_CAND * DIMS[1] + MAX_SIDE * DIMS[2])
         self.observation_space = gym.spaces.Box(-np.inf, np.inf, (self._obs_dim,), np.float32)
         if self.ccfg.nav_enabled:
             self.action_space = gym.spaces.Tuple(
@@ -412,6 +451,7 @@ class CommanderEnv(gym.Env):
             e = DualCommanderTeamEnv(
                 n_blue=nb, n_red=nr, red_mix={"bots": 1.0}, symmetric_red_lag=sym_lag, **self._kw
             )
+            e.direct_nav = self.ccfg.stacked
             e.formation_style = self.ccfg.formation_style
             self._envs[(nb, nr)] = e
         return self._envs[(nb, nr)]
@@ -499,6 +539,7 @@ class CommanderEnv(gym.Env):
             if getattr(self._red_cmd_net, "nav_enabled", False):
                 self._red_nav_followers = {
                     r: NavDubinsFollower(
+                        stacked=getattr(self._red_cmd_net, 'stacked', False),
                         floor_ft=self.env.crash_alt_ft,
                         speed_fps=self.ccfg.nav_speed_fps,
                         alt_band_ft=self.ccfg.nav_alt_band_ft,
@@ -529,7 +570,7 @@ class CommanderEnv(gym.Env):
         net = self._red_cmd_net
         red_nav = bool(getattr(net, "nav_enabled", False))
         tokens, br, bb, own_p, opp_a = observe_commander(
-            env, team="red", nav_enabled=red_nav,
+            env, team="red", nav_enabled=red_nav, history=self._red_history,
             navigating=self._red_navigating, task_age_s=self._red_task_age_s, side_cap=MAX_SIDE,
         )
         red_det = bool((self.ccfg.league or {}).get("red_deterministic", True))
@@ -557,6 +598,8 @@ class CommanderEnv(gym.Env):
                     )
                     self._red_prev_task[r] = chosen
                 targets[r] = chosen
+                if self._red_history:
+                    env.target_orders[r] = target_order(cont[i], env.blue)
         env.red_commander_targets = targets
 
     # ------------------------------------------------------------------ gym API
@@ -575,8 +618,11 @@ class CommanderEnv(gym.Env):
         self.env.commander_targets = {}
         self.env.red_commander_targets = {} if self.ccfg.league else None
         self._obs, _ = self.env.reset()
+        self._start_dist = min(float(np.linalg.norm(self.env._ecef(b) - self.env._ecef(r))) for b in self.env.blue for r in self.env.red)
         self._sample_red_commander()
+        self._red_history = CommanderHistory(self._red_nav_followers) if getattr(self._red_cmd_net, "stacked", False) else None
         self._lost = (0, 0)
+        self._time_penalty = 0.0
         self._prev_blue_fc = 0
         self._choices = self._invalid = 0
         self._navigating = {b: False for b in self.env.blue}
@@ -587,6 +633,7 @@ class CommanderEnv(gym.Env):
         if self.ccfg.nav_enabled:
             self._nav_followers = {
                 b: NavDubinsFollower(
+                    stacked=self.ccfg.stacked,
                     floor_ft=self.env.crash_alt_ft,
                     speed_fps=self.ccfg.nav_speed_fps,
                     alt_band_ft=self.ccfg.nav_alt_band_ft,
@@ -596,6 +643,8 @@ class CommanderEnv(gym.Env):
             }
         else:
             self._nav_followers = {}
+        self.history = CommanderHistory(self._nav_followers) if self.ccfg.stacked else None
+        self.formation = FormationReward(self.env, self.ccfg.r_formation) if self.ccfg.r_formation else None
         return self._observe(), {}
 
     def step(self, action):
@@ -635,10 +684,14 @@ class CommanderEnv(gym.Env):
                         )
                         self._prev_task[b] = chosen
                 targets[b] = chosen
+                if self.ccfg.stacked:
+                    env.target_orders[b] = target_order(action[MAX_SIDE + i], env.red)
         env.commander_targets = targets
         self._decide_red_commander()
         env._update_targets()
         reward, done = 0.0, False
+        blue_alive, red_alive = env.n_blue - self._lost[0], env.n_red - self._lost[1]
+        steps = 0
         for _ in range(self.ccfg.decision_steps):
             if not env.agents:
                 done = True
@@ -658,6 +711,7 @@ class CommanderEnv(gym.Env):
             else:
                 env.red_nav_actions = {}
             self._obs, _, _, _, _ = env.step(acts)
+            steps += 1
             st = env.team_stats
             bfc = st.get("blue_friendly_collisions", 0)
             reward += (self.ccfg.r_red_lost * (st["red_lost"] - self._lost[1])
@@ -666,6 +720,12 @@ class CommanderEnv(gym.Env):
             self._lost = (st["blue_lost"], st["red_lost"])
             self._prev_blue_fc = bfc
         done = done or not env.agents
+        if self.ccfg.team_time_penalty:
+            penalty = time_penalty_rate(blue_alive, red_alive) * steps / 15.0
+            reward += penalty
+            self._time_penalty += penalty
+        if self.formation and not done:
+            reward += self.formation.step()
         info = {}
         if done:
             if self.ccfg.nav_enabled:
@@ -695,6 +755,12 @@ class CommanderEnv(gym.Env):
             out["cmd/nav_share"] = self._nav_choices / max(self._choices, 1)
             out["cmd/nav_age_mean"] = self._nav_age_sum / max(self._nav_age_count, 1)
             out["cmd/target_switch_rate"] = self._target_switches / max(self._engage_choices, 1)
+        if self.ccfg.team_time_penalty:
+            out["cmd/time_penalty"] = self._time_penalty
+        if self.formation:
+            out.update(self.formation.stats())
+            if env._active_ic_kind in ("pairs", "pincer"):
+                out[f"cmd/start_nearest_enemy_ft_{env._active_ic_kind}"] = self._start_dist
         for tag in (f"size_{size}", f"bal_{bal}", f"red_{self.red['name']}"):
             out[f"cmd/{tag}_win"] = float(outcome == "win")
         if self._red_cmd_kind is not None:
@@ -706,7 +772,7 @@ class CommanderEnv(gym.Env):
     def _observe(self):
         nav = self.ccfg.nav_enabled
         tokens, br_pairs, bb_pairs, blue_present, red_alive = observe_commander(
-            self.env, team="blue", nav_enabled=nav,
+            self.env, team="blue", nav_enabled=nav, history=self.history,
             navigating=self._navigating, task_age_s=self._task_age_s, side_cap=MAX_SIDE,
         )
         parts = [tokens.ravel(), br_pairs.ravel()]

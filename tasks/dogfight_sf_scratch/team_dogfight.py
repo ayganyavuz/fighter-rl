@@ -189,6 +189,7 @@ class TeamDogfightEnv(SelfPlayDogfightEnv):
     # six o'clock. Each aircraft's heading error is ic_noise's yaw_deg.
     TEAM_MIXED_WEIGHTS = (0.35, 0.15, 0.25, 0.25)
     TAIL_DIST_FT = (7000.0, 20000.0)  # offensive / defensive: pairs and formations
+    PAIR_RANDOM_DIST_FT = (5000.0, 30000.0)
     PAIR_NEUTRAL_DIST_FT = (10000.0, 20000.0)  # pairs only; formation neutral: neutral_sep_ft
     POSITION_ANGLE_DEG = 30.0
     # formations stay formations: the ic_noise ranges move a whole team (altitude, speed, heading), its aircraft differ
@@ -368,23 +369,26 @@ class TeamDogfightEnv(SelfPlayDogfightEnv):
                 ic["vc"] *= np.random.uniform(1.0 - n["vc_frac"], 1.0 + n["vc_frac"])
                 ic["yaw"] += np.random.uniform(-n["yaw_deg"], n["yaw_deg"])
         if kind == "energy":
-            # one team clearly higher, faster or both (Exp 25): after the noise, the team's mean is moved to the
-            # other team's mean plus the advantage (its aircraft keep their spread)
-            team = str(np.random.choice(("blue", "red")))
-            what = str(np.random.choice(("alt", "vc", "both")))
-            adv = self.blue if team == "blue" else self.red
-            oth = self.red if team == "blue" else self.blue
-            mean = lambda key, group: float(np.mean([ics[a][key] for a in group]))
-            if what != "vc":
-                shift = mean("alt", oth) - mean("alt", adv) + np.random.uniform(*self.energy_advantage["alt_ft"])
-                for a in adv:
-                    ics[a]["alt"] = max(4000.0, ics[a]["alt"] + shift)
-            if what != "alt":
-                k = mean("vc", oth) / mean("vc", adv) * (1.0 + np.random.uniform(*self.energy_advantage["vc_frac"]))
-                for a in adv:
-                    ics[a]["vc"] *= k
-            self._active_ic_mode = f"energy_{team}"
+            self._add_energy_advantage(ics)
         return ics
+
+    def _add_energy_advantage(self, ics):
+        # one team clearly higher, faster or both (Exp 25): after the noise, the team's mean is moved to the
+        # other team's mean plus the advantage (its aircraft keep their spread)
+        team = str(np.random.choice(("blue", "red")))
+        what = str(np.random.choice(("alt", "vc", "both")))
+        adv = self.blue if team == "blue" else self.red
+        oth = self.red if team == "blue" else self.blue
+        mean = lambda key, group: float(np.mean([ics[a][key] for a in group]))
+        if what != "vc":
+            shift = mean("alt", oth) - mean("alt", adv) + np.random.uniform(*self.energy_advantage["alt_ft"])
+            for a in adv:
+                ics[a]["alt"] = max(4000.0, ics[a]["alt"] + shift)
+        if what != "alt":
+            k = mean("vc", oth) / mean("vc", adv) * (1.0 + np.random.uniform(*self.energy_advantage["vc_frac"]))
+            for a in adv:
+                ics[a]["vc"] *= k
+        self._active_ic_mode = f"energy_{team}"
 
     def _size_factor(self):
         """Team size relative to 3 a side (>= 1): large teams start sparser (pairing box x f, formation wing spacing,
@@ -437,8 +441,8 @@ class TeamDogfightEnv(SelfPlayDogfightEnv):
                     dist = self.PAIR_NEUTRAL_DIST_FT if mode == "neutral" else self.TAIL_DIST_FT
                     fwd, right = self._start_offset(mode, np.random.uniform(*dist))
                     rel_yaw = 180.0 if mode == "neutral" else 0.0
-                else:  # random: the red anywhere 5000-30000 ft away, any heading
-                    rng, brg = np.random.uniform(5000.0, 30000.0), np.random.uniform(0.0, 2.0 * np.pi)
+                else:  # random: the red anywhere in PAIR_RANDOM_DIST_FT, any heading
+                    rng, brg = np.random.uniform(*self.PAIR_RANDOM_DIST_FT), np.random.uniform(0.0, 2.0 * np.pi)
                     fwd, right, rel_yaw = rng * np.cos(brg), rng * np.sin(brg), np.random.uniform(0.0, 360.0)
                 if b in pos and r in pos:
                     continue

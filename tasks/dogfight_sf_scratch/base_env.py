@@ -53,6 +53,9 @@ class BaseEnv(ParallelEnv):
         # flight dynamics models, we will have fdms for each agent.
         self.fdms = {}
     
+    def _control_alpha(self, agent):
+        return 0.25
+
     def _initial_actuator_state(self):
         """Smoothed-command state at reset: surfaces centred, throttle at its -1 floor."""
         return [0.0, 0.0, -1.0] + [0.0] * (self.action_dim - 3)
@@ -156,7 +159,7 @@ class BaseEnv(ParallelEnv):
                 self._actual_actions[agent] = self._initial_actuator_state()
                 
             # Actuator Lag (Dusuk Geciren Filtre) - Alpha = 0.25
-            alpha = 0.25
+            alpha = self._control_alpha(agent)
             for i in range(self.action_dim):
                 self._actual_actions[agent][i] = alpha * action[i] + (1.0 - alpha) * self._actual_actions[agent][i]
                 

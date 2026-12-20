@@ -36,6 +36,8 @@ from tasks.dogfight_sf_scratch.commander.env import (
     MAX_SIDE,
     load_team_env_config,
     observe_commander,
+    CommanderHistory,
+    target_order,
     team_env_kwargs,
 )
 from tasks.dogfight_sf_scratch.commander.model import load_commander
@@ -48,7 +50,7 @@ from tasks.dogfight_sf_scratch.commander.nav_follower import (
 from tasks.dogfight_sf_scratch.policy_net import load_policy
 from tasks.dogfight_sf_scratch.team_env_wrapper import team_outcome
 
-DEFAULT_BLUE_POLICY = "tasks/dogfight_sf_scratch/eval_pool/targets/e25_t4_final.pt"
+DEFAULT_BLUE_POLICY = "tasks/dogfight_sf_scratch/eval_pool/targets/e29_t3_best.pt"
 DEFAULT_SCENARIOS = (
     "2v2", "4v4", "6v6", "8v8", "10v10",
     "2v3", "3v4", "4v6", "6v8",
@@ -144,16 +146,18 @@ class SideController:
         self.navigating = {a: False for a in self.own_list}
         self.task_age_s = {a: 0.0 for a in self.own_list}
         self.prev_task: dict[str, str | None] = {a: None for a in self.own_list}
+        stacked = getattr(net, 'stacked', False)
         self.nav_followers = {
             a: NavDubinsFollower(
-                floor_ft=env.crash_alt_ft,
+                stacked=stacked, floor_ft=env.crash_alt_ft,
                 speed_fps=DEFAULT_SPEED_FPS,
-                alt_band_ft=DEFAULT_ALT_BAND_FT,
-                dpsi_deg=DEFAULT_DPSI_DEG,
+                alt_band_ft=(2000, 35000) if stacked else DEFAULT_ALT_BAND_FT,
+                dpsi_deg=180 if stacked else DEFAULT_DPSI_DEG,
             )
             for a in self.own_list
         } if self.nav_enabled else {}
 
+        self.history = CommanderHistory(self.nav_followers) if stacked else None
         self.choices = 0
         self.nav_choices = 0
         self.engage_choices = 0
@@ -182,7 +186,7 @@ class SideController:
                 targets[a] = chosen
         else:
             tokens, br, bb, own_p, opp_a = observe_commander(
-                env, team=self.team, nav_enabled=self.nav_enabled,
+                env, team=self.team, nav_enabled=self.nav_enabled, history=self.history,
                 navigating=self.navigating, task_age_s=self.task_age_s,
                 side_cap=self.side_cap, obs_noise_std=self.obs_noise_std, noise_rng=rng,
             )
@@ -218,6 +222,8 @@ class SideController:
                         )
                         self.prev_task[a] = chosen
                     targets[a] = chosen
+                    if self.history:
+                        env.target_orders[a] = target_order(cont[i], self.opp_list)
 
         self.latency_ms_sum += (time.perf_counter() - t0) * 1000.0
         self.decisions_count += 1
@@ -265,8 +271,8 @@ def _make_dual_env(
     nb: int,
     nr: int,
     red_spec: dict,
-    formation_style: str = "tactical",
-    symmetric_red_lag: bool = False,
+    formation_style: str = "commander",
+    symmetric_red_lag: bool = True,
 ) -> DualCommanderTeamEnv:
     cfg = load_team_env_config(env_cfg_name)
     kw = team_env_kwargs(cfg, None)
@@ -285,6 +291,7 @@ def _make_dual_env(
         kw["red_anchor_paths"] = [red_spec["path"]]
     env = DualCommanderTeamEnv(n_blue=nb, n_red=nr, symmetric_red_lag=symmetric_red_lag, **kw)
     env.formation_style = formation_style
+    env.direct_nav = formation_style == "commander"  # alpha 1.00 in NAV on both sides
     return env
 
 
@@ -299,7 +306,7 @@ def run_episode(
     seed: int,
     decision_steps: int = 15,
     obs_noise_std: float = 0.0,
-    symmetric_red_lag: bool = False,
+    symmetric_red_lag: bool = True,
 ) -> dict:
     """Run one deterministic-seed episode and return a flat metrics dict."""
     torch.set_num_threads(1)
@@ -488,6 +495,16 @@ def render_fixed_markdown(data: dict) -> str:
             vals.append(f"{a['win']:.1f}" if a["n"] else "-")
         lines.append(f"| **{c}** | " + " | ".join(vals) + " |")
 
+    pairs = [(c, f"{c}_nonav") for c in cmds if f"{c}_nonav" in by_c]
+    if pairs:
+        value = {"win": 1.0, "loss": 0.0}
+        lines += ["", "## 4. Full - NoNAV Score on the Same Starts", "", "| Commander | Full score% | NoNAV score% | Difference |", "|---|---:|---:|---:|"]
+        for full, nonav in pairs:
+            a, b = ({(r["red"], r["scenario"], r["seed"]): value.get(r["outcome"], 0.5) for r in by_c[c]} for c in (full, nonav))
+            keys = a.keys() & b.keys()
+            fa, fb = (100.0 * float(np.mean([x[k] for k in keys])) for x in (a, b))
+            lines.append(f"| **{full}** | {fa:.1f} | {fb:.1f} | {fa - fb:+.1f} |")
+
     return "\n".join(lines) + "\n"
 
 
@@ -542,7 +559,7 @@ def render_h2h_markdown(data: dict) -> str:
     order = sorted(cmds, key=lambda c: elo[c], reverse=True)
 
     lines = [
-        f"# Head-to-Head Commander Round-Robin ({len(rows)} episodes, identical frozen T4 pilots)",
+        f"# Head-to-Head Commander Round-Robin ({len(rows)} episodes, identical frozen pilots)",
         "",
         f"- **Low-level policy (both sides):** `{data['blue_policy']}` | **Sym Red Lag:** {data.get('symmetric_red_lag', False)}",
         f"- **Scenarios:** {', '.join(data['scenarios'])} ({data['episodes_per_pair']} side-swapped pairs/scenario, seed {data['seed']})",
@@ -602,12 +619,12 @@ def main():
     sub = ap.add_subparsers(dest="mode", required=True)
 
     def add_common(p):
-        p.add_argument("--env-config", default="exp25_team_t1")
+        p.add_argument("--env-config", default="exp29_team_t3")
         p.add_argument("--blue-policy", default=DEFAULT_BLUE_POLICY)
         p.add_argument("--commanders", nargs="+", required=True, help="NAME=baseline:<kind> or NAME=<path.pt>[:nonav][:stoch]")
         p.add_argument("--decision-steps", type=int, default=15)
         p.add_argument("--obs-noise", type=float, default=0.0)
-        p.add_argument("--symmetric-red-lag", action="store_true", help="Apply Blue's alpha=0.25 actuator filter to Red too")
+        p.add_argument("--symmetric-red-lag", action=argparse.BooleanOptionalAction, default=True, help="Apply Blue's alpha=0.25 actuator filter to Red too")
         p.add_argument("--seed", type=int, default=20261217)
         p.add_argument("--procs", type=int, default=min(os.cpu_count() or 4, 120))
         p.add_argument("--out", required=True, help="Output JSON path")
@@ -639,6 +656,8 @@ def main():
         return
 
     cmd_specs = [parse_commander_spec(s) for s in args.commanders]
+    checkpoints = {c["name"]: {"path": c["path"], "decisions": torch.load(c["path"], map_location="cpu", weights_only=False).get("steps")}
+                   for c in cmd_specs if c["path"]}
     t0 = time.time()
 
     if args.mode == "vs-fixed":
@@ -661,6 +680,7 @@ def main():
             "env_config": args.env_config,
             "blue_policy": args.blue_policy,
             "commanders": [c["name"] for c in cmd_specs],
+            "checkpoints": checkpoints,
             "reds": [r["name"] for r in red_specs],
             "scenarios": list(args.scenarios),
             "episodes_per_cell": args.episodes,
@@ -697,6 +717,7 @@ def main():
             "env_config": args.env_config,
             "blue_policy": args.blue_policy,
             "commanders": [c["name"] for c in cmd_specs],
+            "checkpoints": checkpoints,
             "scenarios": list(args.scenarios),
             "episodes_per_pair": args.episodes,
             "decision_steps": args.decision_steps,

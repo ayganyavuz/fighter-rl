@@ -424,7 +424,12 @@ class CommanderEnv(gym.Env):
         for r in self.ccfg.reds:
             if r["kind"] == "league":
                 d = tempfile.mkdtemp(prefix="commander_red_")
-                os.symlink(os.path.abspath(r["path"]), os.path.join(d, "snap_000000000001.pt"))
+                dest = os.path.join(d, "snap_000000000001.pt")
+                if os.name == "nt":
+                    import shutil
+                    shutil.copyfile(r["path"], dest)
+                else:
+                    os.symlink(os.path.abspath(r["path"]), dest)
                 self._pools[r["name"]] = d
         self._envs = {}
         self.env = None

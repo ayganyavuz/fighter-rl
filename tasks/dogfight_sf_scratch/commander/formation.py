@@ -45,11 +45,16 @@ def geometry_score(pos, heading_deg):
 
 
 class FormationReward:
+    # Horizontal spacing (ft), altitude delta (ft), heading delta (deg), TAS delta (kt).
+    JOIN_LIMITS = (8000, 2000, 30, 125)
+    HOLD_LIMITS = (10000, 3000, 40, 160)
+
     def __init__(self, env, weight, team="blue"):
         self.env, self.weight = env, weight
         self.own, self.opp = (env.blue, env.red) if team == "blue" else (env.red, env.blue)
         n = len(self.own)
         self.seen, self.links = np.zeros((n, n), int), np.zeros((n, n), bool)
+        self.groups = ()
         self.open, self.min_dist, self.q, self.total = n >= 3, np.inf, None, 0.0
         self.samples = self.group_count = self.member_count = 0
         self.geometry_sum = self.team_q_sum = self.window_s = 0.0
@@ -99,13 +104,12 @@ class FormationReward:
         diffs = (np.linalg.norm(pos[:, None] - pos[None], axis=-1), abs(alt[:, None] - alt),
                  abs(angle_diff(heading[:, None], heading)), abs(tas[:, None] - tas))
         within = lambda limits: np.all([d <= x for d, x in zip(diffs, limits)], axis=0)
-        self.seen = np.where(within((8000, 2000, 30, 125)), self.seen + 1, 0)
-        self.links = (self.links & within((10000, 3000, 40, 160))) | (self.seen >= 2)
+        self.seen = np.where(within(self.JOIN_LIMITS), self.seen + 1, 0)
+        self.links = (self.links & within(self.HOLD_LIMITS)) | (self.seen >= 2)
         reach = np.linalg.matrix_power((self.links | np.eye(n, dtype=bool)).astype(float), n) > 0
         velocity, score = np.array([s["v_ned"][:2] for s in own]), 0.0
-        for g in {tuple(np.flatnonzero(r)) for r in reach}:
-            if len(g) < 3:
-                continue
+        self.groups = tuple(g for g in {tuple(np.flatnonzero(r)) for r in reach} if len(g) >= 3)
+        for g in self.groups:
             g = list(g)
             h = np.radians(heading[g])
             spread = angle_diff(heading[g], np.degrees(np.arctan2(np.sin(h).mean(), np.cos(h).mean())))

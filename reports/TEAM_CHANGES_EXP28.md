@@ -622,6 +622,8 @@ Durum: **çalıştırıldı, T3 tamamlanmadan bırakıldı; sonuçlar 10.7'de. K
 kurallar Exp 29'un son halinde. Exp 30'un kodu, config'leri (`exp30_team_t1..t3`) ve testi git'te `a6c5088`
 commit'inde.** 10.1–10.6 koşudan önce yazılan tasarım ve hipotezdir.
 
+14 Aralık’taki yerel testlerde `test_exp30_team.py` içindeki 9 testin tamamı ve `test_exp29_team.py` içindeki kural, controller ve config testleri geçti. Bu aşamada küme koşusu henüz başlamamıştı.
+
 ### 10.1 Neden
 9.12: T2 ve T3'ün C1'deki takım kazancı bağımsız sette görünmedi. Kabul kararı ve ref aynı sabit başlangıç setinden
 geliyor; o sette şanslı çıkan deneme kabul ediliyor ve şanslı puan ref'i şişiriyor. Sonra ref'e yaklaşmak için daha da

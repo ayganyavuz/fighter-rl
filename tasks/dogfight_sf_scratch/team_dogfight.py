@@ -76,7 +76,8 @@ from tasks.dogfight_sf_scratch.dogfight import SelfPlayDogfightEnv, _load_oppone
 from tasks.dogfight_sf_scratch.pursuit_bot import make_pursuit_bot
 from tasks.dogfight_sf_scratch.observation import (ObservationBuilder, geometry, make_legacy_builder, obs_dim, read_state,
                                                    relative_ned, team_input_columns)
-from tasks.dogfight_sf_scratch.sensors import ControlNoiseModel, SensorModel
+from tasks.dogfight_sf_scratch.noise_config import sample_team_plan, team_plan_from_override
+from tasks.dogfight_sf_scratch.sensors import ControlNoiseModel, TeamSensorModel
 
 FT_PER_DEG = 20925000.0 * np.pi / 180.0
 _TEAM_START_CACHE = {}  # path -> 1v1 policy with zeroed team inputs (all anchors fit: small nets)
@@ -216,8 +217,6 @@ class TeamDogfightEnv(SelfPlayDogfightEnv):
                  **kwargs):
         if kwargs.get("engagement_rules", "v1") != "v2":
             raise ValueError("TeamDogfightEnv needs engagement_rules v2")
-        if kwargs.get("noise_cfg") is not None or kwargs.get("noise_override") is not None:
-            raise NotImplementedError("no Stage 5 noise in the team env yet")
         if kwargs.get("dummy_opponent"):
             raise ValueError("TeamDogfightEnv: red aircraft are flown by policies, no dummy_opponent")
         if compat_1v1 and (n_blue, n_red) != (1, 1):
@@ -317,7 +316,7 @@ class TeamDogfightEnv(SelfPlayDogfightEnv):
         self._energy_history = {a: deque(maxlen=self.ENERGY_TREND_WINDOW_STEPS) for a in self.blue}
         self._offensive_score_history = {a: deque(maxlen=self.ENERGY_TREND_WINDOW_STEPS) for a in self.blue}
         self._obs_builders = {a: self._default_builder() for a in self.sim_agents}
-        self._sensor_models = {a: SensorModel() for a in self.sim_agents}
+        self._sensor_models = {a: TeamSensorModel(history=max(self.temporal_stack_lags) + 1) for a in self.sim_agents}
         self._ctrl_models = {a: ControlNoiseModel(self.action_dim) for a in self.sim_agents}
         self._alive = set(self.sim_agents)
         self._targets = {}
@@ -574,6 +573,17 @@ class TeamDogfightEnv(SelfPlayDogfightEnv):
                           "lat": lat0 + (north + dn) / FT_PER_DEG, "long": lon0 + (east + de) / (FT_PER_DEG * cos_lat)}
         return ics
 
+    def _pre_reset(self):
+        """Exp 33: the episode's noise plan, before the FDMs exist (the wind has to be set before run_ic). The red team is
+        drawn later as always (_task_reset): the plan does not depend on it. The parent's _task_reset and _configure_fdm
+        apply the plan."""
+        self._pre_decided = False
+        self._noise_plan = None
+        if self._noise_override is not None:
+            self._noise_plan = team_plan_from_override(self._noise_override, self.blue, self.red)
+        elif self._noise_cfg is not None:
+            self._noise_plan = sample_team_plan(self._noise_cfg, self._read_noise_progress(), self.blue, self.red)
+
     def _task_reset(self):
         if self.compat_1v1:
             super()._task_reset()
@@ -774,8 +784,12 @@ class TeamDogfightEnv(SelfPlayDogfightEnv):
         along; the own frames kept in step), fresh target-relative reward state (closing, offensive trend). A builder
         without rebuild (pre-v2 legacy formats) starts its history afresh."""
         builder = self._obs_builders[a]
+        sensor = self._sensor_models[a]
         if hasattr(builder, "retarget"):
-            builder.retarget([(s[a], s[new]) for s in self._state_hist if a in s and new in s])
+            if sensor.active:  # what a's sensors measured, not the true states
+                builder.retarget([(own, others[new]) for own, others in sensor.history if new in others])
+            else:
+                builder.retarget([(s[a], s[new]) for s in self._state_hist if a in s and new in s])
         else:
             builder.reset()
         if a in self.blue:
@@ -832,6 +846,7 @@ class TeamDogfightEnv(SelfPlayDogfightEnv):
                 continue
             obs = self._get_obs(r)
             action, _ = self._red_policy.predict(obs, deterministic=self.red_deterministic)
+            action = self._perturb_action(r, action)  # control noise (both_noisy episodes), as the 1v1 opponent
             f = self.fdms[r]
             f["fcs/aileron-cmd-norm"] = float(action[0])
             f["fcs/elevator-cmd-norm"] = float(action[1])
@@ -852,17 +867,19 @@ class TeamDogfightEnv(SelfPlayDogfightEnv):
             c = self._step_cache[agent_id]
             return builder.build(own, target, c["ata_rad"], c["aa_rad"], c["dist_ft"])
         extra, friends = [], []
+        others, states = [], {}
         if not self.compat_1v1:
             others = [x for x in self.sim_agents if x != agent_id and x in self._alive and x in self.fdms]
             states = {x: read_state(self.fdms[x]) for x in others}
+        sensor = self._sensor_models[agent_id]
+        if sensor.active:  # Exp 33: noise and delay on the states, before the features and the lag history (as in 1v1)
+            own, states = sensor.apply(own, states if target is None else {**states, tgt: target})
+            target = None if target is None else states[tgt]
+        if not self.compat_1v1:
             near = sorted(others, key=lambda x: np.linalg.norm(relative_ned(own, states[x])))
             extra = [(x, states[x]) for x in near if self.team[x] != self.team[agent_id] and x != tgt][:2]
             friends = [(x, states[x]) for x in near if self.team[x] == self.team[agent_id]][:2]
-        obs = builder.build(own, target, extra, friends)
-        sensor = self._sensor_models.get(agent_id)
-        if sensor is not None and sensor.active:
-            raise NotImplementedError("sensor noise is not ported to the team env")
-        return obs
+        return builder.build(own, target, extra, friends)
 
     # ---------------------------------------------------------------- reward
     def _ecef(self, a):

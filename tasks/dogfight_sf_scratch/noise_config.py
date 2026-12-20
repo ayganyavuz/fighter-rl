@@ -52,6 +52,9 @@ class NoiseConfig:
     # the probability that the learner is noisy in a dummy episode.
     scripted_prob: float = 0.08
     scripted_noisy_prob: float = 0.625
+    # Team env (Exp 33): (clean, blue team noisy, both teams noisy), whoever flies red (the red team may change during the
+    # episode, the noise does not; scripted bots have no sensors).
+    team_mode_probs: tuple = (0.20, 0.30, 0.50)
 
     def __post_init__(self):
         self.severity_stage_steps = tuple(int(s) for s in self.severity_stage_steps)
@@ -59,6 +62,7 @@ class NoiseConfig:
         self.delay_stage_steps = tuple(int(s) for s in self.delay_stage_steps)
         self.delay_weights = tuple(float(w) for w in self.delay_weights)
         self.mode_probs = {k: tuple(float(p) for p in v) for k, v in self.mode_probs.items()}
+        self.team_mode_probs = tuple(float(p) for p in self.team_mode_probs)
         if self.ramp_steps <= 0:
             raise ValueError("ramp_steps must be > 0")
         if len(self.severity_weights) != len(self.severity_stage_steps) + 1:
@@ -73,6 +77,9 @@ class NoiseConfig:
         for group, probs in self.mode_probs.items():
             if len(probs) != 3 or abs(sum(probs) - 1.0) > 1e-6 or min(probs) < 0:
                 raise ValueError(f"mode_probs['{group}'] must be 3 probabilities summing to 1")
+        t = self.team_mode_probs
+        if len(t) != 3 or abs(sum(t) - 1.0) > 1e-6 or min(t) < 0:
+            raise ValueError("team_mode_probs must be 3 probabilities summing to 1")
         if not 0.0 <= self.scripted_prob <= 1.0 or not 0.0 <= self.scripted_noisy_prob <= 1.0:
             raise ValueError("scripted_prob / scripted_noisy_prob must be in [0, 1]")
 
@@ -180,6 +187,29 @@ def sample_episode_plan(cfg, steps, opp_group, scripted):
     return EpisodePlan(mode, opp_group, agents, wind, sev, steps)
 
 
+def sample_team_plan(cfg, steps, blue, red):
+    """The team env's episode plan: one noise level per team, shared by its aircraft (each one still draws its own biases
+    and noise), wind and turbulence level for everybody. blue / red: the agent ids."""
+    u = np.random.random()
+    clean, blue_only, _ = cfg.team_mode_probs
+    if u < clean:
+        return EpisodePlan("clean", "team", {}, (0.0, 0.0), 0, steps)
+    wind, sev = sample_environment(cfg, steps)
+    agents = dict.fromkeys(blue, sample_agent_noise(cfg, steps))
+    if u < clean + blue_only:
+        return EpisodePlan("learner_noisy", "team", agents, wind, sev, steps)
+    agents.update(dict.fromkeys(red, sample_agent_noise(cfg, steps)))
+    return EpisodePlan("both_noisy", "team", agents, wind, sev, steps)
+
+
+def team_plan_from_override(override, blue, red):
+    """plan_from_override for the team env: its "agent_1" is every blue, its "agent_2" every red."""
+    plan = plan_from_override(override)
+    sides = {"agent_1": blue, "agent_2": red}
+    plan.agents = {a: noise for side, noise in plan.agents.items() for a in sides[side]}
+    return plan
+
+
 def plan_from_override(override):
     """Fixed-level plan for evaluation. Keys:
       "agent_1" / "agent_2": dict of AgentNoise fields (missing agent = clean)
@@ -244,6 +274,13 @@ def noise_presets():
         "agent_1": {"sensor_eps": 0.1, "sensor_beta": 0.1, "delay": 2, "ctrl_bias": 0.05, "ctrl_noise": 0.05},
         "wind_sigma_kts": 10.0, "severity": 4,
     }
+    # Exp 33 (team T3 with noise): eval_train with the sensor bias halved (beta 0.05), the exp33 config's maxima
+    presets["eval_train_b05"] = {
+        "agent_1": {"sensor_eps": 0.1, "sensor_beta": 0.05, "delay": 2, "ctrl_bias": 0.05, "ctrl_noise": 0.05},
+        "wind_sigma_kts": 10.0, "severity": 4,
+    }
+    # the same on both sides (Exp 33's final evaluation; scripted bots have no sensors)
+    presets["eval_train_b05_both"] = {**presets["eval_train_b05"], "agent_2": dict(presets["eval_train_b05"]["agent_1"])}
     presets["eval_x2"] = {
         "agent_1": {"sensor_eps": 0.2, "sensor_beta": 0.2, "delay": 4, "ctrl_bias": 0.1, "ctrl_noise": 0.1},
         "wind_sigma_kts": 20.0, "severity": 6,

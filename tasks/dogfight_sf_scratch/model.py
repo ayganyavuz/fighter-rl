@@ -18,6 +18,7 @@ from sample_factory.model.actor_critic import ActorCritic
 from sample_factory.model.model_utils import model_device
 from sample_factory.utils.utils import log
 
+from tasks.dogfight_sf_scratch import anchor_kl
 from tasks.dogfight_sf_scratch.observation import team_input_columns
 from tasks.dogfight_sf_scratch.policy_net import DogfightPolicyNet, load_policy
 
@@ -72,6 +73,10 @@ class DogfightActorCritic(ActorCritic):
         _set_process_torch_threads(cfg)
         if getattr(cfg, "dogfight_count_valid_only", False):
             _count_valid_samples_only()
+        if getattr(cfg, "dogfight_anchor_policy", ""):  # Exp 33: the loss term that keeps the policy near a frozen one
+            from sample_factory.algo.learning.learner import Learner
+            anchor_kl.install(Learner, anchor_kl.AnchorKL(cfg.dogfight_anchor_policy, cfg.dogfight_anchor_coeff,
+                                                          cfg.dogfight_activation))
         obs_dim = obs_space["obs"].shape[0]
         act_dim = action_space.shape[0]
 

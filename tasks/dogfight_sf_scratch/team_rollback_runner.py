@@ -12,7 +12,8 @@ trains afresh, with --init-from a log_std-raised copy of the init policy) trains
 the step store (rollback_store); c1 (team) and c2 (1v1) evaluate the snapshot on all cores (team_rollback_eval); the engine
 (team_rollback_policy) decides; a rollback restores a stored state. At the end of a stage the state of its last accepted (or
 forced) slice is restored, the staged snapshot joins the pool, and the stage's last accepted slice is written as
-rollback_best.pt (none accepted: the stage before's, at the first stage T0 zeroed).
+rollback_best.pt (none accepted: the stage before's, at the first stage T0 zeroed). With forced_every_slice (Exp 33) the run's
+final model is final_policy.pt, its last slice, accepted or forced; rollback_best.pt is then only for reference.
 
 State in train_dir/<curriculum>/state.json after every step (a killed job continues when started again with the same
 arguments); --budget-s leaves cleanly with exit code 3 (submit it again). Log: train_dir/<curriculum>/log.jsonl.
@@ -103,7 +104,7 @@ class TeamRollbackController:
         if st["t0"] is None:
             team, v1, details = self.eval_fn(None, self.t0_spec, None, "t0")
             st["t0"] = {"team": team, "v1": v1}
-            self.engine.init_references(team, v1)
+            self.engine.init_references(team, v1, details.get("parts"))
             self.engine.start_stage(0)
             st["seed"] = self.engine.seed_of(0)
             self._save()
@@ -138,7 +139,7 @@ class TeamRollbackController:
             team, v1, details = self.eval_fn(stage, snapshot, snapshot, f"s{stage}_a{attempt:02d}_s{step:02d}")
             st["eval"] = {"team": team, "v1": v1, "details": details}
             self._save()
-        decision = self.engine.on_eval(step, st["eval"]["team"], st["eval"]["v1"])
+        decision = self.engine.on_eval(step, st["eval"]["team"], st["eval"]["v1"], st["eval"]["details"].get("parts"))
         st["pending"] = {"decision": dataclasses.asdict(decision), "step": step, "attempt": attempt}
         details = st["eval"]["details"]
         st["trained"], st["eval"] = False, None
@@ -146,7 +147,10 @@ class TeamRollbackController:
         self._record(kind="eval", stage=stage, attempt=attempt, step=step, env_steps=st.get("env_steps"),
                      decision=decision.kind, reason=decision.reason, info=decision.info, details=details)
         i = decision.info
-        self.log(f"[team_rollback] stage {stage} attempt {attempt} slice {step}: team {i['team']:.1f} (ref {i['team_ref']:.1f}), "
+        if "team_noisy" in i:
+            self.log(f"[team_rollback]   clean / noisy: team {i['team_clean']:.1f} / {i['team_noisy']:.1f}, "
+                     f"1v1 {i['v1_clean']:.1f} / {i['v1_noisy']:.1f}")
+        self.log(f"[team_rollback] stage {stage} attempt {attempt} slice {step}: team {i['team']:.1f} (ref {i['team_ref']:.1f}, floor {i['team_floor']:.1f}), "
                  f"1v1 {i['v1']:.1f} (floor {i['v1_floor']:.1f}) -> {decision.kind}: {decision.reason}")
 
     def _apply(self):
@@ -179,6 +183,15 @@ class TeamRollbackController:
         self._save()
 
 
+def write_final(run_dir, attempt, step):
+    """final_policy.pt = the snapshot of the run's last slice, from the attempt the engine chose, accepted or forced (Exp 33).
+    train.py writes the file after every attempt, so without this it would hold the last one trained, maybe a worse one."""
+    final = os.path.join(run_dir, "final_policy.pt")
+    shutil.copy2(store.snapshot_path(run_dir, attempt, step), final)
+    print(f"[team_rollback] {final} = the last slice ({step}), attempt {attempt}", flush=True)
+    return final
+
+
 # ---------------------------------------------------------------------- the real train / eval / restore
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -196,7 +209,7 @@ def main():
     args = ap.parse_args()
 
     from tasks.dogfight_sf_scratch.experiment_config import TEAM_ROLLBACK_DEFAULTS, load_experiment_config
-    from tasks.dogfight_sf_scratch.team_rollback_eval import run_c1, run_c2
+    from tasks.dogfight_sf_scratch.team_rollback_eval import combine, run_c1, run_c2
 
     cfgs = [load_experiment_config(c, eval_only=False) if i == 0 else None for i, c in enumerate(args.configs)]
     first = cfgs[0]
@@ -204,7 +217,9 @@ def main():
         raise SystemExit(f"{args.configs[0]} has no team_rollback block")
     r = {**TEAM_ROLLBACK_DEFAULTS, **first.team_rollback}
     params = TeamRollbackParams(slices=r["slices"], max_rollbacks=r["max_rollbacks"], deltas=tuple(r["deltas"]),
-                                top_k=r["top_k"], max_v1_drop=r["max_v1_drop"], base_seed=args.seed)
+                                top_k=r["top_k"], max_v1_drop=r["max_v1_drop"], base_seed=args.seed,
+                                forced_every_slice=r["forced_every_slice"], team_drop=r["team_drop"], noisy_drop=r["noisy_drop"],
+                                clean_drop=r["clean_drop"])
     run_dirs = [os.path.join(args.train_dir, os.path.splitext(os.path.basename(c))[0]) for c in args.configs]
     cur_dir = os.path.join(args.train_dir, args.curriculum)
     eval_dir = os.path.join(cur_dir, "eval")
@@ -230,10 +245,18 @@ def main():
     def eval_fn(stage, spec, path, tag):
         cfg = first if stage is None else cfg_of(stage)
         config = args.configs[0] if stage is None else args.configs[stage]
-        team, team_detail = run_c1(config, spec, r["c1"], cfg.team.get("ic_mix") or {"formation": 1.0}, eval_dir, tag,
-                                   args.eval_procs)
-        v1, v1_detail = run_c2(path or r["t0_policy"], r["c2"], eval_dir, tag, args.eval_procs)
-        return team, v1, {"c1": team_detail, "c2": v1_detail}
+
+        def both(tag, noise):
+            team, team_detail = run_c1(config, spec, r["c1"], cfg.team.get("ic_mix") or {"formation": 1.0}, eval_dir, tag,
+                                       args.eval_procs, noise)
+            v1, v1_detail = run_c2(path or r["t0_policy"], r["c2"], eval_dir, tag, args.eval_procs, noise)
+            return team, v1, {"c1": team_detail, "c2": v1_detail}
+
+        team, v1, details = both(tag, None)
+        if r["noise_preset"]:  # Exp 33: the same evaluations at a fixed noise level (not the ramp's: scores stay comparable)
+            team_n, v1_n, details["noisy"] = both(f"{tag}_noisy", r["noise_preset"])
+            team, v1, details["parts"] = combine((team, v1), (team_n, v1_n))
+        return team, v1, details
 
     def restore_fn(stage, attempt, step, delta):
         store.restore(run_dirs[stage], attempt, step, delta, r["log_std_cap"])
@@ -253,6 +276,8 @@ def main():
             store.restore(run_dir, attempt, step, 0.0, r["log_std_cap"])
             for name in os.listdir(store.staging_dir(run_dir)):
                 os.replace(os.path.join(store.staging_dir(run_dir), name), os.path.join(store.pool_dir(run_dir), name))
+            if r["forced_every_slice"]:
+                write_final(run_dir, attempt, step)
         best_out = os.path.join(run_dir, "rollback_best.pt")
         out = engine.output()  # the last accepted slice (not the highest team score: the luckiest of noisy measurements)
         if out is not None:
@@ -261,6 +286,9 @@ def main():
         elif stage > 0:
             shutil.copy2(os.path.join(run_dirs[stage - 1], "rollback_best.pt"), best_out)
             source = "the stage before (nothing accepted)"
+        elif not r["t0_zero"]:
+            shutil.copy2(r["t0_policy"], best_out)
+            source = "the start policy (nothing accepted)"
         else:
             from tasks.dogfight_sf_scratch.observation import DEFAULT_LAGS
             from tasks.dogfight_sf_scratch.policy_net import load_policy
@@ -268,14 +296,14 @@ def main():
             team_start_policy(load_policy(r["t0_policy"]), cfg_of(stage).temporal_stack_lags or DEFAULT_LAGS).save_pt(best_out)
             source = "T0 zeroed (nothing accepted)"
         _write_json(os.path.join(run_dir, "rollback_summary.json"),
-                    {"best": None if out is None else dataclasses.asdict(out), "best_source": source,
+                    {"best": None if out is None else dataclasses.asdict(out), "best_source": source, "last": [attempt, step],
                      "best_team": None if engine.best is None else dataclasses.asdict(engine.best),
                      "accepted": [dataclasses.asdict(s) for s in engine.accepted], "team_reference": engine.team_reference(),
                      "v1_reference": engine.v1_reference()})
         print(f"[team_rollback] stage {stage} done: rollback_best.pt = {source}", flush=True)
 
     controller = TeamRollbackController(cur_dir, run_dirs, params, train_fn, eval_fn, restore_fn, reset_fn, finish_fn,
-                                        t0_spec=r["t0_policy"] + ":zero", budget_s=args.budget_s,
+                                        t0_spec=r["t0_policy"] + (":zero" if r["t0_zero"] else ""), budget_s=args.budget_s,
                                         log=lambda m: print(m, flush=True))
     sys.exit(controller.run())
 

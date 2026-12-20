@@ -38,7 +38,7 @@ from sample_factory.algo.learning.learner import Learner
 from tasks.dogfight_sf_scratch.bot_eval import BotEvalObserver, EarlyExitObserver, run_final_eval
 from tasks.dogfight_sf_scratch.league import (LeagueSnapshotObserver, NoiseProgressObserver, export_checkpoint,
                                               export_latest_checkpoint)
-from tasks.dogfight_sf_scratch.rollback_store import checkpoint_env_steps
+from tasks.dogfight_sf_scratch.rollback_store import checkpoint_dir, checkpoint_env_steps, latest_checkpoint
 from tasks.dogfight_sf_scratch.noise_wiring import progress_path, seed_legacy_opponents, write_progress
 from tasks.dogfight_sf_scratch.model import register_dogfight_model
 from tasks.dogfight_sf_scratch.pfsp_gate import PfspGate
@@ -120,6 +120,8 @@ def add_dogfight_args(parser):
     p.add_argument("--dogfight_config", type=str, required=True, help="experiment YAML (name or path)")
     p.add_argument("--dogfight_pool_dir", type=str, default="", help="league opponent pool dir")
     p.add_argument("--dogfight_init_policy", type=str, default="", help="SB3 .zip or DogfightPolicyNet .pt")
+    p.add_argument("--dogfight_anchor_policy", type=str, default="", help="anchor_kl.py: the frozen policy")
+    p.add_argument("--dogfight_anchor_coeff", type=float, default=0.0)
     p.add_argument("--dogfight_reset_log_std", type=float, default=None)
     p.add_argument("--dogfight_activation", type=str, default="relu")
     p.add_argument("--dogfight_pi_layers", type=int, nargs="*", default=[256, 128, 64])
@@ -187,6 +189,8 @@ def build_sf_argv(cfg, args, experiment, train_dir, pool_dir):
         argv.append(f"--dogfight_init_policy={cfg.init_from_checkpoint}")
     if cfg.reset_log_std is not None:
         argv.append(f"--dogfight_reset_log_std={cfg.reset_log_std}")
+    if cfg.anchor_kl is not None:
+        argv += [f"--dogfight_anchor_policy={cfg.anchor_kl['policy']}", f"--dogfight_anchor_coeff={cfg.anchor_kl['coeff']}"]
     if cfg.team is not None:
         argv.append("--dogfight_count_valid_only=True")
     if cfg.team is not None and cfg.init_from_checkpoint:
@@ -309,6 +313,8 @@ def main():
             raise SystemExit(f"--resume: {pool_dir} has no snap_000000000000.pt (nothing to resume)")
         gate.load_state()
         staged = gate.submit_staged()
+        if cfg.noise is not None:  # a rollback restored an earlier checkpoint: the ramp goes back with it from the first episode
+            write_progress(progress_path(pool_dir), checkpoint_env_steps(latest_checkpoint(checkpoint_dir(run_dir))))
         print(f"resume: {len(gate.members)} pool members, staged snapshots submitted to the gate: {staged}")
     elif cfg.league:
         # Seed the pool with the warm-start policy as-is (reset_log_std only

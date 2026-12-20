@@ -181,6 +181,10 @@ class TeamDogfightSFEnv(gym.Env):
             for key in ("win", "loss", "draw"):
                 out[f"team/ic_{ic}_{key}"] = float(outcome == key)
         out["team/mutual_kills"] = float(st.get("mutual_kills", 0))
+        plan = self._env._noise_plan  # Exp 33: noise runs only
+        if plan is not None:
+            for key in ("win", "loss", "draw"):
+                out[f"team/noise_{plan.mode}_{key}"] = float(outcome == key)
         return out
 
     def close(self):

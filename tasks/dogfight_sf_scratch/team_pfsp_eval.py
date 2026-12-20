@@ -3,7 +3,8 @@
     python -m tasks.dogfight_sf_scratch.team_pfsp_eval run --spec SPEC.json --out R.jsonl [--workers 16]
 
 Spec: {"config": team experiment yaml, "seed": int, "jobs": [{"target": label, "target_spec": blue spec, "opponent": label,
-"red_spec": red spec, "scenario": "2v2", "kind": "formation", "episodes": n}, ...]}. Specs as eval_team.py: a blue
+"red_spec": red spec, "scenario": "2v2", "kind": "formation", "episodes": n}, ...], "noise": preset name (optional,
+noise_config.noise_presets(): the same starts with noise)}. Specs as eval_team.py: a blue
 "path[:zero]", a red "path" (a 1v1 policy, team inputs zeroed), "path:team" (team-trained, as it is) or "bots=<set>".
 Every job is one eval_team.run_cell: deterministic blues and reds, the config's rules at its evaluation collision radius,
 the starts seeded from (seed, scenario, start kind, episode) so every target and opponent meets the same starts.
@@ -19,7 +20,7 @@ def build_tasks(spec):
     """[(run_cell task, job)], the biggest jobs first (they balance the workers best)."""
     jobs = sorted((j for j in spec["jobs"] if j["episodes"] > 0), key=lambda j: -j["episodes"])
     return [((spec["config"], j["target_spec"], j["red_spec"], j["scenario"], j["kind"], int(j["episodes"]),
-              int(spec["seed"])), j) for j in jobs]
+              int(spec["seed"]), *((False, spec["noise"]) if spec.get("noise") else ())), j) for j in jobs]
 
 
 def run(spec, out_path, workers):

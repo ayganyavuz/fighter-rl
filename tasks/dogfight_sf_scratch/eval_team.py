@@ -29,6 +29,7 @@ import numpy as np
 import torch
 
 from tasks.dogfight_sf_scratch.experiment_config import load_experiment_config
+from tasks.dogfight_sf_scratch.noise_config import noise_presets
 from tasks.dogfight_sf_scratch.observation import DEFAULT_LAGS, nose_ned, read_state, relative_ned
 from tasks.dogfight_sf_scratch.policy_net import load_policy
 from tasks.dogfight_sf_scratch.team_dogfight import TeamDogfightEnv, team_start_policy
@@ -45,7 +46,7 @@ STATS = ("blue_kills", "red_kills", "blue_lost", "red_lost", "friendly_collision
 LOG_STEPS = 60  # --collision-log: the last 4 s of every same-team pair before a friendly collision
 
 
-def make_env(cfg, scenario, kind, red):
+def make_env(cfg, scenario, kind, red, noise=None):
     nb, nr = (int(x) for x in scenario.split("v"))
     t = cfg.team
     kw = dict(reward_weights=cfg.reward_weights, offensive_gate_outer_ft=cfg.offensive_gate_outer_ft,
@@ -63,7 +64,8 @@ def make_env(cfg, scenario, kind, red):
               time_penalty_ratio=t.get("time_penalty_ratio", False), ic_mix={kind: 1.0}, ic_noise=t.get("ic_noise"),
               energy_advantage=t.get("energy_advantage"), red_deterministic=True,
               shared_damage=t.get("shared_damage", False), offtarget_wez=t.get("offtarget_wez", 0.0),
-              danger_others=t.get("danger_others", 0.0), proximity_others=t.get("proximity_others", 0.0))
+              danger_others=t.get("danger_others", 0.0), proximity_others=t.get("proximity_others", 0.0),
+              noise_override=None if noise in (None, "clean") else dict(noise_presets()[noise]))
     if red.startswith("bots="):
         behaviors = BOT_SETS.get(red[5:], red[5:].split(","))
         return TeamDogfightEnv(n_blue=nb, n_red=nr, red_mix={"bots": 1.0}, scripted_behaviors=behaviors, **kw)
@@ -111,9 +113,10 @@ def _pair_row(env, a, b, prev):
 def run_cell(task):
     config, target, red, scenario, kind, n, seed = task[:7]
     log = len(task) > 7 and task[7]
+    noise = task[8] if len(task) > 8 else None  # a noise_config.noise_presets() name (blue sensors / controls, everybody's wind)
     torch.set_num_threads(1)
     cfg = load_experiment_config(config)
-    env = make_env(cfg, scenario, kind, red)
+    env = make_env(cfg, scenario, kind, red, noise)
     pol = blue_policy(target, cfg.temporal_stack_lags or DEFAULT_LAGS)
     nb, nr = env.n_blue, env.n_red
     outcomes, sums, lens, events = Counter(), Counter(), [], []
@@ -122,6 +125,8 @@ def run_cell(task):
         s = zlib.crc32(f"{seed}|{scenario}|{kind}|{ep}".encode()) & 0x7FFFFFFF
         np.random.seed(s)
         torch.manual_seed(s)
+        if env._noise_override is not None:
+            env._noise_override["seed"] = s  # the wind from its own generator: the starts stay those of the clean run
         obs, _ = env.reset()
         steps = 0
         hist = {}  # (a, b) -> recent rows
@@ -161,6 +166,8 @@ def run_cell(task):
     out = {"target": target, "red": red, "scenario": scenario, "kind": kind, "n": n, "outcomes": dict(outcomes),
            "sums": dict(sums), "mean_s": float(np.mean(lens)), "red_coll_episodes": red_coll_episodes,
            "red_coll_wins": int(red_coll_wins)}
+    if noise is not None:
+        out["noise"] = noise
     if log:
         out["collision_events"] = events
     return out
@@ -171,7 +178,7 @@ def cmd_run(args):
     reds = dict(s.split("=", 1) if not s.startswith("bots=") else (s, s) for s in args.reds)
     scenarios = args.scenarios or SCENARIOS
     parse_scenarios({s: 1.0 for s in scenarios}, MAX_SIDE, MAX_SIDE)  # validates the sizes
-    tasks = [(args.config, tp, rp, sc, k, args.episodes, args.seed, args.collision_log)
+    tasks = [(args.config, tp, rp, sc, k, args.episodes, args.seed, args.collision_log, args.noise)
              for tp in targets.values() for rp in reds.values() for sc in scenarios for k in START_KINDS
              if not (k == "pincer" and sc == "1v1")]
     labels = {v: k for k, v in targets.items()}
@@ -289,6 +296,7 @@ def main():
     r.add_argument("--seed", type=int, default=20261026)
     r.add_argument("--procs", type=int, default=os.cpu_count())
     r.add_argument("--out", required=True)
+    r.add_argument("--noise", default=None, help="a noise_config.noise_presets() name, e.g. eval_train_b05 (same starts)")
     r.add_argument("--collision-log", action="store_true", help="keep the last 4 s of every blue-blue collision")
     p = sub.add_parser("report")
     p.add_argument("--results", required=True)

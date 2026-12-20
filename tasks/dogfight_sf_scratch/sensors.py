@@ -257,3 +257,46 @@ class StateSensorModel:
             v = np.linalg.norm(v) * u / np.linalg.norm(u)
         out["v_ned"] = v
         return out
+
+
+class TeamSensorModel:
+    """The sensors of one aircraft in the team env (Exp 33): StateSensorModel with any number of aircraft in view.
+
+    The own-aircraft errors are one StateSensorModel; every other aircraft (target, extra enemies, friends) has its own one
+    for the measurement errors, created when it is first seen and kept for the episode, so a change of target does not
+    redraw them. One delay for everything. `history` keeps the measured states of the last steps: after a change of target
+    the observation history is rebuilt from what was measured, never from the true states. Inactive (identity, no RNG
+    draws) until `reset` gets a non-zero value; `apply` exactly once per step."""
+
+    def __init__(self, history=1):
+        self.history = deque(maxlen=int(history))
+        self.reset(0.0, 0.0, 0)
+
+    def reset(self, eps, beta, delay):
+        self.eps, self.beta, self.delay = float(eps), float(beta), int(delay)
+        self.active = self.eps > 0.0 or self.beta > 0.0 or self.delay > 0
+        self._buf = deque(maxlen=self.delay + 1)
+        self._own_model = self._model()
+        self._seen = {}
+        self.history.clear()
+
+    def _model(self):
+        model = StateSensorModel()
+        if self.eps > 0.0 or self.beta > 0.0:
+            model.reset(self.eps, self.beta, 0)  # the delay is applied here, to all of them together
+        return model
+
+    def apply(self, own, others):
+        """own: read_state dict, others: {aircraft id: read_state dict}. Returns the measured (own, others)."""
+        if not self.active:
+            return own, others
+        self._buf.append((own, others))
+        own_d, others_d = self._buf[0]
+        own_n = self._own_model._own(own_d, own)
+        others_n = {}
+        for key, state in others.items():
+            if key not in self._seen:
+                self._seen[key] = self._model()
+            others_n[key] = self._seen[key]._target(own_d, others_d.get(key, state), own_n)
+        self.history.append((own_n, others_n))
+        return own_n, others_n

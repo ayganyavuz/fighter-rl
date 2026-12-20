@@ -189,7 +189,7 @@ def test_zero_team_inputs_setting():
 
     configs = Path(__file__).parent / "configs"
     teams = {p.stem: yaml.safe_load(p.read_text(encoding="utf-8")).get("team") for p in configs.glob("*.yaml")
-             if not p.stem.startswith(("exp28_", "exp29_"))}  # Exp 28 / 29: test_exp28_team.py, test_exp29_team.py
+             if not p.stem.startswith(("exp28_", "exp29_", "exp33_"))}  # test_exp28_team.py, test_exp29_team.py, test_exp33_noise.py
     assert {name: team_zeroes_inputs(team) for name, team in teams.items() if team} == {
         "exp22_team": True, "exp25_team_t1": True, "exp25_team_t2": False, "exp25_team_t3": False,
         "exp25_team_t4": False}

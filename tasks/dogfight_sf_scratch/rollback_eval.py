@@ -66,8 +66,9 @@ def rollback_score(cells, groups=None):
     return sum(r["weight"] * (r["win"] - r["timeout"]) for r in rates.values()) / total, rates
 
 
-def eval_command(config, snapshot_path, start_path, out_json, episodes, procs, holdouts=None):
-    """holdouts = {label: policy path} of the held-out RL opponents (none: the Exp 24.8 opponents)."""
+def eval_command(config, snapshot_path, start_path, out_json, episodes, procs, holdouts=None, noise=None):
+    """holdouts = {label: policy path} of the held-out RL opponents (none: the Exp 24.8 opponents).
+    noise: a noise_config.noise_presets() name (the snapshot's sensors / controls, wind and turbulence for both)."""
     holdouts = holdouts or {}
     return [
         sys.executable, "-m", "tasks.dogfight_sf_scratch.eval_matchups",
@@ -76,5 +77,5 @@ def eval_command(config, snapshot_path, start_path, out_json, episodes, procs, h
         "--only-bots", "pure_pursuit", "lead_pursuit", "--no-self",
         "--episodes", str(episodes), "--procs", str(procs), "--seed", str(EVAL_SEED), "--paired",
         "--collision-radius-ft", "50", *[a for cell in skipped_cells(holdouts) for a in ("--skip-cell", cell)],
-        "--out", out_json,
+        *(["--noise-levels", noise] if noise else []), "--out", out_json,
     ]

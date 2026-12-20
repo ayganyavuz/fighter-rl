@@ -5,7 +5,7 @@ import torch
 import yaml
 
 from tasks.dogfight_sf_scratch.dogfight import SelfPlayDogfightEnv
-from tasks.dogfight_sf_scratch.noise_config import NoiseConfig
+from tasks.dogfight_sf_scratch.noise_config import NoiseConfig, noise_presets
 
 CONFIG_DIR = Path(__file__).parent / "configs"
 
@@ -20,7 +20,12 @@ TEAM_PFSP_DEFAULTS = dict(mix_bot=0.5, bot_floor=0.02, power=2.0, floor=0.02, ep
 TEAM_PFSP_KEYS = tuple(TEAM_PFSP_DEFAULTS) + ("workers",)
 # Exp 29 team rollback (team_rollback_policy.py / team_rollback_runner.py, TEAM_CHANGES_EXP28.md section 9)
 TEAM_ROLLBACK_DEFAULTS = dict(slices=5, max_rollbacks=3, deltas=[0.0, 0.2, 0.4], top_k=3, max_v1_drop=5.0,
-                              log_std_cap=-0.6, t0_policy=None, c1=None, c2=None)
+                              log_std_cap=-0.6, t0_policy=None, c1=None, c2=None,
+                              t0_zero=True,  # false: t0_policy is team-trained, evaluated as it is (Exp 33)
+                              # Exp 33 (team_rollback_policy.py): also evaluate at this fixed noise level and judge the means
+                              noise_preset=None, noisy_drop=None, clean_drop=None, forced_every_slice=False,
+                              team_drop=0.0)
+ANCHOR_KL_KEYS = ("policy", "coeff")
 # Sliced rollback training (rollback_policy.py / rollback_runner.py, Exp 24.8, ROLLBACK_DESIGN.md); the rules are
 # rollback_policy.RollbackParams, the rest is the controller's: max_total_steps (env steps of all attempts together),
 # eval_episodes (per opponent x start set), eval_config (the evaluation rules, as Eval X3), log_std_cap
@@ -202,6 +207,9 @@ class DogfightExperimentConfig:
     # (red_anchor_paths, red_mix, team_kill_share, team_death_share, team_win_bonus,
     # episode_time_s, retarget_s, target_mix). None = 1v1 (DogfightSFEnv). Needs league and v2 rules.
     team: dict | None = None
+    # Exp 33 (anchor_kl.py): keeps a fine-tuning run near a frozen policy: the loss gets coeff * KL(policy || learner) on the
+    # learner's own observations. Keys: policy (path), coeff (> 0). None = off.
+    anchor_kl: dict | None = None
     notes: str = ""
 
     def eval_radius_ft(self):
@@ -386,8 +394,8 @@ class DogfightExperimentConfig:
                     raise ValueError(f"team.{key} must be true or false")
             if self.team.get("pool_history") and (self.pfsp is None or self.team.get("red_history")):
                 raise ValueError("team.pool_history needs the pfsp league and no red_history")
-            if not self.league or self.engagement_rules != "v2" or self.noise is not None:
-                raise ValueError("team needs league, engagement_rules v2 and no noise")
+            if not self.league or self.engagement_rules != "v2":
+                raise ValueError("team needs league and engagement_rules v2")
             for key in ("red_anchor_paths", "red_team_anchor_paths", "red_single_anchor_paths"):
                 for path in self.team.get(key, []):
                     if not Path(path).exists():
@@ -401,9 +409,18 @@ class DogfightExperimentConfig:
                 raise ValueError("team_rollback needs team and the pfsp league")
             r = {**TEAM_ROLLBACK_DEFAULTS, **self.team_rollback}
             if r["slices"] < 1 or r["max_rollbacks"] < 1 or len(r["deltas"]) < r["max_rollbacks"] or r["top_k"] < 1 \
-                    or r["max_v1_drop"] < 0 or r["log_std_cap"] >= 0:
-                raise ValueError("team_rollback: slices, max_rollbacks, top_k >= 1, deltas per rollback, max_v1_drop >= 0, "
+                    or r["max_v1_drop"] < 0 or r["team_drop"] < 0 or r["log_std_cap"] >= 0:
+                raise ValueError("team_rollback: slices, max_rollbacks, top_k >= 1, deltas per rollback, max_v1_drop, team_drop >= 0, "
                                  "log_std_cap < 0")
+            if not isinstance(r["t0_zero"], bool) or not isinstance(r["forced_every_slice"], bool):
+                raise ValueError("team_rollback: t0_zero and forced_every_slice must be true or false")
+            if r["noise_preset"] is None:
+                if r["noisy_drop"] is not None or r["clean_drop"] is not None:
+                    raise ValueError("team_rollback: noisy_drop / clean_drop need noise_preset")
+            elif noise_presets().get(r["noise_preset"]) is None:
+                raise ValueError(f"team_rollback.noise_preset '{r['noise_preset']}' is not a noise level of noise_presets()")
+            if any(r[k] is not None and r[k] < 0 for k in ("noisy_drop", "clean_drop")):
+                raise ValueError("team_rollback: noisy_drop and clean_drop >= 0")
             if not r["t0_policy"] or not isinstance(r["c1"], dict) or not isinstance(r["c2"], dict):
                 raise ValueError("team_rollback: t0_policy, c1 and c2 are needed")
             if set(r["c1"]) - {"reds", "scenarios", "episodes", "outnumbering_loss"} or not r["c1"].get("reds") \
@@ -417,6 +434,11 @@ class DogfightExperimentConfig:
             for path in paths:
                 if not Path(path).exists():
                     raise FileNotFoundError(f"team_rollback: '{path}' does not exist")
+        if self.anchor_kl is not None:
+            if set(self.anchor_kl) != set(ANCHOR_KL_KEYS) or not float(self.anchor_kl["coeff"]) > 0.0:
+                raise ValueError(f"anchor_kl: keys {ANCHOR_KL_KEYS}, coeff > 0")
+            if not Path(self.anchor_kl["policy"]).exists():
+                raise FileNotFoundError(f"anchor_kl.policy '{self.anchor_kl['policy']}' does not exist")
         if self.reset_log_std is not None:
             if not self.init_from_checkpoint:
                 raise ValueError(
@@ -457,7 +479,7 @@ def load_experiment_config(name_or_path: str, eval_only: bool = False) -> Dogfig
     raw["activation_fn"] = ACTIVATIONS[raw["activation_fn"]]
     if eval_only:
         for key in ("init_from_checkpoint", "league", "symmetric_wez", "reset_log_std", "league_extra_seeds", "team",
-                    "noise", "pool_gate", "pfsp", "switching", "rollback", "team_rollback"):
+                    "noise", "pool_gate", "pfsp", "switching", "rollback", "team_rollback", "anchor_kl"):
             raw.pop(key, None)
     return DogfightExperimentConfig(**raw)
 

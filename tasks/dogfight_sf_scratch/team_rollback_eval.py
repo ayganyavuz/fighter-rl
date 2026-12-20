@@ -8,6 +8,9 @@ of the three groups' means (each group's scenarios equally weighted).
 
 c2, the 1v1 score: the 1v1 rollback evaluation of the 1v1 runs (rollback_eval.py) on the slice's policy: held-out 1v1
 opponents, the Stage 1.2 start policy and the two pursuit bots, defensive starts weighted.
+
+Exp 33 (noise_preset): both a second time under a fixed noise level, on the same starts; `combine` gives the scores the rules
+use (the means of clean and noisy) and the four parts.
 """
 from __future__ import annotations
 
@@ -54,12 +57,18 @@ def c1_score(lines, outnumbering_loss=True):
     return sum(means.values()) / len(means), {"scenarios": scores, "groups": means}
 
 
-def run_c1(config, target_spec, c1, ic_mix, out_dir, tag, procs):
+def combine(clean, noisy):
+    """(team, v1) scores without and with noise -> (mean team, mean v1, the four parts)."""
+    parts = {"team_clean": clean[0], "team_noisy": noisy[0], "v1_clean": clean[1], "v1_noisy": noisy[1]}
+    return (clean[0] + noisy[0]) / 2.0, (clean[1] + noisy[1]) / 2.0, parts
+
+
+def run_c1(config, target_spec, c1, ic_mix, out_dir, tag, procs, noise=None):
     os.makedirs(out_dir, exist_ok=True)
     spec_path, out_path = os.path.join(out_dir, f"{tag}_c1.json"), os.path.join(out_dir, f"{tag}_c1.jsonl")
     jobs = c1_jobs(target_spec, c1["reds"], c1["scenarios"], c1.get("episodes", 10), ic_mix)
     with open(spec_path, "w", encoding="utf-8") as f:
-        json.dump({"config": config, "seed": C1_SEED, "jobs": jobs}, f, indent=1)
+        json.dump({"config": config, "seed": C1_SEED, "jobs": jobs, **({"noise": noise} if noise else {})}, f, indent=1)
     subprocess.run(team_pfsp_eval.command(spec_path, out_path, procs), check=True)
     lines = team_pfsp_eval.read_results(out_path)
     if sum(r["n"] for r in lines) < sum(j["episodes"] for j in jobs):
@@ -67,7 +76,7 @@ def run_c1(config, target_spec, c1, ic_mix, out_dir, tag, procs):
     return c1_score(lines, c1.get("outnumbering_loss", True))
 
 
-def run_c2(policy_path, c2, out_dir, tag, procs):
+def run_c2(policy_path, c2, out_dir, tag, procs, noise=None):
     os.makedirs(out_dir, exist_ok=True)
     out = os.path.join(out_dir, f"{tag}_c2.json")
     holdouts = dict(c2.get("holdouts", {}))
@@ -75,7 +84,7 @@ def run_c2(policy_path, c2, out_dir, tag, procs):
     target = os.path.join(out_dir, f"{tag}_policy.pt")
     shutil.copy2(policy_path, target)
     subprocess.run(rollback_eval.eval_command(c2["eval_config"], target, c2["start"], out, c2.get("episodes", 150),
-                                              procs, holdouts), check=True)
+                                              procs, holdouts, noise), check=True)
     with open(out, encoding="utf-8") as f:
         cells = json.load(f)["cells"]
     return rollback_eval.rollback_score(cells, rollback_eval.build_groups(list(holdouts), c2.get("defensive_weight", 1.5)))

@@ -3682,6 +3682,125 @@ Disproved if Exp 27 does not beat Exp 26's transformer against `T4` / `T3`, if b
 
 **Evaluation plan:** deterministic `eval_team` on paired starts (1v1-10v10) comparing Rule-based T4, Exp 26 Transformer, Exp 26 DeepSets, and Exp 27 DETR-Nav (plus Exp 27 with Navigation masked out as an ablation) across team-aware reds (`T4`, `T3`, `E22@100M`) and separately against blind reds (`E24.3@50M`, `bots`), reporting win rate, blue/red friendly collisions, `nav_share`, and `target_switch_rate`.
 
+### Exp 32: League-trained DETR commander with observation history (`exp32_league_detr_s0`)
+
+**Result.** With the frozen E29 T3 pilot used in training, the final commander won **164/180 (91.1%)** against three fixed teams. Hungarian won 154/180 with the same pilot. Disabling navigation at inference reduced final to 157/180. The pilot matters: with E25 T4, final won 145/180 and Hungarian won 150/180. The ranking therefore depends on which pilot executes the commands.
+
+**Training run.** UHEM job `600601`, seed 0, [Exp 32 configuration](tasks/dogfight_sf_scratch/commander/configs/exp32_league_detr.yaml). The commander chooses a target or a Dubins navigation goal per live aircraft every 15 pilot steps (1 Hz). The shared 15 Hz engagement policy stays frozen. Compared with Exp 27, the commander uses three observation frames (current, 3 s and 6 s ago), 52 features per aircraft, 24 friendly-friendly and 48 friendly-candidate features, width 128 and eight heads. The model has two encoder and three decoder layers.
+
+- Training used `exp29_team_t3`, commander starts, symmetric red lag and a league of 60% self-play, 20% Hungarian, 15% nearest and 5% rule. Once more than three snapshots were available, half the self-play draws sampled from the latest three.
+- PPO used 16,384 decisions per update (256 environments x 64), batch 4,096, four epochs, learning rate 0.0003, gamma 0.995, GAE 0.95 and entropy coefficient 0.003.
+- Commander reward weights were +1 per red loss, -1.1 per blue loss, -0.5 per blue friendly collision, +2 for winning, -2 for losing and -1 for timeout, with team time penalty enabled and formation weight 0.30. The pilot's shaping rewards belong to its earlier training.
+- Checkpoint decisions from the evaluation files: **5M** 5,029,888 (snapshot), **10M** 10,027,008 (milestone), **best** 14,778,368 (`best_training.pt`, weighted training results against fixed opponents), **final** 20,021,248 (`commander_final.pt`). The separate 20M milestone was excluded. Best was selected during training, before these tests.
+
+**Paired evaluation.** Both runs used the local `commander_cp/eval_yavuz.py vs-fixed` wrapper around [eval_commander.py](tasks/dogfight_sf_scratch/commander/eval_commander.py). The wrapper forced `formation_style="tactical"` and copied each red checkpoint into a temporary one-snapshot pool on Windows. Reproducing these results requires that start style. The default commander starts use a different NAV control setting.
+
+- Both runs used `--env-config exp25_team_t1 --episodes 6 --decision-steps 15 --obs-noise 0 --no-symmetric-red-lag --seed 20261217 --procs 4`. Only the blue pilot and the list of commanders changed between runs.
+- Red teams were T4 (`e25_t4_final.pt`), T3 (`e25_t3_final.pt`) and E22 (`e22_100M.pt`), all in team mode. Each commander faced 3 opponents x 10 scenarios x 6 seeds = **180 starts**. All 13 rows share the same 180 unique (red, scenario, seed) keys. The two tests total **2,340 episodes**, excluding the four-episode smoke test.
+- Each row includes 108 even starts, 54 outnumbered (2v3, 3v4, 4v6) and 18 with a numerical advantage (4v3). Large means either side exceeds six aircraft (36 starts). Each red column covers 60 starts and each scenario column covers 18.
+- Clean wins exclude red friendly collisions. bLost and rLost average the per-episode loss fractions. Exch divides total red losses by total blue losses. bFC/ep counts blue friendly collisions per episode. NAV and Sw report mean navigation and target-switch percentages. Latency is local decision time. TO is a timeout flag, so win, loss and TO need not add to 100%.
+
+#### Test 1: E25 T4 transfer (e25_t4_final.pt, 1,080 episodes)
+
+Local records: `commander_cp/exp32_vs_yavuz.json` and `exp32_vs_yavuz.md`.
+
+**Overall and regime summary**
+
+| Commander | Win% | CleanW% | Loss% | TO% | Even W% | Outnum'd W% | Outnum'g W% | Small(<=6) | Large(>6) | bLost% | rLost% | Exch | bFC/ep | Nav% | Sw% | ms |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| **rule_nearest** | **73.9** | 73.3 | 24.4 | 1.7 | 86.1 | 42.6 | 94.4 | 67.4 | 100.0 | 40.2 | 83.1 | 2.69 | 0.072 | 0.0 | 2.9 | 0.15 |
+| **hungarian** | **83.3** | 80.6 | 16.1 | 0.6 | 93.5 | 57.4 | 100.0 | 79.2 | 100.0 | 31.9 | 88.6 | 3.59 | 0.006 | 0.0 | 1.9 | 0.48 |
+| **exp32_5M** | **59.4** | 57.2 | 40.0 | 0.6 | 67.6 | 33.3 | 88.9 | 59.7 | 58.3 | 55.2 | 77.8 | 1.43 | 0.000 | 7.6 | 19.3 | 8.35 |
+| **exp32_10M** | **79.4** | 77.2 | 20.6 | 0.0 | 85.2 | 61.1 | 100.0 | 75.7 | 94.4 | 35.5 | 86.8 | 3.09 | 0.000 | 10.5 | 13.3 | 9.20 |
+| **exp32_best** | **81.1** | 81.1 | 18.9 | 0.0 | 91.7 | 55.6 | 94.4 | 76.4 | 100.0 | 31.5 | 88.9 | 3.63 | 0.022 | 13.3 | 10.0 | 9.35 |
+| **exp32_final** | **80.6** | 76.7 | 19.4 | 0.0 | 91.7 | 51.9 | 100.0 | 75.7 | 100.0 | 32.2 | 86.5 | 3.54 | 0.006 | 18.7 | 13.1 | 9.31 |
+
+**Win rate by red team (blue friendly collisions per episode in parentheses)**
+
+| Commander | T4 | T3 | E22 |
+|---|---:|---:|---:|
+| **rule_nearest** | 70.0 (0.18fc) | 66.7 (0.02fc) | 85.0 (0.02fc) |
+| **hungarian** | 81.7 (0.02fc) | 80.0 (0.00fc) | 88.3 (0.00fc) |
+| **exp32_5M** | 41.7 (0.00fc) | 51.7 (0.00fc) | 85.0 (0.00fc) |
+| **exp32_10M** | 73.3 (0.00fc) | 80.0 (0.00fc) | 85.0 (0.00fc) |
+| **exp32_best** | 76.7 (0.00fc) | 81.7 (0.05fc) | 85.0 (0.02fc) |
+| **exp32_final** | 81.7 (0.02fc) | 78.3 (0.00fc) | 81.7 (0.00fc) |
+
+**Win rate by scenario (%)**
+
+| Commander | 2v2 | 3v3 | 4v4 | 6v6 | 8v8 | 10v10 | 2v3 | 3v4 | 4v6 | 4v3 |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| **rule_nearest** | 66.7 | 83.3 | 77.8 | 88.9 | 100.0 | 100.0 | 27.8 | 44.4 | 55.6 | 94.4 |
+| **hungarian** | 83.3 | 83.3 | 100.0 | 94.4 | 100.0 | 100.0 | 44.4 | 61.1 | 66.7 | 100.0 |
+| **exp32_5M** | 77.8 | 72.2 | 77.8 | 61.1 | 66.7 | 50.0 | 22.2 | 44.4 | 33.3 | 88.9 |
+| **exp32_10M** | 72.2 | 77.8 | 77.8 | 94.4 | 88.9 | 100.0 | 44.4 | 72.2 | 66.7 | 100.0 |
+| **exp32_best** | 77.8 | 83.3 | 88.9 | 100.0 | 100.0 | 100.0 | 50.0 | 61.1 | 55.6 | 94.4 |
+| **exp32_final** | 83.3 | 83.3 | 83.3 | 100.0 | 100.0 | 100.0 | 38.9 | 61.1 | 55.6 | 100.0 |
+
+#### Test 2: E29 T3 training pilot (e29_t3_best.pt, 1,260 episodes)
+
+Local records: `commander_cp/exp32_e29_eval.json` and `exp32_e29_eval.md`.
+
+**Overall and regime summary**
+
+| Commander | Win% | CleanW% | Loss% | TO% | Even W% | Outnum'd W% | Outnum'g W% | Small(<=6) | Large(>6) | bLost% | rLost% | Exch | bFC/ep | Nav% | Sw% | ms |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| **rule_nearest** | **79.4** | 79.4 | 20.6 | 0.0 | 84.3 | 63.0 | 100.0 | 75.0 | 97.2 | 37.9 | 85.8 | 2.83 | 0.139 | 0.0 | 4.2 | 0.12 |
+| **hungarian** | **85.6** | 85.6 | 14.4 | 0.0 | 92.6 | 68.5 | 94.4 | 81.9 | 100.0 | 26.3 | 91.3 | 4.42 | 0.050 | 0.0 | 2.6 | 0.43 |
+| **exp32_10M** | **91.1** | 91.1 | 8.9 | 0.0 | 95.4 | 79.6 | 100.0 | 88.9 | 100.0 | 21.2 | 95.2 | 5.21 | 0.017 | 9.7 | 12.7 | 9.47 |
+| **exp32_best** | **91.1** | 90.6 | 8.9 | 0.0 | 96.3 | 77.8 | 100.0 | 88.9 | 100.0 | 20.1 | 94.5 | 6.14 | 0.006 | 11.5 | 9.3 | 9.30 |
+| **exp32_best_nonav** | **87.2** | 87.2 | 12.2 | 0.0 | 93.5 | 70.4 | 100.0 | 84.0 | 100.0 | 22.5 | 93.8 | 5.66 | 0.017 | 0.0 | 10.7 | 8.97 |
+| **exp32_final** | **91.1** | 90.6 | 8.9 | 0.0 | 94.4 | 81.5 | 100.0 | 88.9 | 100.0 | 18.3 | 94.1 | 7.13 | 0.006 | 16.7 | 12.2 | 9.42 |
+| **exp32_final_nonav** | **87.2** | 87.2 | 12.8 | 0.0 | 90.7 | 75.9 | 100.0 | 84.0 | 100.0 | 26.5 | 92.9 | 4.74 | 0.050 | 0.0 | 13.5 | 8.67 |
+
+**Win rate by red team (blue friendly collisions per episode in parentheses)**
+
+| Commander | T4 | T3 | E22 |
+|---|---:|---:|---:|
+| **rule_nearest** | 75.0 (0.25fc) | 81.7 (0.12fc) | 81.7 (0.05fc) |
+| **hungarian** | 81.7 (0.07fc) | 85.0 (0.07fc) | 90.0 (0.02fc) |
+| **exp32_10M** | 90.0 (0.03fc) | 90.0 (0.02fc) | 93.3 (0.00fc) |
+| **exp32_best** | 86.7 (0.00fc) | 98.3 (0.00fc) | 88.3 (0.02fc) |
+| **exp32_best_nonav** | 81.7 (0.05fc) | 91.7 (0.00fc) | 88.3 (0.00fc) |
+| **exp32_final** | 88.3 (0.00fc) | 91.7 (0.00fc) | 93.3 (0.02fc) |
+| **exp32_final_nonav** | 81.7 (0.03fc) | 90.0 (0.08fc) | 90.0 (0.03fc) |
+
+**Win rate by scenario (%)**
+
+| Commander | 2v2 | 3v3 | 4v4 | 6v6 | 8v8 | 10v10 | 2v3 | 3v4 | 4v6 | 4v3 |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| **rule_nearest** | 72.2 | 61.1 | 83.3 | 94.4 | 94.4 | 100.0 | 33.3 | 77.8 | 77.8 | 100.0 |
+| **hungarian** | 83.3 | 88.9 | 88.9 | 94.4 | 100.0 | 100.0 | 50.0 | 77.8 | 77.8 | 94.4 |
+| **exp32_10M** | 94.4 | 88.9 | 88.9 | 100.0 | 100.0 | 100.0 | 77.8 | 77.8 | 83.3 | 100.0 |
+| **exp32_best** | 83.3 | 94.4 | 100.0 | 100.0 | 100.0 | 100.0 | 77.8 | 72.2 | 83.3 | 100.0 |
+| **exp32_best_nonav** | 77.8 | 94.4 | 88.9 | 100.0 | 100.0 | 100.0 | 61.1 | 72.2 | 77.8 | 100.0 |
+| **exp32_final** | 83.3 | 83.3 | 100.0 | 100.0 | 100.0 | 100.0 | 66.7 | 88.9 | 88.9 | 100.0 |
+| **exp32_final_nonav** | 72.2 | 72.2 | 100.0 | 100.0 | 100.0 | 100.0 | 55.6 | 88.9 | 83.3 | 100.0 |
+
+**Paired score with half credit for draws (difference in percentage points)**
+
+| Commander | Full score% | NoNAV score% | Difference |
+|---|---:|---:|---:|
+| **exp32_best** | 91.1 | 87.5 | +3.6 |
+| **exp32_final** | 91.1 | 87.2 | +3.9 |
+
+**Matched wins.** Each row compares the same 180 starts. A draw counts as a non-win here. Net points use exact counts before rounding.
+
+| A vs B | Both win | Only A wins | Only B wins | Neither wins | Net wins | A minus B (pp) |
+|---|---:|---:|---:|---:|---:|---:|
+| E29 final vs Hungarian | 150 | 14 | 4 | 12 | +10 | +5.6 |
+| E29 final vs final NoNAV | 156 | 8 | 1 | 15 | +7 | +3.9 |
+| E29 best vs best NoNAV | 154 | 10 | 3 | 13 | +7 | +3.9 |
+| Final with E29 vs E25 | 140 | 24 | 5 | 11 | +19 | +10.6 |
+
+**Interpretation.**
+
+- **Pilot transfer.** Switching final from E25 T4 to E29 T3 gave 24 additional wins and lost five previous wins (+19 net, +10.6 points). Hungarian gained four net wins. E29 T3 was the training pilot. This comparison cannot separate pilot strength from compatibility with the commander. The older Exp 27 report evaluated a different commander.
+- **Checkpoint choice.** With E25 T4 the learned policy improved from 107 wins at 5M to 143 at 10M, 146 at best and 145 at final. With E29 T3, 10M, best and final tied at 164. Final had the lowest mean blue loss fraction (18.3%) and highest exchange ratio (7.13). Best switched targets less often (9.3% vs 12.2%) and won 59/60 against T3. Use final with E29 T3 when aircraft survival matters. The 5M checkpoint was only evaluated with E25 T4.
+- **Where final gained.** With E29 T3, final won 44/54 outnumbered starts vs 37/54 for Hungarian. Final won 12/18 in 2v3 and 16/18 in both 3v4 and 4v6. All three full checkpoints and Hungarian won all 36 large starts, so those scenarios do not distinguish them. Each scenario win changes the reported rate by 5.6 points.
+- **Navigation.** Masking NAV on final reduced wins from 164 to 157, increased mean blue losses from 18.3% to 26.5%, reduced exchange from 7.13 to 4.74 and increased blue friendly collisions from one to nine. The seven net wins came from 2v2 (+2), 3v3 (+2), 2v3 (+2) and 4v6 (+1). Best also gained seven net wins. Its NoNAV run had one draw, so the half-credit score is 87.5% despite a win rate of 87.2%.
+- **Limits.** These are paired results for one training seed under clean tactical starts. They do not measure robustness to noise, formation retention or performance in direct commander-vs-commander play. The three full checkpoints tie on overall wins, and the small scenario samples do not establish a stable ranking.
+
 ### Exp 33: Exp 29 T3 fine-tuned under noise (`exp33_team_t3_noise`)
 
 **Status:** code and local tests done 2026-12-20, not run yet. Sample Factory is not installed on the local machine, so the KL term has only met a stand-in learner: a short smoke run on the cluster comes first.
